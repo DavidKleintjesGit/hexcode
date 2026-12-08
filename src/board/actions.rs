@@ -1,11 +1,11 @@
 use laravel::time::Timestamp;
 
 use crate::board::entities::{
-    BoardEntity, CardCopyEntity, CardEntity, CardKey, SourceEntity, SourceEntityCollection, SourceEnum,
+    BoardEntity, CardCopyEntity, CardEntity, CardKey, LooseCopyEntity, SourceEntity, SourceEntityCollection, SourceEnum,
 };
 use crate::board::policies::{
-    CardColumnFactsObject, CardColumnPolicy, CardStateFactsObject, CardStatePolicy, CopyFactsObject, ReviewFactsObject,
-    TicketProjectEnum, TicketProjectFactsObject, TicketProjectPolicy,
+    CardColumnEnum, CardColumnFactsObject, CardColumnPolicy, CardStateFactsObject, CardStatePolicy, CopyFactsObject,
+    LocalBranchFactsObject, ReviewFactsObject, TicketProjectEnum, TicketProjectFactsObject, TicketProjectPolicy,
 };
 use crate::pull_request::entities::{PullRequestEntity, PullRequestEntityCollection, PullRequestStateEnum};
 use crate::pull_request::repositories::PullRequestRepository;
@@ -13,13 +13,17 @@ use crate::session::entities::{SessionEntity, SessionEntityCollection};
 use crate::session::repositories::SessionRepository;
 use crate::ticket::entities::{TicketEntity, TicketEntityCollection, TicketKey};
 use crate::ticket::repositories::TicketRepository;
-use crate::worktree::entities::{ProjectEntityCollection, WorkingCopyEntity, WorkingCopyEntityCollection};
+use crate::worktree::entities::{
+    LocalBranchEntity, LocalBranchEntityCollection, ProjectEntityCollection, WorkingCopyEntity,
+    WorkingCopyEntityCollection,
+};
 use crate::worktree::repositories::WorktreeRepository;
 
 /// How far back a merged pull request still shows in the done column.
 const MERGED_DAYS: i64 = 14;
 
-/// Builds the board from the user's tickets, working copies, pull requests and Claude sessions.
+/// Builds the board from the user's open tickets and pull requests, and finds by ticket key the working
+/// copy, local branch and Claude session of each. Working copies that belong to no card are listed apart.
 /// A source that fails leaves its part of the board empty.
 pub struct BuildBoardAction {
     pub now: Timestamp,
@@ -29,8 +33,9 @@ pub struct BuildBoardAction {
 struct Gathered<'a> {
     key: CardKey,
     ticket: Option<&'a TicketEntity>,
-    working_copy: Option<&'a WorkingCopyEntity>,
     pull_request: Option<&'a PullRequestEntity>,
+    working_copy: Option<&'a WorkingCopyEntity>,
+    local_branch: Option<&'a LocalBranchEntity>,
 }
 
 impl BuildBoardAction {
@@ -51,14 +56,17 @@ impl BuildBoardAction {
             .await
             .unwrap_or_else(|error| skipped("projects", error, ProjectEntityCollection(Vec::new())));
         let repositories = project_entities.repositories();
-        let (working_copy_entities, pull_request_entities, ticket_entities, session_entities) = tokio::join!(
+        let (working_copy_entities, local_branch_entities, pull_request_entities, ticket_entities, session_entities) = tokio::join!(
             worktree_repository.working_copies(&project_entities),
+            worktree_repository.branches(&project_entities),
             pull_request_repository.mine(&repositories, merged_since),
             ticket_repository.assigned_open(),
             session_repository.all_open(),
         );
         let working_copy_entities = working_copy_entities
             .unwrap_or_else(|error| skipped("working copies", error, WorkingCopyEntityCollection(Vec::new())));
+        let local_branch_entities = local_branch_entities
+            .unwrap_or_else(|error| skipped("branches", error, LocalBranchEntityCollection(Vec::new())));
         let pull_request_entities = pull_request_entities
             .unwrap_or_else(|error| skipped("pull requests", error, PullRequestEntityCollection(Vec::new())));
         let ticket_entities =
@@ -72,32 +80,29 @@ impl BuildBoardAction {
             .map(|ticket_entity| Gathered {
                 key: CardKey(ticket_entity.key.0.clone()),
                 ticket: Some(ticket_entity),
-                working_copy: None,
                 pull_request: None,
+                working_copy: None,
+                local_branch: None,
             })
             .collect();
 
-        for working_copy_entity in &working_copy_entities.0 {
-            let key = TicketKey::find_in(&working_copy_entity.branch)
-                .or_else(|| TicketKey::find_in(&working_copy_entity.name))
-                .map_or_else(
-                    || CardKey(working_copy_entity.name.clone()),
-                    |ticket_key| CardKey(ticket_key.0),
-                );
-            let gathered_card = gathered_for(&mut gathered, key);
-            if gathered_card.working_copy.is_none() {
-                gathered_card.working_copy = Some(working_copy_entity);
-            }
-        }
-
         for pull_request_entity in &pull_request_entities.0 {
-            let key = TicketKey::find_in(&pull_request_entity.source_branch)
-                .or_else(|| TicketKey::find_in(&pull_request_entity.title))
-                .map_or_else(
-                    || CardKey(pull_request_entity.source_branch.clone()),
-                    |ticket_key| CardKey(ticket_key.0),
-                );
-            let gathered_card = gathered_for(&mut gathered, key);
+            let key = key_in(&[&pull_request_entity.source_branch, &pull_request_entity.title])
+                .unwrap_or_else(|| CardKey(pull_request_entity.source_branch.clone()));
+            let position = gathered
+                .iter()
+                .position(|gathered_card| gathered_card.key == key)
+                .unwrap_or_else(|| {
+                    gathered.push(Gathered {
+                        key,
+                        ticket: None,
+                        pull_request: None,
+                        working_copy: None,
+                        local_branch: None,
+                    });
+                    gathered.len() - 1
+                });
+            let gathered_card = &mut gathered[position];
             let replaces = gathered_card.pull_request.is_none_or(|known_pull_request| {
                 known_pull_request.state == PullRequestStateEnum::Merged
                     && pull_request_entity.state == PullRequestStateEnum::Open
@@ -107,42 +112,103 @@ impl BuildBoardAction {
             }
         }
 
+        // A project folder counts as a card's working copy when it has the card's branch checked out.
+        let card_keys: Vec<CardKey> = gathered.iter().map(|gathered_card| gathered_card.key.clone()).collect();
+        let checked_out_projects: Vec<String> = local_branch_entities
+            .0
+            .iter()
+            .filter(|local_branch_entity| {
+                local_branch_entity.checked_out
+                    && key_in(&[&local_branch_entity.name]).is_some_and(|key| card_keys.contains(&key))
+            })
+            .map(|local_branch_entity| local_branch_entity.project.clone())
+            .collect();
+        let main_copy_entities = worktree_repository
+            .main_copies(&project_entities.only(&checked_out_projects))
+            .await
+            .unwrap_or_else(|error| skipped("project folders", error, WorkingCopyEntityCollection(Vec::new())));
+
+        for gathered_card in &mut gathered {
+            gathered_card.working_copy =
+                working_copy_entities
+                    .0
+                    .iter()
+                    .chain(&main_copy_entities.0)
+                    .find(|working_copy_entity| {
+                        key_in(&[&working_copy_entity.branch, &working_copy_entity.name]).as_ref()
+                            == Some(&gathered_card.key)
+                            || working_copy_entity.branch == gathered_card.key.0
+                    });
+            gathered_card.local_branch = local_branch_entities.0.iter().find(|local_branch_entity| {
+                key_in(&[&local_branch_entity.name]).as_ref() == Some(&gathered_card.key)
+                    || local_branch_entity.name == gathered_card.key.0
+            });
+        }
+
+        let loose_copies = working_copy_entities
+            .0
+            .iter()
+            .filter(|working_copy_entity| {
+                !gathered.iter().any(|gathered_card| {
+                    gathered_card
+                        .working_copy
+                        .is_some_and(|attached_copy| attached_copy.path == working_copy_entity.path)
+                })
+            })
+            .map(|working_copy_entity| LooseCopyEntity {
+                project: working_copy_entity.project.clone(),
+                name: working_copy_entity.name.clone(),
+                branch: working_copy_entity.branch.clone(),
+                folder: working_copy_entity.path.to_string_lossy().replace('/', "\\"),
+                state: CardStatePolicy.decide(CardStateFactsObject {
+                    column: CardColumnEnum::Busy,
+                    ticket_status: None,
+                    review: None,
+                    copy: Some(copy_facts(working_copy_entity)),
+                    local_branch: None,
+                    session_running: false,
+                    target: working_copy_entity.target.clone(),
+                }),
+            })
+            .collect();
+
         let project_names = project_entities.names();
         let cards = gathered
             .into_iter()
             .map(|gathered_card| {
-                // Claude Desktop keeps a session's folder as the project root, so its title's ticket key counts too.
-                let session_entity = gathered_card.working_copy.and_then(|working_copy_entity| {
-                    session_entities.0.iter().find(|session_entity| {
-                        session_entity.project.as_deref() == Some(working_copy_entity.project.as_str())
-                            && (session_entity.working_copy.as_deref() == Some(working_copy_entity.name.as_str())
-                                || TicketKey::find_in(&session_entity.title)
-                                    .is_some_and(|ticket_key| ticket_key.0 == gathered_card.key.0))
-                    })
+                let session_entity = session_entities.0.iter().find(|session_entity| {
+                    let in_copy = gathered_card.working_copy.is_some_and(|working_copy_entity| {
+                        !working_copy_entity.is_main
+                            && session_entity.project.as_deref() == Some(working_copy_entity.project.as_str())
+                            && session_entity.working_copy.as_deref() == Some(working_copy_entity.name.as_str())
+                    });
+                    in_copy || key_in(&[&session_entity.title]).as_ref() == Some(&gathered_card.key)
                 });
                 card(gathered_card, session_entity, &project_entities, &project_names)
             })
             .collect();
 
-        Ok(BoardEntity { cards })
+        Ok(BoardEntity { cards, loose_copies })
     }
 }
 
-/// The gathered card with this key, added at the end when there is none yet.
-fn gathered_for<'list, 'a>(gathered: &'list mut Vec<Gathered<'a>>, key: CardKey) -> &'list mut Gathered<'a> {
-    let position = gathered
+/// The first ticket key in any of these texts, as a card key.
+fn key_in(texts: &[&str]) -> Option<CardKey> {
+    texts
         .iter()
-        .position(|gathered_card| gathered_card.key == key)
-        .unwrap_or_else(|| {
-            gathered.push(Gathered {
-                key,
-                ticket: None,
-                working_copy: None,
-                pull_request: None,
-            });
-            gathered.len() - 1
-        });
-    &mut gathered[position]
+        .find_map(|text| TicketKey::find_in(text))
+        .map(|ticket_key| CardKey(ticket_key.0))
+}
+
+fn copy_facts(working_copy_entity: &WorkingCopyEntity) -> CopyFactsObject {
+    CopyFactsObject {
+        is_main: working_copy_entity.is_main,
+        has_upstream: working_copy_entity.has_upstream,
+        unpushed: working_copy_entity.unpushed,
+        ahead_of_target: working_copy_entity.ahead_of_target,
+        behind: working_copy_entity.behind,
+        changed_files: working_copy_entity.changed_files,
+    }
 }
 
 fn card(
@@ -154,8 +220,9 @@ fn card(
     let Gathered {
         key,
         ticket,
-        working_copy,
         pull_request,
+        working_copy,
+        local_branch,
     } = gathered_card;
 
     let column = CardColumnPolicy.decide(CardColumnFactsObject {
@@ -164,6 +231,8 @@ fn card(
         has_merged_pull_request: pull_request
             .is_some_and(|pull_request_entity| pull_request_entity.state == PullRequestStateEnum::Merged),
         has_working_copy: working_copy.is_some(),
+        has_local_branch: local_branch.is_some(),
+        ticket_in_progress: ticket.is_some_and(|ticket_entity| ticket_entity.in_progress),
     });
 
     let target = working_copy
@@ -181,12 +250,9 @@ fn card(
                 approvals: pull_request_entity.approvals,
                 changes_requested: pull_request_entity.changes_requested,
             }),
-        copy: working_copy.map(|working_copy_entity| CopyFactsObject {
-            has_upstream: working_copy_entity.has_upstream,
-            unpushed: working_copy_entity.unpushed,
-            ahead_of_target: working_copy_entity.ahead_of_target,
-            behind: working_copy_entity.behind,
-            changed_files: working_copy_entity.changed_files,
+        copy: working_copy.map(copy_facts),
+        local_branch: local_branch.map(|local_branch_entity| LocalBranchFactsObject {
+            checked_out: local_branch_entity.checked_out,
         }),
         session_running: session_entity.is_some_and(|session_entity| session_entity.running),
         target: target.clone(),
@@ -201,6 +267,7 @@ fn card(
                     .map(|project_entity| project_entity.name.clone())
             })
         })
+        .or_else(|| local_branch.map(|local_branch_entity| local_branch_entity.project.clone()))
         .or_else(|| {
             ticket.and_then(|ticket_entity| {
                 match TicketProjectPolicy.decide(TicketProjectFactsObject {
@@ -217,12 +284,12 @@ fn card(
     let title = ticket
         .map(|ticket_entity| ticket_entity.summary.clone())
         .or_else(|| pull_request.map(|pull_request_entity| pull_request_entity.title.clone()))
-        .or_else(|| working_copy.map(|working_copy_entity| working_copy_entity.branch.clone()))
         .unwrap_or_else(|| key.0.clone());
 
     let branch = working_copy
         .map(|working_copy_entity| working_copy_entity.branch.clone())
         .or_else(|| pull_request.map(|pull_request_entity| pull_request_entity.source_branch.clone()))
+        .or_else(|| local_branch.map(|local_branch_entity| local_branch_entity.name.clone()))
         .unwrap_or_else(|| format!("feature/{}", key.0));
 
     CardEntity {
@@ -238,6 +305,7 @@ fn card(
         state,
         copy: working_copy.map(|working_copy_entity| CardCopyEntity {
             folder: working_copy_entity.path.to_string_lossy().replace('/', "\\"),
+            is_main: working_copy_entity.is_main,
             session_title: session_entity.map(|session_entity| session_entity.title.clone()),
             session_active_at: session_entity.map(|session_entity| session_entity.last_activity_at),
         }),

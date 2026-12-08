@@ -11,6 +11,8 @@ pub struct CardKey(pub String);
 /// A card's working copy on disk, and the Claude session that works in it.
 pub struct CardCopyEntity {
     pub folder: String,
+    /// Whether the working copy is the project's own folder.
+    pub is_main: bool,
     pub session_title: Option<String>,
     pub session_active_at: Option<Timestamp>,
 }
@@ -31,8 +33,29 @@ pub struct CardEntity {
     pub pull_request_url: Option<String>,
 }
 
+/// A working copy in a `.worktrees` folder that belongs to no card on the board.
+pub struct LooseCopyEntity {
+    pub project: String,
+    pub name: String,
+    pub branch: String,
+    pub folder: String,
+    pub state: CardStateDecisionObject,
+}
+
 pub struct BoardEntity {
     pub cards: Vec<CardEntity>,
+    pub loose_copies: Vec<LooseCopyEntity>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LooseCopyView {
+    pub project: String,
+    pub name: String,
+    pub branch: String,
+    pub folder: String,
+    pub status: String,
+    pub tone: &'static str,
 }
 
 #[derive(Serialize)]
@@ -68,6 +91,7 @@ pub struct CardView {
 #[serde(rename_all = "camelCase")]
 pub struct CopyView {
     pub folder: String,
+    pub is_main: bool,
     pub session: Option<String>,
     pub session_age: Option<String>,
 }
@@ -113,6 +137,7 @@ impl CardEntity {
             target: self.target.clone(),
             copy: self.copy.as_ref().map(|copy_entity| CopyView {
                 folder: copy_entity.folder.clone(),
+                is_main: copy_entity.is_main,
                 session: copy_entity.session_title.clone(),
                 session_age: copy_entity.session_active_at.map(|active_at| age_label(active_at, now)),
             }),
@@ -147,6 +172,20 @@ impl BoardEntity {
             .iter()
             .filter(|card_entity| card_entity.waits_on_me())
             .count()
+    }
+
+    pub fn loose_copies_view(&self) -> Vec<LooseCopyView> {
+        self.loose_copies
+            .iter()
+            .map(|loose_copy_entity| LooseCopyView {
+                project: loose_copy_entity.project.clone(),
+                name: loose_copy_entity.name.clone(),
+                branch: loose_copy_entity.branch.clone(),
+                folder: loose_copy_entity.folder.clone(),
+                status: loose_copy_entity.state.status.label(),
+                tone: loose_copy_entity.state.status.tone(),
+            })
+            .collect()
     }
 
     pub fn to_view(&self, now: Timestamp) -> Vec<ColumnView> {

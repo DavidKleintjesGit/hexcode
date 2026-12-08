@@ -36,6 +36,8 @@ pub struct TicketEntity {
     pub key: TicketKey,
     pub summary: String,
     pub status: String,
+    /// Whether Jira counts the ticket's status as in progress.
+    pub in_progress: bool,
     pub description: String,
     pub labels: Vec<String>,
     pub url: String,

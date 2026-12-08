@@ -2,6 +2,7 @@ export type Tone = 'quiet' | 'gold' | 'blue' | 'green' | 'red' | 'magic' | 'wait
 
 export interface Copy {
     folder: string;
+    isMain: boolean;
     session: string | null;
     sessionAge: string | null;
 }
@@ -35,6 +36,15 @@ export interface Card {
     ticketUrl: string | null;
     pullRequestUrl: string | null;
     canSummon: boolean;
+}
+
+export interface LooseCopy {
+    project: string;
+    name: string;
+    branch: string;
+    folder: string;
+    status: string;
+    tone: Tone;
 }
 
 export interface Column {

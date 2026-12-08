@@ -8,6 +8,7 @@ pub struct RepositorySlug {
 }
 
 /// A project folder under the sites folder that is a git repository.
+#[derive(Clone)]
 pub struct ProjectEntity {
     pub name: String,
     pub path: PathBuf,
@@ -19,6 +20,8 @@ pub struct ProjectEntityCollection(pub Vec<ProjectEntity>);
 /// A working copy of a project on its own branch, with its git state as it is now.
 pub struct WorkingCopyEntity {
     pub project: String,
+    /// Whether this is the project's own folder rather than a copy in its `.worktrees` folder.
+    pub is_main: bool,
     pub name: String,
     pub path: PathBuf,
     pub branch: String,
@@ -35,6 +38,16 @@ pub struct WorkingCopyEntity {
 
 pub struct WorkingCopyEntityCollection(pub Vec<WorkingCopyEntity>);
 
+/// A branch in a project's own repository.
+pub struct LocalBranchEntity {
+    pub project: String,
+    pub name: String,
+    /// Whether the branch is checked out in the project's own folder.
+    pub checked_out: bool,
+}
+
+pub struct LocalBranchEntityCollection(pub Vec<LocalBranchEntity>);
+
 impl ProjectEntityCollection {
     /// The project kept in a repository, by its slug.
     pub fn by_repository(&self, repository_slug: &RepositorySlug) -> Option<&ProjectEntity> {
@@ -48,6 +61,17 @@ impl ProjectEntityCollection {
             .iter()
             .filter_map(|project_entity| project_entity.repository.clone())
             .collect()
+    }
+
+    /// The projects among these with one of these names.
+    pub fn only(&self, project_names: &[String]) -> Self {
+        Self(
+            self.0
+                .iter()
+                .filter(|project_entity| project_names.contains(&project_entity.name))
+                .cloned()
+                .collect(),
+        )
     }
 
     pub fn names(&self) -> Vec<String> {

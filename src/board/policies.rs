@@ -43,9 +43,12 @@ pub struct CardColumnFactsObject {
     pub has_open_pull_request: bool,
     pub has_merged_pull_request: bool,
     pub has_working_copy: bool,
+    pub has_local_branch: bool,
+    pub ticket_in_progress: bool,
 }
 
-/// Decides the column a card stands in: an open pull request outweighs a merged one, which outweighs a working copy.
+/// Decides the column a card stands in: an open pull request outweighs a merged one, which outweighs
+/// work under way. Work is under way when it has a working copy or a local branch, or Jira says so.
 pub struct CardColumnPolicy;
 
 impl CardColumnPolicy {
@@ -54,7 +57,7 @@ impl CardColumnPolicy {
             CardColumnEnum::PullRequest
         } else if facts.has_merged_pull_request {
             CardColumnEnum::Done
-        } else if facts.has_working_copy {
+        } else if facts.has_working_copy || facts.has_local_branch || facts.ticket_in_progress {
             CardColumnEnum::Busy
         } else {
             CardColumnEnum::ToDo
@@ -71,6 +74,8 @@ pub struct ReviewFactsObject {
 
 /// The git state of a card's working copy.
 pub struct CopyFactsObject {
+    /// Whether the working copy is the project's own folder.
+    pub is_main: bool,
     pub has_upstream: bool,
     pub unpushed: u32,
     pub ahead_of_target: u32,
@@ -78,11 +83,17 @@ pub struct CopyFactsObject {
     pub changed_files: u32,
 }
 
+/// A local branch of a card's ticket in the project's own repository.
+pub struct LocalBranchFactsObject {
+    pub checked_out: bool,
+}
+
 pub struct CardStateFactsObject {
     pub column: CardColumnEnum,
     pub ticket_status: Option<String>,
     pub review: Option<ReviewFactsObject>,
     pub copy: Option<CopyFactsObject>,
+    pub local_branch: Option<LocalBranchFactsObject>,
     pub session_running: bool,
     pub target: String,
 }
@@ -190,6 +201,8 @@ pub enum CardCheckEnum {
     PullRequestOpen { approvals: u32, reviewers: u32 },
     NoPullRequest,
     Merged { target: String },
+    CheckedOutInProject,
+    LocalBranch,
 }
 
 impl CardCheckEnum {
@@ -206,11 +219,14 @@ impl CardCheckEnum {
             }
             Self::NoPullRequest => "Nog geen pull request".to_owned(),
             Self::Merged { target } => format!("Gemerged in {target}"),
+            Self::CheckedOutInProject => "Uitgecheckt in de projectmap".to_owned(),
+            Self::LocalBranch => "Branch staat lokaal".to_owned(),
         }
     }
 
     pub fn tone(&self) -> &'static str {
         match self {
+            Self::CheckedOutInProject | Self::LocalBranch => "blue",
             Self::Changed(_) | Self::Behind { .. } => "gold",
             Self::Unpushed(_) | Self::PullRequestOpen { .. } => "blue",
             Self::AllPushed | Self::UpToDate { .. } | Self::Merged { .. } => "green",
@@ -225,7 +241,8 @@ impl CardCheckEnum {
             Self::Behind { .. } => "Rebase",
             Self::PullRequestOpen { .. } => "Open op Bitbucket",
             Self::NoPullRequest => "Maak pull request",
-            Self::AllPushed | Self::UpToDate { .. } | Self::Merged { .. } => "",
+            Self::AllPushed | Self::UpToDate { .. } | Self::Merged { .. } | Self::CheckedOutInProject => "",
+            Self::LocalBranch => "Werkkopie oproepen",
         }
     }
 }
@@ -249,7 +266,9 @@ impl CardStatePolicy {
                 CardStatusEnum::Merged {
                     target: facts.target.clone(),
                 },
-                copy.as_ref().map(|_| CardNextStepEnum::CleanUp),
+                copy.as_ref()
+                    .filter(|copy| !copy.is_main)
+                    .map(|_| CardNextStepEnum::CleanUp),
             ),
             (CardColumnEnum::PullRequest, Some(review), _) => {
                 if review.changes_requested {
@@ -307,6 +326,11 @@ impl CardStatePolicy {
 /// The checks of a card's branch: its working copy, how it stands against the target, and its pull request.
 fn checks(facts: &CardStateFactsObject) -> Vec<CardCheckEnum> {
     let mut checks = Vec::new();
+    match (&facts.copy, &facts.local_branch) {
+        (Some(copy), _) if copy.is_main => checks.push(CardCheckEnum::CheckedOutInProject),
+        (None, Some(_)) => checks.push(CardCheckEnum::LocalBranch),
+        _ => {}
+    }
     if let Some(copy) = &facts.copy {
         if copy.changed_files > 0 {
             checks.push(CardCheckEnum::Changed(copy.changed_files));

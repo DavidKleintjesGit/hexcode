@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 
-use crate::worktree::entities::{ProjectEntityCollection, WorkingCopyEntityCollection};
+use crate::worktree::entities::{LocalBranchEntityCollection, ProjectEntityCollection, WorkingCopyEntityCollection};
 
 #[async_trait]
 pub trait WorktreeRepository: Send + Sync {
@@ -23,4 +23,24 @@ pub trait WorktreeRepository: Send + Sync {
         &self,
         project_entities: &ProjectEntityCollection,
     ) -> laravel::Result<WorkingCopyEntityCollection>;
+
+    /// The project folders themselves of these projects, as working copies with their git state.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when git cannot be started.
+    async fn main_copies(
+        &self,
+        project_entities: &ProjectEntityCollection,
+    ) -> laravel::Result<WorkingCopyEntityCollection>;
+
+    /// Every local branch of these projects, and which one each project folder has checked out.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when git cannot be started.
+    async fn branches(
+        &self,
+        project_entities: &ProjectEntityCollection,
+    ) -> laravel::Result<LocalBranchEntityCollection>;
 }

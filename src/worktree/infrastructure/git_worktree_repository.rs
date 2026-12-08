@@ -9,7 +9,8 @@ use laravel::task;
 use crate::config::services::Sources;
 use crate::disk::{file_name, folders_in, read_if_present};
 use crate::worktree::entities::{
-    ProjectEntity, ProjectEntityCollection, RepositorySlug, WorkingCopyEntity, WorkingCopyEntityCollection,
+    LocalBranchEntity, LocalBranchEntityCollection, ProjectEntity, ProjectEntityCollection, RepositorySlug,
+    WorkingCopyEntity, WorkingCopyEntityCollection,
 };
 use crate::worktree::repositories::WorktreeRepository;
 
@@ -68,16 +69,74 @@ impl WorktreeRepository for GitWorktreeRepository {
         }
 
         let working_copy_entities = task::map(places, GIT_AT_ONCE, async |(project, target, copy_path)| {
-            working_copy(project, target, copy_path).await
+            working_copy(project, target, copy_path, false).await
         })
         .await?;
 
         Ok(WorkingCopyEntityCollection(working_copy_entities))
     }
+
+    async fn main_copies(
+        &self,
+        project_entities: &ProjectEntityCollection,
+    ) -> laravel::Result<WorkingCopyEntityCollection> {
+        let places: Vec<(String, PathBuf)> = project_entities
+            .0
+            .iter()
+            .map(|project_entity| (project_entity.name.clone(), project_entity.path.clone()))
+            .collect();
+        let working_copy_entities = task::map(places, GIT_AT_ONCE, async |(project, project_path)| {
+            let target = target_branch(&project_path).await?;
+            working_copy(project, target, project_path, true).await
+        })
+        .await?;
+
+        Ok(WorkingCopyEntityCollection(working_copy_entities))
+    }
+
+    async fn branches(
+        &self,
+        project_entities: &ProjectEntityCollection,
+    ) -> laravel::Result<LocalBranchEntityCollection> {
+        let places: Vec<(String, PathBuf)> = project_entities
+            .0
+            .iter()
+            .map(|project_entity| (project_entity.name.clone(), project_entity.path.clone()))
+            .collect();
+        let branches_per_project = task::map(places, GIT_AT_ONCE, async |(project, project_path)| {
+            let listing = git(
+                &project_path,
+                &["for-each-ref", "--format=%(HEAD)%(refname:short)", "refs/heads"],
+            )
+            .await?;
+            let local_branch_entities: Vec<LocalBranchEntity> = listing
+                .lines()
+                .filter_map(|line| {
+                    let (marker, name) = line.split_at_checked(1)?;
+                    Some(LocalBranchEntity {
+                        project: project.clone(),
+                        name: name.to_owned(),
+                        checked_out: marker == "*",
+                    })
+                })
+                .collect();
+            Ok::<_, laravel::Error>(local_branch_entities)
+        })
+        .await?;
+
+        Ok(LocalBranchEntityCollection(
+            branches_per_project.into_iter().flatten().collect(),
+        ))
+    }
 }
 
 /// The working copy's branch and how it stands against its remote branch and its target.
-async fn working_copy(project: String, target: String, copy_path: PathBuf) -> laravel::Result<WorkingCopyEntity> {
+async fn working_copy(
+    project: String,
+    target: String,
+    copy_path: PathBuf,
+    is_main: bool,
+) -> laravel::Result<WorkingCopyEntity> {
     let status = git(&copy_path, &["status", "--porcelain=v2", "--branch"]).await?;
     let mut branch = String::new();
     let mut has_upstream = false;
@@ -118,6 +177,7 @@ async fn working_copy(project: String, target: String, copy_path: PathBuf) -> la
     Ok(WorkingCopyEntity {
         name: file_name(&copy_path),
         project,
+        is_main,
         path: copy_path,
         branch,
         target,

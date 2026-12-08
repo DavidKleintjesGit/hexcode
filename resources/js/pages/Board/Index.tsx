@@ -9,7 +9,7 @@ import { toneClasses } from '@/components/tone';
 import ConfirmDialog, { type Confirmation } from '@/components/ConfirmDialog';
 import AppLayout from '@/layouts/AppLayout';
 import { toast } from '@/toast';
-import type { Card, Column, Next } from '@/types/concept';
+import type { Card, Column, LooseCopy, Next } from '@/types/concept';
 
 const nextClasses: Record<string, string> = {
     red: 'border-red/45 bg-red/10 text-red',
@@ -34,7 +34,7 @@ interface Summoning {
     failure: string | null;
 }
 
-export default function Index({ columns }: { columns: Column[] }) {
+export default function Index({ columns, looseCopies }: { columns: Column[]; looseCopies: LooseCopy[] }) {
     const [search, setSearch] = useState('');
     const [project, setProject] = useState('');
     const [openKey, setOpenKey] = useState<string | null>(() =>
@@ -272,6 +272,57 @@ export default function Index({ columns }: { columns: Column[] }) {
                         ))}
                     </div>
                 </div>
+
+                {looseCopies.length > 0 && (
+                    <section aria-label="Losse werkkopieën" className="flex flex-col gap-2.5 rounded-2xl bg-column p-3">
+                        <div className="flex items-center gap-2 px-1.5 py-1">
+                            <Icon name="hex" size={15} className="text-muted" />
+                            <h2 className="text-sm font-semibold">Losse werkkopieën</h2>
+                            <span className="grid h-[22px] min-w-[22px] place-items-center rounded-full bg-panel px-1.5 text-xs text-muted">
+                                {looseCopies.length}
+                            </span>
+                            <span className="hidden flex-1 text-right text-[12.5px] text-muted sm:block">
+                                Zonder ticket of pull request op jouw naam
+                            </span>
+                        </div>
+                        <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                            {looseCopies.map((looseCopy) => (
+                                <div
+                                    key={looseCopy.folder}
+                                    className="flex items-center gap-3 rounded-xl border border-line bg-card px-3.5 py-2.5"
+                                >
+                                    <Rune tone={looseCopy.tone} />
+                                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                                        <span className="truncate text-[13px]">
+                                            <span className="font-mono text-accent-ink">{looseCopy.name}</span>
+                                            <span className="text-muted"> · {looseCopy.project}</span>
+                                        </span>
+                                        <span className="truncate text-[12px] text-muted">
+                                            {looseCopy.branch} · {looseCopy.status}
+                                        </span>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        title="Werkkopie opruimen"
+                                        aria-label={`${looseCopy.name} opruimen`}
+                                        onClick={() =>
+                                            setConfirmation({
+                                                title: `Werkkopie ${looseCopy.name} opruimen?`,
+                                                body: 'Alles hieronder verdwijnt van je schijf. Wat gepusht is, blijft op origin staan.',
+                                                items: [looseCopy.folder, `Lokale branch ${looseCopy.branch}`],
+                                                confirmLabel: 'Opruimen',
+                                                onConfirm: () => toast('Opruimen: nog niet gekoppeld in dit concept'),
+                                            })
+                                        }
+                                        className="grid size-8 shrink-0 place-items-center rounded-lg text-red hover:bg-red/10"
+                                    >
+                                        <Icon name="flame" size={15} />
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
+                )}
             </div>
 
             {openCard && (
@@ -595,7 +646,9 @@ function CardDrawer({
                                 <section className="fx-shimmer fx-shimmer-panel relative flex flex-col gap-3.5 rounded-2xl border border-magic-line bg-panel px-5 py-[18px] shadow-[var(--glow)]">
                                     <div className="flex items-center gap-2.5">
                                         <Icon name="hex" size={18} className="text-accent" />
-                                        <h3 className="flex-1 text-[15px] font-semibold">Werkkopie</h3>
+                                        <h3 className="flex-1 text-[15px] font-semibold">
+                                            {card.copy.isMain ? 'Projectmap' : 'Werkkopie'}
+                                        </h3>
                                     </div>
                                     <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13.5px]">
                                         <dt className="text-muted">Map</dt>
@@ -720,7 +773,7 @@ function CardDrawer({
                             </section>
                         </div>
 
-                        {card.copy && (
+                        {card.copy && !card.copy.isMain && (
                             <div className="mt-auto flex justify-end">
                                 <button
                                     type="button"

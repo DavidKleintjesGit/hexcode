@@ -51,15 +51,23 @@ struct Issue {
 #[derive(Deserialize)]
 struct IssueFields {
     summary: Option<String>,
-    status: Option<Named>,
+    status: Option<Status>,
     description: Option<DocumentNode>,
     #[serde(default)]
     labels: Vec<String>,
 }
 
 #[derive(Deserialize)]
-struct Named {
+#[serde(rename_all = "camelCase")]
+struct Status {
     name: String,
+    status_category: Option<StatusCategory>,
+}
+
+/// Jira's grouping of statuses: `new`, `indeterminate` (in progress) or `done`.
+#[derive(Deserialize)]
+struct StatusCategory {
+    key: String,
 }
 
 /// A node of Atlassian's document format, the tree Jira keeps a description in.
@@ -113,6 +121,12 @@ impl TicketRepository for JiraTicketRepository {
                     url: format!("{site}/browse/{}", issue.key),
                     summary: issue.fields.summary.unwrap_or_else(|| issue.key.clone()),
                     key: TicketKey(issue.key),
+                    in_progress: issue
+                        .fields
+                        .status
+                        .as_ref()
+                        .and_then(|status| status.status_category.as_ref())
+                        .is_some_and(|status_category| status_category.key == "indeterminate"),
                     status: issue.fields.status.map(|status| status.name).unwrap_or_default(),
                     description: issue
                         .fields

@@ -25,6 +25,9 @@ pub async fn index(
 
     Ok(inertia::render(
         "Board/Index",
-        props! { columns => board_entity.to_view(now) },
+        props! {
+            columns => board_entity.to_view(now),
+            looseCopies => board_entity.loose_copies_view(),
+        },
     ))
 }
