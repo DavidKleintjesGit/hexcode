@@ -187,6 +187,41 @@ impl CardNextStepEnum {
     pub fn is_mine(self) -> bool {
         self != Self::WaitForReview
     }
+
+    /// The work a Claude session is started for to take this step.
+    pub fn task(self) -> Option<CardTaskEnum> {
+        match self {
+            Self::Commit => Some(CardTaskEnum::Commit),
+            Self::Push => Some(CardTaskEnum::Push),
+            Self::Rebase => Some(CardTaskEnum::Rebase),
+            Self::CreatePullRequest => Some(CardTaskEnum::CreatePullRequest),
+            Self::ProcessReview => Some(CardTaskEnum::ProcessReview),
+            Self::Merge => Some(CardTaskEnum::Merge),
+            Self::CleanUp => Some(CardTaskEnum::CleanUp),
+            Self::WaitForReview => None,
+        }
+    }
+}
+
+/// Work on a card that a Claude session is started for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CardTaskEnum {
+    Summon,
+    Work,
+    Commit,
+    Push,
+    Rebase,
+    CreatePullRequest,
+    ProcessReview,
+    Merge,
+    CleanUp,
+}
+
+impl CardTaskEnum {
+    /// Whether the session runs in the project's own folder rather than in the card's working copy.
+    pub fn runs_in_project(self) -> bool {
+        matches!(self, Self::Summon | Self::CleanUp)
+    }
 }
 
 /// One line in the branch section of an open card.
@@ -243,6 +278,22 @@ impl CardCheckEnum {
             Self::NoPullRequest => "Maak pull request",
             Self::AllPushed | Self::UpToDate { .. } | Self::Merged { .. } | Self::CheckedOutInProject => "",
             Self::LocalBranch => "Werkkopie oproepen",
+        }
+    }
+
+    /// The work a Claude session is started for from this check's button.
+    pub fn task(&self) -> Option<CardTaskEnum> {
+        match self {
+            Self::Changed(_) => Some(CardTaskEnum::Commit),
+            Self::Unpushed(_) | Self::NeverPushed => Some(CardTaskEnum::Push),
+            Self::Behind { .. } => Some(CardTaskEnum::Rebase),
+            Self::NoPullRequest => Some(CardTaskEnum::CreatePullRequest),
+            Self::LocalBranch => Some(CardTaskEnum::Summon),
+            Self::PullRequestOpen { .. }
+            | Self::AllPushed
+            | Self::UpToDate { .. }
+            | Self::Merged { .. }
+            | Self::CheckedOutInProject => None,
         }
     }
 }

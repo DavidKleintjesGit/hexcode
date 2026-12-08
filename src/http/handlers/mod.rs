@@ -1,6 +1,8 @@
 pub mod board;
 pub mod dismissals;
+pub mod folder_openings;
 pub mod search;
+pub mod session_openings;
 pub mod sessions;
 pub mod settings;
 pub mod spellbook;

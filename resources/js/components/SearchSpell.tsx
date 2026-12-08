@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 
 import Icon from '@/components/Icon';
 import Rune from '@/components/Rune';
-import { toast } from '@/toast';
+import { openSession } from '@/desktop';
 import type { SearchIndex, Tone } from '@/types/concept';
 
 interface Found {
@@ -15,7 +15,7 @@ interface Found {
     tone: Tone;
     cardKey?: string;
     href?: string;
-    message?: string;
+    sessionId?: string;
 }
 
 /** How many results one group shows. */
@@ -121,7 +121,7 @@ export default function SearchSpell() {
                       title: session.name,
                       meta: [session.project, session.age].filter(Boolean).join(' · '),
                       tone: 'magic' as Tone,
-                      message: `Opent "${session.name}" in Claude Desktop`,
+                      sessionId: session.id,
                   })),
               ...(words.length === 0
                   ? []
@@ -149,8 +149,8 @@ export default function SearchSpell() {
             setOpen(false);
             return;
         }
-        if (entry.message !== undefined) {
-            toast(entry.message);
+        if (entry.sessionId !== undefined) {
+            openSession(entry.sessionId, entry.title);
             setOpen(false);
             return;
         }

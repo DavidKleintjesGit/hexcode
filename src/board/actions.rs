@@ -206,6 +206,7 @@ impl BuildBoardAction {
                 name: working_copy_entity.name.clone(),
                 branch: working_copy_entity.branch.clone(),
                 folder: working_copy_entity.path.to_string_lossy().replace('/', "\\"),
+                project_folder: project_entities.folder_of(&working_copy_entity.project),
                 state: CardStatePolicy.decide(CardStateFactsObject {
                     column: CardColumnEnum::Busy,
                     ticket_status: None,
@@ -347,6 +348,7 @@ fn card(
         .unwrap_or_else(|| format!("feature/{}", key.0));
 
     CardEntity {
+        project_folder: project_entities.folder_of(&project),
         project,
         title,
         description: ticket
@@ -362,6 +364,7 @@ fn card(
             is_main: working_copy_entity.is_main,
         }),
         session: session_entity.map(|session_entity| CardSessionEntity {
+            id: session_entity.id.clone(),
             title: session_entity.title.clone(),
             active_at: session_entity.last_activity_at,
         }),

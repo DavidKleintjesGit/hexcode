@@ -1,4 +1,4 @@
-import { Link, router } from '@inertiajs/react';
+import { Link } from '@inertiajs/react';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -6,10 +6,10 @@ import Icon from '@/components/Icon';
 import Rune from '@/components/Rune';
 import Select from '@/components/Select';
 import { toneClasses } from '@/components/tone';
-import ConfirmDialog, { type Confirmation } from '@/components/ConfirmDialog';
+import { openCardFolder, openSession } from '@/desktop';
 import AppLayout from '@/layouts/AppLayout';
 import { toast } from '@/toast';
-import type { Card, Column, LooseCopy, Next } from '@/types/concept';
+import type { Card, ClaudeLaunch, Column, LooseCopy, Next } from '@/types/concept';
 
 const nextClasses: Record<string, string> = {
     red: 'border-red/45 bg-red/10 text-red',
@@ -19,28 +19,12 @@ const nextClasses: Record<string, string> = {
     magic: 'fx-call border-accent/50 bg-soft text-accent-ink',
 };
 
-/** The steps of summoning a working copy, as the card shows them while it runs. */
-const summonSteps = [
-    'Branch maken',
-    'Packages installeren',
-    'Database kopiëren',
-    'Site koppelen',
-    'Regels & skills meegeven',
-];
-
-/** How far a summoning on a card has come, and where it failed. */
-interface Summoning {
-    step: number;
-    failure: string | null;
-}
-
 export default function Index({ columns, looseCopies }: { columns: Column[]; looseCopies: LooseCopy[] }) {
     const [search, setSearch] = useState('');
     const [project, setProject] = useState('');
     const [openKey, setOpenKey] = useState<string | null>(() =>
         typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('kaart'),
     );
-    const [summons, setSummons] = useState<Record<string, Summoning>>({});
 
     useEffect(() => {
         const openChosen = (event: Event) => setOpenKey((event as CustomEvent<string>).detail);
@@ -48,16 +32,6 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
         return () => window.removeEventListener('hexcode:open-card', openChosen);
     }, []);
     const [onlyMine, setOnlyMine] = useState(false);
-    const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-
-    const cleanUp = (card: Card) =>
-        setConfirmation({
-            title: `Werkkopie van ${card.key} opruimen?`,
-            body: 'Alles hieronder verdwijnt van je schijf. Wat gepusht is, blijft op origin staan.',
-            items: [card.copy?.folder ?? '', `Lokale branch ${card.branch}`],
-            confirmLabel: 'Opruimen',
-            onConfirm: () => router.visit(`/opruimen/${card.key}`),
-        });
 
     const closeCard = () => {
         const closedKey = openKey;
@@ -68,51 +42,6 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
         requestAnimationFrame(() =>
             document.querySelector<HTMLElement>(`[data-card-key="${CSS.escape(closedKey ?? '')}"]`)?.focus(),
         );
-    };
-
-    // Stand-in for the summon action: walks the steps; a card without a project fails at the first one.
-    const summon = (card: Card) => setSummons((current) => ({ ...current, [card.key]: { step: 0, failure: null } }));
-    const forgetSummon = (key: string) =>
-        setSummons((current) => Object.fromEntries(Object.entries(current).filter(([candidate]) => candidate !== key)));
-    useEffect(() => {
-        const running = Object.entries(summons).filter(
-            ([, summoning]) => summoning.failure === null && summoning.step < summonSteps.length,
-        );
-        if (running.length === 0) {
-            return;
-        }
-        const timer = setTimeout(() => {
-            setSummons((current) => {
-                const next = { ...current };
-                running.forEach(([key, summoning]) => {
-                    const card = columns.flatMap((column) => column.cards).find((candidate) => candidate.key === key);
-                    next[key] =
-                        summoning.step === 0 && card?.project === ''
-                            ? { ...summoning, failure: 'Geen project gevonden voor dit ticket' }
-                            : { ...summoning, step: summoning.step + 1 };
-                });
-                return next;
-            });
-        }, 1100);
-        return () => clearTimeout(timer);
-    }, [summons, columns]);
-
-    const act = (card: Card) => {
-        if (card.next?.href?.startsWith('/opruimen/')) {
-            cleanUp(card);
-        } else if (card.next?.label.startsWith('Force push')) {
-            setConfirmation({
-                title: 'Force push naar origin?',
-                body: 'De branch op origin wordt overschreven met je lokale versie van na de rebase.',
-                items: [`origin/${card.branch}`],
-                confirmLabel: 'Overschrijven',
-                onConfirm: () => toast('Force push: nog niet gekoppeld in dit concept'),
-            });
-        } else if (card.next?.href) {
-            router.visit(card.next.href);
-        } else {
-            toast(`${card.next?.label}: nog niet gekoppeld in dit concept`);
-        }
     };
 
     const projects = useMemo(
@@ -137,7 +66,7 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
 
     useEffect(() => {
         const steer = (event: KeyboardEvent) => {
-            if (event.ctrlKey || event.metaKey || event.altKey || confirmation) {
+            if (event.ctrlKey || event.metaKey || event.altKey) {
                 return;
             }
             if (openKey !== null) {
@@ -264,11 +193,7 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
                                         key={card.key}
                                         card={card}
                                         dimmed={onlyMine && !card.next?.mine}
-                                        summoning={summons[card.key] ?? null}
                                         onOpen={() => setOpenKey(card.key)}
-                                        onAct={() => act(card)}
-                                        onSummon={() => summon(card)}
-                                        onForgetSummon={() => forgetSummon(card.key)}
                                     />
                                 ))}
                                 {column.cards.length === 0 && (
@@ -307,23 +232,14 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
                                             {looseCopy.branch} · {looseCopy.status}
                                         </span>
                                     </div>
-                                    <button
-                                        type="button"
-                                        title="Werkkopie opruimen"
-                                        aria-label={`${looseCopy.name} opruimen`}
-                                        onClick={() =>
-                                            setConfirmation({
-                                                title: `Werkkopie ${looseCopy.name} opruimen?`,
-                                                body: 'Alles hieronder verdwijnt van je schijf. Wat gepusht is, blijft op origin staan.',
-                                                items: [looseCopy.folder, `Lokale branch ${looseCopy.branch}`],
-                                                confirmLabel: 'Opruimen',
-                                                onConfirm: () => toast('Opruimen: nog niet gekoppeld in dit concept'),
-                                            })
-                                        }
+                                    <a
+                                        href={looseCopy.cleanUp.url}
+                                        title="Opruimen met Claude"
+                                        aria-label={`${looseCopy.name} opruimen met Claude`}
                                         className="grid size-8 shrink-0 place-items-center rounded-lg text-red hover:bg-red/10"
                                     >
                                         <Icon name="flame" size={15} />
-                                    </button>
+                                    </a>
                                 </div>
                             ))}
                         </div>
@@ -331,19 +247,7 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
                 )}
             </div>
 
-            {openCard && (
-                <CardDrawer
-                    card={openCard}
-                    onClose={closeCard}
-                    onAct={() => act(openCard)}
-                    onCleanUp={() => cleanUp(openCard)}
-                    onSummon={() => {
-                        summon(openCard);
-                        closeCard();
-                    }}
-                />
-            )}
-            {confirmation && <ConfirmDialog confirmation={confirmation} onClose={() => setConfirmation(null)} />}
+            {openCard && <CardDrawer card={openCard} onClose={closeCard} />}
         </AppLayout>
     );
 }
@@ -393,87 +297,23 @@ function EmptyColumn({ label }: { label: string }) {
     );
 }
 
-/** The summoning of a working copy, small on its card: the step it is at, or where it failed. */
-function SummonProgress({
-    summoning,
-    onRetry,
-    onForget,
-}: {
-    summoning: Summoning;
-    onRetry: () => void;
-    onForget: () => void;
-}) {
-    const appeared = summoning.step >= summonSteps.length;
-    const failed = summoning.failure !== null;
-    const stepName = summonSteps[Math.min(summoning.step, summonSteps.length - 1)];
-
-    return (
-        <span className="flex flex-col gap-2" onClick={(event) => event.stopPropagation()}>
-            <span className="flex items-center gap-2 text-[12.5px] font-medium">
-                <svg
-                    viewBox="0 0 20 20"
-                    aria-hidden="true"
-                    className={`size-[18px] shrink-0 ${failed ? 'text-red' : appeared ? 'text-green' : 'text-accent'}`}
-                >
-                    <g className={failed || appeared ? '' : 'fx-turn'} fill="none" stroke="currentColor">
-                        <circle cx="10" cy="10" r="8.5" strokeDasharray="2 2.5" strokeWidth="1.2" />
-                    </g>
-                    <path
-                        d="M10 4.5l4.8 2.75v5.5L10 15.5l-4.8-2.75v-5.5z"
-                        fill="currentColor"
-                        fillOpacity="0.25"
-                        stroke="currentColor"
-                        strokeWidth="1.2"
-                    />
-                </svg>
-                <span
-                    className={`min-w-0 flex-1 truncate ${failed ? 'text-red' : appeared ? 'text-green' : 'text-accent-ink'}`}
-                >
-                    {failed
-                        ? `Mislukt bij ${stepName.toLowerCase()}`
-                        : appeared
-                          ? 'Werkkopie verschenen'
-                          : `Oproepen · ${stepName}…`}
-                </span>
-                <span className="font-mono text-[11px] text-muted">
-                    {Math.min(summoning.step + 1, summonSteps.length)}/{summonSteps.length}
-                </span>
-            </span>
-            <span className="flex gap-1" aria-hidden="true">
-                {summonSteps.map((step, index) => (
-                    <span
-                        key={step}
-                        className={`h-[3px] flex-1 rounded-full ${index < summoning.step ? 'bg-green' : index === summoning.step ? (failed ? 'bg-red' : 'bg-accent fx-pulse') : 'bg-line'}`}
-                    />
-                ))}
-            </span>
-            {failed && (
-                <span className="flex flex-col gap-2 rounded-lg border border-red/40 bg-red/10 px-2.5 py-2 text-[12px]">
-                    <span>{summoning.failure}. Wat al gemaakt was, wordt weer opgeruimd.</span>
-                    <span className="flex gap-1.5">
-                        <button
-                            type="button"
-                            onClick={onRetry}
-                            className="h-7 rounded-md border border-red/50 px-2.5 font-semibold text-red hover:bg-red/15"
-                        >
-                            Opnieuw
-                        </button>
-                        <button
-                            type="button"
-                            onClick={onForget}
-                            className="h-7 rounded-md px-2.5 text-muted hover:text-ink"
-                        >
-                            Sluiten
-                        </button>
-                    </span>
-                </span>
-            )}
-        </span>
-    );
+/** Copies a prompt for Claude, also where the page is not served over https. */
+async function copyPrompt(claude: ClaudeLaunch) {
+    if (navigator.clipboard) {
+        await navigator.clipboard.writeText(claude.prompt);
+    } else {
+        const field = document.createElement('textarea');
+        field.value = claude.prompt;
+        document.body.append(field);
+        field.select();
+        document.execCommand('copy');
+        field.remove();
+    }
+    toast('Opdracht voor Claude gekopieerd');
 }
 
-function NextStep({ next, onAct }: { next: Next; onAct: () => void }) {
-    if (!next.mine) {
+function NextStep({ next }: { next: Next }) {
+    if (!next.mine || next.claude === null) {
         return (
             <span className="flex items-center gap-2 border-t border-line pt-2 text-[12.5px] text-muted">
                 <span className="size-[7px] shrink-0 rounded-full border border-muted" />
@@ -482,39 +322,19 @@ function NextStep({ next, onAct }: { next: Next; onAct: () => void }) {
         );
     }
     return (
-        <button
-            type="button"
-            onClick={(event) => {
-                event.stopPropagation();
-                onAct();
-            }}
+        <a
+            href={next.claude.url}
+            title="Start Claude met deze opdracht"
+            onClick={(event) => event.stopPropagation()}
             className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[12.5px] font-semibold hover:brightness-125 ${nextClasses[next.tone] ?? nextClasses.gold}`}
         >
             <span className="min-w-0 flex-1">{next.label}</span>
-            <span aria-hidden="true">→</span>
-        </button>
+            <Icon name="session" size={13} />
+        </a>
     );
 }
 
-function BoardCard({
-    card,
-    dimmed,
-    summoning,
-    onOpen,
-    onAct,
-    onSummon,
-    onForgetSummon,
-}: {
-    card: Card;
-    dimmed: boolean;
-    summoning: Summoning | null;
-    onOpen: () => void;
-    onAct: () => void;
-    onSummon: () => void;
-    onForgetSummon: () => void;
-}) {
-    const summonFailed = summoning?.failure != null;
-    const summonRunning = summoning !== null && !summonFailed && summoning.step < summonSteps.length;
+function BoardCard({ card, dimmed, onOpen }: { card: Card; dimmed: boolean; onOpen: () => void }) {
     const settled = card.next === null && card.tone === 'green';
     const tone = toneClasses(card.tone);
     const charged = card.next?.mine ?? false;
@@ -529,7 +349,7 @@ function BoardCard({
             data-card-key={card.key}
             onKeyDown={(event) => event.target === event.currentTarget && event.key === 'Enter' && onOpen()}
             style={{ '--tone': tone.colour } as React.CSSProperties}
-            className={`group/card fx-glow flex cursor-pointer flex-col gap-2 rounded-xl border bg-card px-3.5 py-3 text-left outline-none hover:border-accent-line focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-column ${summonRunning ? 'fx-shimmer fx-summoning border-magic-line shadow-[var(--glow)]' : summonFailed ? 'fx-curse border-red' : magic ? 'fx-shimmer border-magic-line shadow-[var(--glow)]' : cursed ? 'fx-curse border-red' : 'border-line shadow-[var(--card-shadow)]'} ${dimmed ? 'opacity-30 saturate-50' : settled ? 'opacity-60' : ''}`}
+            className={`group/card fx-glow flex cursor-pointer flex-col gap-2 rounded-xl border bg-card px-3.5 py-3 text-left outline-none hover:border-accent-line focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-column ${magic ? 'fx-shimmer border-magic-line shadow-[var(--glow)]' : cursed ? 'fx-curse border-red' : 'border-line shadow-[var(--card-shadow)]'} ${dimmed ? 'opacity-30 saturate-50' : settled ? 'opacity-60' : ''}`}
         >
             {tone.lit && !settled && (
                 <span aria-hidden="true" className={`fx-aura ${charged ? 'fx-aura-charged' : ''}`} />
@@ -541,75 +361,46 @@ function BoardCard({
                 {card.behind !== null && <span className="font-mono text-gold">↓{card.behind}</span>}
             </span>
             <span className="text-sm leading-snug font-semibold">{card.title}</span>
-            {summoning !== null ? (
-                <SummonProgress summoning={summoning} onRetry={onSummon} onForget={onForgetSummon} />
-            ) : (
-                <span className="flex min-w-0 items-center gap-2 text-[12.5px]">
-                    <Rune tone={card.tone} charged={charged} />
-                    <span
-                        className={`min-w-0 flex-1 truncate font-medium ${tone.text} ${tone.lit ? 'fx-tone-text' : ''}`}
-                    >
-                        {card.status}
-                    </span>
-                    {card.session && (
-                        <span className="flex gap-1">
-                            <button
-                                type="button"
-                                title="Open sessie in Claude Desktop"
-                                aria-label="Open sessie in Claude Desktop"
-                                onClick={(event) => {
-                                    event.stopPropagation();
-                                    toast(`Opent "${card.session}" in Claude Desktop`);
-                                }}
-                                className="grid size-[26px] place-items-center rounded-md bg-soft text-accent-ink hover:bg-accent hover:text-on-accent"
-                            >
-                                <Icon name="session" size={14} />
-                            </button>
-                        </span>
-                    )}
-                    {card.canSummon && (
+            <span className="flex min-w-0 items-center gap-2 text-[12.5px]">
+                <Rune tone={card.tone} charged={charged} />
+                <span className={`min-w-0 flex-1 truncate font-medium ${tone.text} ${tone.lit ? 'fx-tone-text' : ''}`}>
+                    {card.status}
+                </span>
+                {card.session && card.sessionId && (
+                    <span className="flex gap-1">
                         <button
                             type="button"
-                            title="Werkkopie oproepen"
-                            data-reveal
+                            title="Open sessie in Claude Desktop"
+                            aria-label="Open sessie in Claude Desktop"
                             onClick={(event) => {
                                 event.stopPropagation();
-                                onSummon();
+                                openSession(card.sessionId ?? '', card.session ?? '');
                             }}
-                            className="flex h-[26px] shrink-0 items-center gap-1 rounded-md bg-soft px-2 text-[12px] font-semibold text-accent-ink hover:bg-accent hover:text-on-accent"
+                            className="grid size-[26px] place-items-center rounded-md bg-soft text-accent-ink hover:bg-accent hover:text-on-accent"
                         >
-                            <Icon name="hex" size={13} />
-                            Oproepen
+                            <Icon name="session" size={14} />
                         </button>
-                    )}
-                </span>
-            )}
-            {card.next && <NextStep next={card.next} onAct={onAct} />}
+                    </span>
+                )}
+                {card.summon && (
+                    <a
+                        href={card.summon.url}
+                        title="Werkkopie oproepen met Claude"
+                        data-reveal
+                        onClick={(event) => event.stopPropagation()}
+                        className="flex h-[26px] shrink-0 items-center gap-1 rounded-md bg-soft px-2 text-[12px] font-semibold text-accent-ink hover:bg-accent hover:text-on-accent"
+                    >
+                        <Icon name="hex" size={13} />
+                        Oproepen
+                    </a>
+                )}
+            </span>
+            {card.next && <NextStep next={card.next} />}
         </div>
     );
 }
 
-function CardDrawer({
-    card,
-    onClose,
-    onAct,
-    onCleanUp,
-    onSummon,
-}: {
-    card: Card;
-    onClose: () => void;
-    onAct: () => void;
-    onCleanUp: () => void;
-    onSummon: () => void;
-}) {
-    const copyInstruction = async () => {
-        if (!card.copy) {
-            return;
-        }
-        await navigator.clipboard.writeText(`Werk in de map ${card.copy.folder} op branch ${card.branch}.`);
-        toast('Opdracht voor Claude gekopieerd');
-    };
-
+function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
     const tone = toneClasses(card.tone);
 
     return createPortal(
@@ -672,9 +463,38 @@ function CardDrawer({
                                 <span className="text-xs font-semibold tracking-wider text-muted uppercase">
                                     Volgende stap
                                 </span>
-                                <NextStep next={card.next} onAct={onAct} />
+                                <NextStep next={card.next} />
                             </div>
                         )}
+                        <section className="flex flex-col gap-3 rounded-2xl border border-line bg-panel px-5 py-[18px]">
+                            <div className="flex items-center gap-2.5">
+                                <Icon name="session" size={17} className="text-accent" />
+                                <h3 className="flex-1 text-[15px] font-semibold">Opdracht voor Claude</h3>
+                            </div>
+                            <p className="rounded-[10px] bg-soft px-3.5 py-3 font-mono text-[12.5px] leading-relaxed whitespace-pre-line text-muted">
+                                {card.claude.prompt}
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                                <a
+                                    href={card.claude.url}
+                                    className="fx-btn flex h-10 items-center gap-2 rounded-[10px] bg-accent px-4 text-sm font-semibold text-on-accent"
+                                >
+                                    <Icon name="session" size={15} />
+                                    Start Claude
+                                </a>
+                                <button
+                                    type="button"
+                                    onClick={() => copyPrompt(card.claude)}
+                                    className="flex h-10 items-center gap-2 rounded-[10px] border border-line px-3.5 text-sm font-medium"
+                                >
+                                    <Icon name="copy" size={15} />
+                                    Kopieer opdracht
+                                </button>
+                            </div>
+                            <span className="text-[12.5px] text-muted">
+                                Opent een nieuwe sessie in Claude Desktop met deze opdracht klaar; jij verstuurt hem.
+                            </span>
+                        </section>
                         {card.copy ? (
                             <>
                                 <section className="fx-shimmer fx-shimmer-panel relative flex flex-col gap-3.5 rounded-2xl border border-magic-line bg-panel px-5 py-[18px] shadow-[var(--glow)]">
@@ -691,19 +511,11 @@ function CardDrawer({
                                     <div className="flex flex-wrap gap-2">
                                         <button
                                             type="button"
-                                            onClick={() => toast('Opent de map in Verkenner')}
+                                            onClick={() => openCardFolder(card.key)}
                                             className="flex h-10 items-center gap-2 rounded-[10px] border border-line px-3.5 text-sm font-medium"
                                         >
                                             <Icon name="folder" size={15} />
                                             Open map
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={copyInstruction}
-                                            className="flex h-10 items-center gap-2 rounded-[10px] border border-line px-3.5 text-sm font-medium"
-                                        >
-                                            <Icon name="copy" size={15} />
-                                            Kopieer opdracht voor Claude
                                         </button>
                                     </div>
                                 </section>
@@ -713,17 +525,18 @@ function CardDrawer({
                                 <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-1">
                                     <h3 className="text-[15px] font-semibold">Nog geen werkkopie</h3>
                                     <span className="text-[13.5px] text-muted">
-                                        Roep er een op; daarna open je hem in de browser of in Claude.
+                                        Claude roept er een op in de map van het project.
                                     </span>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={onSummon}
-                                    className="fx-btn flex h-10 items-center gap-2 rounded-[10px] bg-accent px-4 text-sm font-semibold text-on-accent"
-                                >
-                                    <Icon name="hex" size={15} />
-                                    Werkkopie oproepen
-                                </button>
+                                {card.summon && (
+                                    <a
+                                        href={card.summon.url}
+                                        className="flex h-10 items-center gap-2 rounded-[10px] border border-accent-line bg-soft px-4 text-sm font-semibold text-accent-ink"
+                                    >
+                                        <Icon name="hex" size={15} />
+                                        Werkkopie oproepen
+                                    </a>
+                                )}
                             </section>
                         )}
 
@@ -739,7 +552,7 @@ function CardDrawer({
                             {card.session && (
                                 <button
                                     type="button"
-                                    onClick={() => toast(`Opent "${card.session}" in Claude Desktop`)}
+                                    onClick={() => openSession(card.sessionId ?? '', card.session ?? '')}
                                     className="flex h-10 items-center gap-2 rounded-[10px] border border-accent-line bg-soft px-4 text-sm font-semibold text-accent-ink"
                                 >
                                     <Icon name="session" size={15} />
@@ -752,7 +565,7 @@ function CardDrawer({
                             <div className="flex items-center gap-2.5">
                                 <h3 className="flex-1 text-[15px] font-semibold">Branch</h3>
                                 <span className="font-mono text-[12.5px] text-muted">
-                                    {card.target} → {card.branch}
+                                    {card.branch} → {card.target}
                                 </span>
                             </div>
                             <div className="flex flex-col border-t border-line">
@@ -773,16 +586,14 @@ function CardDrawer({
                                                 {check.action}
                                             </a>
                                         ) : (
-                                            check.action !== '' && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        toast(`${check.action}: nog niet gekoppeld in dit concept`)
-                                                    }
-                                                    className="h-[34px] rounded-[9px] border border-line px-3 text-[13px] font-medium"
+                                            check.claude !== null && (
+                                                <a
+                                                    href={check.claude.url}
+                                                    title="Start Claude met deze opdracht"
+                                                    className="grid h-[34px] place-items-center rounded-[9px] border border-line px-3 text-[13px] font-medium"
                                                 >
                                                     {check.action}
-                                                </button>
+                                                </a>
                                             )
                                         )}
                                     </div>
@@ -816,16 +627,16 @@ function CardDrawer({
                             </section>
                         </div>
 
-                        {card.copy && !card.copy.isMain && (
+                        {card.cleanUp && (
                             <div className="mt-auto flex justify-end">
-                                <button
-                                    type="button"
-                                    onClick={onCleanUp}
+                                <a
+                                    href={card.cleanUp.url}
+                                    title="Start Claude om de werkkopie op te ruimen"
                                     className="flex h-9 items-center gap-1.5 rounded-[9px] px-3 text-[13px] font-medium text-red hover:bg-red/10"
                                 >
                                     <Icon name="flame" size={15} />
                                     Werkkopie opruimen
-                                </button>
+                                </a>
                             </div>
                         )}
                     </div>

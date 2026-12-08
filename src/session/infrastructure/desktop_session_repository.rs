@@ -11,7 +11,7 @@ use serde::Deserialize;
 
 use crate::config::services::Sources;
 use crate::disk::{file_name, files_in};
-use crate::session::entities::{SessionEntity, SessionEntityCollection, SessionId};
+use crate::session::entities::{CliSessionId, SessionEntity, SessionEntityCollection, SessionId};
 use crate::session::repositories::SessionRepository;
 
 /// Reads the one JSON file per session that Claude Desktop writes for its Code tab. A file holds the
@@ -36,6 +36,7 @@ async fn desktop_session_repository(sources: Section<Sources>) -> laravel::Resul
 #[serde(rename_all = "camelCase")]
 struct DesktopSessionFile {
     session_id: String,
+    cli_session_id: Option<String>,
     #[serde(default)]
     title: String,
     #[serde(default)]
@@ -77,7 +78,9 @@ impl SessionRepository for DesktopSessionRepository {
             let (project, working_copy) = self.place_of(Path::new(&session_file.cwd));
             session_entities.push(SessionEntity {
                 id: SessionId(session_file.session_id),
+                cli_session_id: session_file.cli_session_id.map(CliSessionId),
                 title: session_file.title,
+                folder: PathBuf::from(&session_file.cwd),
                 project,
                 working_copy,
                 running: session_file.turn_open_at.is_some(),

@@ -4,6 +4,7 @@ import ConfirmDialog, { type Confirmation } from '@/components/ConfirmDialog';
 import Icon from '@/components/Icon';
 import Select from '@/components/Select';
 import AppLayout from '@/layouts/AppLayout';
+import { openSession } from '@/desktop';
 import { toast } from '@/toast';
 import type { Session } from '@/types/concept';
 
@@ -129,7 +130,7 @@ export default function Index({ sessions }: { sessions: Session[] }) {
                                     type="button"
                                     title="Open in Claude Desktop"
                                     aria-label={`Open ${session.name} in Claude Desktop`}
-                                    onClick={() => toast(`Opent "${session.name}" in Claude Desktop`)}
+                                    onClick={() => openSession(session.id, session.name)}
                                     className="grid size-[34px] shrink-0 place-items-center rounded-[9px] border border-accent-line bg-soft text-accent-ink hover:bg-accent hover:text-on-accent"
                                 >
                                     <Icon name="session" size={15} />

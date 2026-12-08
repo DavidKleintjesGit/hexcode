@@ -74,6 +74,14 @@ impl ProjectEntityCollection {
         )
     }
 
+    /// The folder of the project with this name, as Windows writes it.
+    pub fn folder_of(&self, project_name: &str) -> Option<String> {
+        self.0
+            .iter()
+            .find(|project_entity| project_entity.name == project_name)
+            .map(|project_entity| project_entity.path.to_string_lossy().replace('/', "\\"))
+    }
+
     pub fn names(&self) -> Vec<String> {
         self.0
             .iter()

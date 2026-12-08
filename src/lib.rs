@@ -3,6 +3,7 @@ pub mod board;
 pub mod concept;
 pub mod config;
 mod console;
+pub mod desktop;
 pub mod disk;
 pub mod events;
 pub mod http;

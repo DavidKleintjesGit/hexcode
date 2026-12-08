@@ -1,8 +1,9 @@
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::board::policies::{CardCheckEnum, CardColumnEnum, CardNextStepEnum, CardStateDecisionObject};
+use crate::board::policies::{CardCheckEnum, CardColumnEnum, CardStateDecisionObject, CardTaskEnum};
 use crate::labels::age_label;
+use crate::session::entities::SessionId;
 
 /// A card's key: its ticket key, or the working copy's or branch's name when no ticket is known.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,6 +18,7 @@ pub struct CardCopyEntity {
 
 /// The Claude session that works on a card.
 pub struct CardSessionEntity {
+    pub id: SessionId,
     pub title: String,
     pub active_at: Timestamp,
 }
@@ -33,6 +35,8 @@ pub struct CardEntity {
     pub column: CardColumnEnum,
     pub state: CardStateDecisionObject,
     pub copy: Option<CardCopyEntity>,
+    /// The project's own folder, when the card's project is known.
+    pub project_folder: Option<String>,
     pub session: Option<CardSessionEntity>,
     pub ticket_url: Option<String>,
     pub pull_request_url: Option<String>,
@@ -44,6 +48,8 @@ pub struct LooseCopyEntity {
     pub name: String,
     pub branch: String,
     pub folder: String,
+    /// The project's own folder.
+    pub project_folder: Option<String>,
     pub state: CardStateDecisionObject,
 }
 
@@ -61,6 +67,7 @@ pub struct LooseCopyView {
     pub folder: String,
     pub status: String,
     pub tone: &'static str,
+    pub clean_up: ClaudeLaunchView,
 }
 
 #[derive(Serialize)]
@@ -89,8 +96,11 @@ pub struct CardView {
     pub next: Option<NextView>,
     pub ticket_url: Option<String>,
     pub pull_request_url: Option<String>,
-    pub can_summon: bool,
+    pub claude: ClaudeLaunchView,
+    pub summon: Option<ClaudeLaunchView>,
+    pub clean_up: Option<ClaudeLaunchView>,
     pub session: Option<String>,
+    pub session_id: Option<String>,
     pub session_age: Option<String>,
 }
 
@@ -108,6 +118,26 @@ pub struct CheckView {
     pub tone: &'static str,
     pub action: &'static str,
     pub href: Option<String>,
+    pub claude: Option<ClaudeLaunchView>,
+}
+
+/// A prepared prompt and the Claude Desktop link that opens a new session with it, unsent.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeLaunchView {
+    pub prompt: String,
+    pub url: String,
+}
+
+impl ClaudeLaunchView {
+    fn new(prompt: String, folder: Option<&str>) -> Self {
+        let mut url = format!("claude://code/new?q={}", urlencoding::encode(&prompt));
+        if let Some(folder) = folder {
+            url.push_str("&folder=");
+            url.push_str(&urlencoding::encode(folder));
+        }
+        Self { prompt, url }
+    }
 }
 
 /// What has to happen next on a card, and whether that is up to the user or to someone else.
@@ -117,7 +147,7 @@ pub struct NextView {
     pub label: String,
     pub tone: &'static str,
     pub mine: bool,
-    pub href: Option<String>,
+    pub claude: Option<ClaudeLaunchView>,
 }
 
 impl CardEntity {
@@ -129,6 +159,74 @@ impl CardEntity {
     /// Whether the next step on this card is the user's.
     pub fn waits_on_me(&self) -> bool {
         self.state.next.is_some_and(|next_step| next_step.is_mine())
+    }
+
+    /// The folder the card's work lies in: its working copy, or else its project's folder.
+    pub fn folder(&self) -> Option<&str> {
+        self.copy
+            .as_ref()
+            .map(|copy_entity| copy_entity.folder.as_str())
+            .or(self.project_folder.as_deref())
+    }
+
+    /// The prompt that starts a Claude session on this task for this card.
+    pub fn prompt(&self, task: CardTaskEnum) -> String {
+        let mut context = vec![format!("{} · {}", self.key.0, self.title)];
+        if let Some(ticket_url) = &self.ticket_url {
+            context.push(format!("Ticket: {ticket_url}"));
+        }
+        if let Some(pull_request_url) = &self.pull_request_url {
+            context.push(format!("Pull request: {pull_request_url}"));
+        }
+        context.push(format!("Branch: {} (doel: {})", self.branch, self.target));
+
+        let branch = &self.branch;
+        let target = &self.target;
+        let instruction = match task {
+            CardTaskEnum::Summon => format!(
+                "Maak een werkkopie voor dit ticket: een worktree in de .worktrees-map van dit project op branch {branch}, vanaf origin/{target}. Bestaat de branch al, gebruik die dan."
+            ),
+            CardTaskEnum::Work => "Pak dit ticket op.".to_owned(),
+            CardTaskEnum::Commit => "Bekijk de wijzigingen in deze werkkopie en stel een commit voor.".to_owned(),
+            CardTaskEnum::Push => format!("Push {branch} naar origin."),
+            CardTaskEnum::Rebase => format!(
+                "Rebase {branch} op origin/{target}. Los conflicten op en laat zien wat je hebt gedaan voordat je iets pusht."
+            ),
+            CardTaskEnum::CreatePullRequest => format!("Maak een pull request van {branch} naar {target}."),
+            CardTaskEnum::ProcessReview => "Verwerk de review op de pull request.".to_owned(),
+            CardTaskEnum::Merge => format!("Merge de pull request naar {target}."),
+            CardTaskEnum::CleanUp => format!(
+                "Ruim de werkkopie {} op, en de lokale branch {branch} als die gemerged is. Controleer eerst dat er niets ongecommit of ongepusht is.",
+                self.copy
+                    .as_ref()
+                    .map_or("van dit ticket", |copy_entity| copy_entity.folder.as_str())
+            ),
+        };
+        format!("{}\n\n{instruction}", context.join("\n"))
+    }
+
+    /// The prompt and Claude Desktop link for a task, in the folder the task runs in.
+    pub fn launch_view(&self, task: CardTaskEnum) -> ClaudeLaunchView {
+        let copy_folder = self.copy.as_ref().map(|copy_entity| copy_entity.folder.as_str());
+        let folder = if task.runs_in_project() {
+            self.project_folder.as_deref().or(copy_folder)
+        } else {
+            copy_folder.or(self.project_folder.as_deref())
+        };
+        ClaudeLaunchView::new(self.prompt(task), folder)
+    }
+
+    /// The task the card's main Claude button starts: the user's next step, a summoning, or the ticket itself.
+    pub fn main_task(&self) -> CardTaskEnum {
+        self.state
+            .next
+            .filter(|next_step| next_step.is_mine())
+            .and_then(|next_step| next_step.task())
+            .unwrap_or(if self.can_summon() {
+                CardTaskEnum::Summon
+            } else {
+                CardTaskEnum::Work
+            })
     }
 
     pub fn to_view(&self, now: Timestamp) -> CardView {
@@ -146,6 +244,7 @@ impl CardEntity {
                 is_main: copy_entity.is_main,
             }),
             session: self.session.as_ref().map(|session_entity| session_entity.title.clone()),
+            session_id: self.session.as_ref().map(|session_entity| session_entity.id.0.clone()),
             session_age: self
                 .session
                 .as_ref()
@@ -161,6 +260,7 @@ impl CardEntity {
                     href: matches!(check, CardCheckEnum::PullRequestOpen { .. })
                         .then(|| self.pull_request_url.clone())
                         .flatten(),
+                    claude: check.task().map(|task| self.launch_view(task)),
                 })
                 .collect(),
             description: self.description.clone(),
@@ -168,11 +268,17 @@ impl CardEntity {
                 label: next_step.label(&self.target),
                 tone: next_step.tone(),
                 mine: next_step.is_mine(),
-                href: (next_step == CardNextStepEnum::CleanUp).then(|| format!("/opruimen/{}", self.key.0)),
+                claude: next_step.task().map(|task| self.launch_view(task)),
             }),
             ticket_url: self.ticket_url.clone(),
             pull_request_url: self.pull_request_url.clone(),
-            can_summon: self.can_summon(),
+            claude: self.launch_view(self.main_task()),
+            summon: self.can_summon().then(|| self.launch_view(CardTaskEnum::Summon)),
+            clean_up: self
+                .copy
+                .as_ref()
+                .filter(|copy_entity| !copy_entity.is_main)
+                .map(|_| self.launch_view(CardTaskEnum::CleanUp)),
         }
     }
 }
@@ -196,6 +302,13 @@ impl BoardEntity {
                 folder: loose_copy_entity.folder.clone(),
                 status: loose_copy_entity.state.status.label(),
                 tone: loose_copy_entity.state.status.tone(),
+                clean_up: ClaudeLaunchView::new(
+                    format!(
+                        "Ruim de werkkopie {} op ({}, branch {}), en de lokale branch als die gemerged is. Controleer eerst dat er niets ongecommit of ongepusht is.",
+                        loose_copy_entity.folder, loose_copy_entity.project, loose_copy_entity.branch
+                    ),
+                    loose_copy_entity.project_folder.as_deref(),
+                ),
             })
             .collect()
     }

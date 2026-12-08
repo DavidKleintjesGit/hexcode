@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use laravel::time::Timestamp;
 use serde::Serialize;
 
@@ -7,10 +9,16 @@ use crate::labels::age_label;
 #[derive(Clone, PartialEq, Eq)]
 pub struct SessionId(pub String);
 
+/// The id of the Claude CLI conversation behind a Claude Desktop session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CliSessionId(pub String);
+
 /// A Code session in Claude Desktop.
 pub struct SessionEntity {
     pub id: SessionId,
+    pub cli_session_id: Option<CliSessionId>,
     pub title: String,
+    pub folder: PathBuf,
     pub project: Option<String>,
     pub working_copy: Option<String>,
     pub running: bool,

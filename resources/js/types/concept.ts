@@ -10,13 +10,20 @@ export interface Check {
     tone: Tone;
     action: string;
     href: string | null;
+    claude: ClaudeLaunch | null;
+}
+
+/** A prepared prompt and the Claude Desktop link that opens a new session with it, unsent. */
+export interface ClaudeLaunch {
+    prompt: string;
+    url: string;
 }
 
 export interface Next {
     label: string;
     tone: Tone;
     mine: boolean;
-    href: string | null;
+    claude: ClaudeLaunch | null;
 }
 
 export interface Card {
@@ -34,8 +41,11 @@ export interface Card {
     next: Next | null;
     ticketUrl: string | null;
     pullRequestUrl: string | null;
-    canSummon: boolean;
+    claude: ClaudeLaunch;
+    summon: ClaudeLaunch | null;
+    cleanUp: ClaudeLaunch | null;
     session: string | null;
+    sessionId: string | null;
     sessionAge: string | null;
 }
 
@@ -46,6 +56,7 @@ export interface LooseCopy {
     folder: string;
     status: string;
     tone: Tone;
+    cleanUp: ClaudeLaunch;
 }
 
 export interface Column {

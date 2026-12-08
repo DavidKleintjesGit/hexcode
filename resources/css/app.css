@@ -900,18 +900,7 @@ button:hover > .fx-scry:not(.fx-scry-running) .fx-scry-ring {
     opacity: 0.28;
 }
 
-/* A card that is being summoned: a thin line of light runs along its foot. */
-.fx-summoning::after {
-    content: '';
-    position: absolute;
-    inset: auto 12px 0;
-    height: 1px;
-    background: linear-gradient(90deg, transparent, var(--accent), transparent);
-    background-size: 50% 100%;
-    background-repeat: no-repeat;
-    animation: fx-summon-run 1.4s linear infinite;
-}
-
+/* A line of light that runs along an element while it works. */
 @keyframes fx-summon-run {
     from {
         background-position: -100% 0;
