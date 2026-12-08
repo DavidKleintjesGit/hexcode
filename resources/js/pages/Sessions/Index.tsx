@@ -133,7 +133,7 @@ export default function Index({ sessions }: { sessions: Session[] }) {
             </div>
 
             {picked.length > 0 && (
-                <div className="fx-rise fixed right-8 bottom-6 left-[272px] z-20 flex items-center gap-3 rounded-[14px] border border-line bg-panel px-4 py-3 shadow-[0_10px_30px_rgb(0_0_0/0.25)]">
+                <div className="fx-rise fixed right-8 bottom-6 left-[96px] z-20 flex items-center gap-3 rounded-[14px] border border-line bg-panel px-4 py-3 shadow-[0_10px_30px_rgb(0_0_0/0.25)]">
                     <span className="flex-1 text-sm font-semibold">
                         {picked.length} {picked.length === 1 ? 'sessie' : 'sessies'} gekozen
                     </span>

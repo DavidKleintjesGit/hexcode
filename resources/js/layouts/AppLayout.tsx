@@ -37,19 +37,19 @@ export default function AppLayout({ title, children }: { title: string; children
     const path = url.split('?')[0];
 
     return (
-        <div className="relative flex min-h-screen bg-bg font-sans text-ink">
+        <div className="shell relative min-h-screen bg-bg font-sans text-ink">
             <Head title={title} />
             <div className="fx-aurora" aria-hidden="true" />
             <div className="fx-stars" aria-hidden="true" />
             {theme.preferences.effects && <MagicLayer accent={theme.variables['--accent']} />}
 
             <nav
-                className="sticky top-0 z-10 flex h-screen w-60 shrink-0 flex-col gap-1.5 border-r border-line px-4 py-6"
+                className="side sticky top-0 z-10 flex h-screen flex-col gap-1.5 overflow-hidden border-r border-line px-3 py-6 whitespace-nowrap"
                 aria-label="Hoofdmenu"
             >
                 <Link href="/" className="flex items-center gap-2.5 px-2.5 pb-5">
-                    <Icon name="hex" size={22} className="text-accent" />
-                    <span className="font-serif text-[22px] font-semibold">Hexcode</span>
+                    <Icon name="hex" size={22} className="shrink-0 text-accent" />
+                    <span className="side-label font-serif text-[22px] font-semibold">Hexcode</span>
                 </Link>
                 {menu.map((item) => {
                     const active = item.href === '/' ? path === '/' : path.startsWith(item.href);
@@ -59,13 +59,19 @@ export default function AppLayout({ title, children }: { title: string; children
                             href={item.href}
                             className={`flex items-center gap-2.5 rounded-[10px] px-3 py-2.5 text-sm ${active ? 'bg-soft font-semibold text-accent-ink' : 'text-muted hover:text-ink'}`}
                         >
-                            <Icon name={item.icon} />
-                            {item.label}
+                            <Icon name={item.icon} className="shrink-0" />
+                            <span className="side-label">{item.label}</span>
                         </Link>
                     );
                 })}
 
-                <div className="mt-auto flex flex-col gap-2.5 rounded-xl border border-line p-3">
+                <span
+                    className="side-mini absolute bottom-7 left-0 grid w-16 place-items-center text-gold"
+                    title={`Licht: ${theme.lightName}`}
+                >
+                    <Icon name={theme.altitude > 0 ? 'sun' : 'moon'} size={18} />
+                </span>
+                <div className="side-label mt-auto flex w-[208px] flex-col gap-2.5 rounded-xl border border-line p-3">
                     <span className="text-xs font-semibold tracking-wider text-muted uppercase">Kleur</span>
                     <div className="grid grid-cols-5 gap-1.5">
                         {(Object.keys(families) as Family[]).map((family) => {

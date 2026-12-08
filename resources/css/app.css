@@ -466,3 +466,37 @@ body {
         scrollbar-color: var(--accent) transparent;
     }
 }
+
+/* A narrow rail of icons that opens to the full menu while the pointer or focus is on it. */
+.shell {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    transition: grid-template-columns 0.32s cubic-bezier(0.4, 0, 0.2, 1) 0.06s;
+}
+
+.shell:has(> .side:hover, > .side:focus-within) {
+    grid-template-columns: 240px minmax(0, 1fr);
+    transition-delay: 0.18s;
+}
+
+.side .side-label {
+    transition: opacity 0.16s ease;
+}
+
+.side:is(:hover, :focus-within) .side-label {
+    transition: opacity 0.24s ease 0.3s;
+}
+
+.side:not(:hover):not(:focus-within) .side-label {
+    opacity: 0;
+    pointer-events: none;
+}
+
+.side .side-mini {
+    transition: opacity 0.16s ease 0.2s;
+}
+
+.side:is(:hover, :focus-within) .side-mini {
+    opacity: 0;
+    transition-delay: 0s;
+}
