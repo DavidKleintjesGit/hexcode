@@ -21,7 +21,13 @@ export default function AppLayout({ title, children }: { title: string; children
         const root = document.documentElement;
         Object.entries(theme.variables).forEach(([name, value]) => root.style.setProperty(name, value));
         root.classList.toggle('fx-off', !theme.preferences.effects);
-    }, [theme.variables, theme.preferences.effects]);
+
+        const night = themeVariables(theme.preferences.family, 0);
+        const sigil = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${night['--bg']}"/><g fill="none" stroke="${night['--accent']}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" transform="translate(4 4)"><path d="M12 2.5l8.2 4.75v9.5L12 21.5l-8.2-4.75v-9.5z"/><path d="M12 7.5v9M8.1 9.75l7.8 4.5M15.9 9.75l-7.8 4.5"/></g></svg>`;
+        document
+            .querySelector('link[rel="icon"]')
+            ?.setAttribute('href', `data:image/svg+xml,${encodeURIComponent(sigil)}`);
+    }, [theme.variables, theme.preferences.effects, theme.preferences.family]);
 
     useEffect(() => {
         let timer: ReturnType<typeof setTimeout> | undefined;
