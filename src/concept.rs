@@ -35,6 +35,7 @@ pub struct NextView {
     pub label: &'static str,
     pub tone: &'static str,
     pub mine: bool,
+    pub href: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -86,6 +87,17 @@ pub struct SpellView {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DismissalView {
+    pub key: String,
+    pub project: &'static str,
+    pub title: &'static str,
+    pub branch: String,
+    pub folder: String,
+    pub steps: Vec<&'static str>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SummonView {
     pub key: String,
     pub project: &'static str,
@@ -121,6 +133,16 @@ fn mine(label: &'static str, tone: &'static str) -> Option<NextView> {
         label,
         tone,
         mine: true,
+        href: None,
+    })
+}
+
+fn mine_at(label: &'static str, tone: &'static str, href: &str) -> Option<NextView> {
+    Some(NextView {
+        label,
+        tone,
+        mine: true,
+        href: Some(href.to_owned()),
     })
 }
 
@@ -129,6 +151,7 @@ fn waiting(label: &'static str) -> Option<NextView> {
         label,
         tone: "quiet",
         mine: false,
+        href: None,
     })
 }
 
@@ -296,7 +319,7 @@ pub fn board() -> Vec<ColumnView> {
                         "Werkkopie oproepen",
                     )],
                     description: "Scores van gesprekken zijn te exporteren naar een spreadsheet.",
-                    next: mine("Los het conflict op", "red"),
+                    next: mine_at("Los het conflict op", "red", "/oproepen/QL-228"),
                 },
                 CardView {
                     key: "CSM-3649",
@@ -359,7 +382,7 @@ pub fn board() -> Vec<ColumnView> {
                     ),
                     checks: vec![check("Gemerged in master", "green", "Werkkopie opruimen")],
                     description: "Bij een aanvraag wordt de postcode direct gecontroleerd.",
-                    next: mine("Ruim de werkkopie op", "gold"),
+                    next: mine_at("Ruim de werkkopie op", "gold", "/opruimen/CSM-3644"),
                 },
                 CardView {
                     key: "CSM-3628",
@@ -506,6 +529,23 @@ pub fn summon(key: String) -> SummonView {
             "Database gekopieerd",
             "Site gekoppeld",
             "Regels & skills meegegeven",
+        ],
+    }
+}
+
+pub fn dismissal(key: String) -> DismissalView {
+    DismissalView {
+        branch: format!("feature/{key}"),
+        folder: format!(r"C:\Sites\partner.consumind\.worktrees\feature-{key}"),
+        key,
+        project: "partner.consumind",
+        title: "Postcodecheck bij aanvraag",
+        steps: vec![
+            "Alles gepusht en gemerged",
+            "Site ontkoppeld",
+            "Database verwijderd",
+            "Map weggehaald",
+            "Branch verwijderd",
         ],
     }
 }

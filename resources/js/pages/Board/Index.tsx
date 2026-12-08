@@ -1,4 +1,4 @@
-import { Link } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
 
 import Icon from '@/components/Icon';
@@ -120,6 +120,14 @@ export default function Index({ columns }: { columns: Column[] }) {
     );
 }
 
+function act(card: Card): void {
+    if (card.next?.href) {
+        router.visit(card.next.href);
+        return;
+    }
+    toast(`${card.next?.label}: nog niet gekoppeld in dit concept`);
+}
+
 function NextStep({ next, onAct }: { next: Next; onAct: () => void }) {
     if (!next.mine) {
         return (
@@ -196,12 +204,7 @@ function BoardCard({ card, dimmed, onOpen }: { card: Card; dimmed: boolean; onOp
                     </span>
                 )}
             </span>
-            {card.next && (
-                <NextStep
-                    next={card.next}
-                    onAct={() => toast(`${card.next?.label}: nog niet gekoppeld in dit concept`)}
-                />
-            )}
+            {card.next && <NextStep next={card.next} onAct={() => act(card)} />}
         </div>
     );
 }
@@ -247,10 +250,7 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                                 <span className="text-xs font-semibold tracking-wider text-muted uppercase">
                                     Volgende stap
                                 </span>
-                                <NextStep
-                                    next={card.next}
-                                    onAct={() => toast(`${card.next?.label}: nog niet gekoppeld in dit concept`)}
-                                />
+                                <NextStep next={card.next} onAct={() => act(card)} />
                             </div>
                         )}
                         {card.copy ? (
@@ -387,13 +387,13 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
 
                         {card.copy && (
                             <div className="mt-auto flex justify-end">
-                                <button
-                                    type="button"
-                                    onClick={() => toast('Opruimen: nog niet gekoppeld in dit concept')}
-                                    className="h-9 rounded-[9px] px-3 text-[13px] font-medium text-red"
+                                <Link
+                                    href={`/opruimen/${card.key}`}
+                                    className="flex h-9 items-center gap-1.5 rounded-[9px] px-3 text-[13px] font-medium text-red hover:bg-red/10"
                                 >
+                                    <Icon name="flame" size={15} />
                                     Werkkopie opruimen
-                                </button>
+                                </Link>
                             </div>
                         )}
                     </div>

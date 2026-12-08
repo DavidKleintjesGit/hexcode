@@ -271,6 +271,76 @@ body {
     }
 }
 
+/* Embers that rise off a working copy while it is taken apart; --drift sets the sideways path. */
+.fx-ember {
+    opacity: 0;
+    box-shadow: 0 0 6px currentColor;
+    animation: fx-ember 2s ease-out infinite;
+}
+
+@keyframes fx-ember {
+    0% {
+        opacity: 0;
+        transform: translate(0, 0) scale(1);
+    }
+    15% {
+        opacity: 1;
+    }
+    100% {
+        opacity: 0;
+        transform: translate(var(--drift, 0), -90px) scale(0.3);
+    }
+}
+
+.fx-sigil-fast .fx-turn {
+    animation-duration: 3s;
+}
+
+.fx-sigil-fast .fx-turn-back {
+    animation-duration: 1.8s;
+}
+
+/* The sigil folds into itself once the last step is done. */
+.fx-implode {
+    animation: fx-implode 0.7s cubic-bezier(0.6, 0, 0.8, 0.4) both;
+}
+
+@keyframes fx-implode {
+    0% {
+        transform: scale(0.55) rotate(0deg);
+        opacity: 1;
+    }
+    70% {
+        transform: scale(0.08) rotate(160deg);
+        opacity: 1;
+    }
+    100% {
+        transform: scale(0) rotate(200deg);
+        opacity: 0;
+    }
+}
+
+.fx-flash {
+    opacity: 0;
+    animation: fx-flash 0.9s ease-out 0.55s both;
+}
+
+@keyframes fx-flash {
+    0% {
+        opacity: 1;
+        transform: scale(0.1);
+    }
+    100% {
+        opacity: 0;
+        transform: scale(1.6);
+    }
+}
+
+.fx-afterglow {
+    animation: fx-fade 1.2s ease-out 1.1s both;
+    opacity: 0.5;
+}
+
 .fx-enter {
     animation: fx-enter 0.22s ease-out both;
 }

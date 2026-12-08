@@ -1,4 +1,5 @@
 pub mod board;
+pub mod dismissals;
 pub mod sessions;
 pub mod settings;
 pub mod spellbook;

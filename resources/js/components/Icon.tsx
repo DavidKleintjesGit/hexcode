@@ -8,23 +8,41 @@ const paths = {
     star: <path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z" />,
     board: (
         <>
-            <rect x="3" y="4" width="5" height="16" rx="1.5" />
-            <rect x="10" y="4" width="5" height="11" rx="1.5" />
-            <rect x="17" y="4" width="4" height="7" rx="1.5" />
+            <rect x="3" y="3.5" width="5" height="17" rx="1.6" fill="currentColor" fillOpacity="0.2" />
+            <rect x="9.5" y="3.5" width="5" height="11.5" rx="1.6" fill="currentColor" fillOpacity="0.2" />
+            <rect x="16" y="3.5" width="5" height="7.5" rx="1.6" fill="currentColor" fillOpacity="0.2" />
         </>
     ),
-    session: <path d="M4 5h16v11H9l-5 4z" />,
+    session: (
+        <>
+            <path
+                d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v8a2.5 2.5 0 0 1-2.5 2.5H10.5L6 20.5V17A2.5 2.5 0 0 1 4 14.5z"
+                fill="currentColor"
+                fillOpacity="0.2"
+            />
+            <path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01" strokeWidth="2.8" />
+        </>
+    ),
     book: (
         <>
-            <path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z" />
-            <path d="M4 19V5" />
+            <path d="M5 5a2 2 0 0 1 2-2h12v15H7a2 2 0 0 0-2 2z" fill="currentColor" fillOpacity="0.2" />
+            <path d="M5 20a2 2 0 0 0 2 1h12v-3" />
+            <path d="M12 6.6l2.8 1.6v3.2L12 13l-2.8-1.6V8.2z" />
         </>
     ),
     settings: (
         <>
-            <circle cx="12" cy="12" r="3" />
-            <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" />
+            <path d="M4 7h8M18 7h2M4 17h2M12 17h8" />
+            <circle cx="15" cy="7" r="2.6" fill="currentColor" fillOpacity="0.2" />
+            <circle cx="9" cy="17" r="2.6" fill="currentColor" fillOpacity="0.2" />
         </>
+    ),
+    flame: (
+        <path
+            d="M12 21c-3.6 0-6-2.4-6-5.6 0-3.1 2.3-4.9 3.3-7.4.4 1.6 1.4 2.6 2.4 3.1C11.4 7.7 13 5 15.6 3c-.3 3 1.4 4.9 2.3 6.6.6 1.2 1.1 2.4 1.1 3.8 0 4.4-3.1 7.6-7 7.6z"
+            fill="currentColor"
+            fillOpacity="0.2"
+        />
     ),
     globe: (
         <>
@@ -73,7 +91,7 @@ export default function Icon({
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth={1.8}
+            strokeWidth={2}
             strokeLinecap="round"
             strokeLinejoin="round"
             aria-hidden="true"

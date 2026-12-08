@@ -19,6 +19,7 @@ export interface Next {
     label: string;
     tone: Tone;
     mine: boolean;
+    href: string | null;
 }
 
 export interface Card {
@@ -70,5 +71,14 @@ export interface Summon {
     title: string;
     branch: string;
     site: string;
+    steps: string[];
+}
+
+export interface Dismissal {
+    key: string;
+    project: string;
+    title: string;
+    branch: string;
+    folder: string;
     steps: string[];
 }
