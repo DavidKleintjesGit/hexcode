@@ -8,13 +8,17 @@ use crate::labels::age_label;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CardKey(pub String);
 
-/// A card's working copy on disk, and the Claude session that works in it.
+/// A card's working copy on disk.
 pub struct CardCopyEntity {
     pub folder: String,
     /// Whether the working copy is the project's own folder.
     pub is_main: bool,
-    pub session_title: Option<String>,
-    pub session_active_at: Option<Timestamp>,
+}
+
+/// The Claude session that works on a card.
+pub struct CardSessionEntity {
+    pub title: String,
+    pub active_at: Timestamp,
 }
 
 /// One piece of work on the board: a ticket, its branch, working copy and pull request together.
@@ -29,6 +33,7 @@ pub struct CardEntity {
     pub column: CardColumnEnum,
     pub state: CardStateDecisionObject,
     pub copy: Option<CardCopyEntity>,
+    pub session: Option<CardSessionEntity>,
     pub ticket_url: Option<String>,
     pub pull_request_url: Option<String>,
 }
@@ -85,6 +90,8 @@ pub struct CardView {
     pub ticket_url: Option<String>,
     pub pull_request_url: Option<String>,
     pub can_summon: bool,
+    pub session: Option<String>,
+    pub session_age: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -92,8 +99,6 @@ pub struct CardView {
 pub struct CopyView {
     pub folder: String,
     pub is_main: bool,
-    pub session: Option<String>,
-    pub session_age: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -138,9 +143,12 @@ impl CardEntity {
             copy: self.copy.as_ref().map(|copy_entity| CopyView {
                 folder: copy_entity.folder.clone(),
                 is_main: copy_entity.is_main,
-                session: copy_entity.session_title.clone(),
-                session_age: copy_entity.session_active_at.map(|active_at| age_label(active_at, now)),
             }),
+            session: self.session.as_ref().map(|session_entity| session_entity.title.clone()),
+            session_age: self
+                .session
+                .as_ref()
+                .map(|session_entity| age_label(session_entity.active_at, now)),
             checks: self
                 .state
                 .checks

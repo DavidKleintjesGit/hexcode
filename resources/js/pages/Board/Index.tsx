@@ -518,7 +518,7 @@ function BoardCard({
                     >
                         {card.status}
                     </span>
-                    {card.copy?.session && (
+                    {card.session && (
                         <span className="flex gap-1">
                             <button
                                 type="button"
@@ -526,7 +526,7 @@ function BoardCard({
                                 aria-label="Open sessie in Claude Desktop"
                                 onClick={(event) => {
                                     event.stopPropagation();
-                                    toast(`Opent "${card.copy?.session}" in Claude Desktop`);
+                                    toast(`Opent "${card.session}" in Claude Desktop`);
                                 }}
                                 className="grid size-[26px] place-items-center rounded-md bg-soft text-accent-ink hover:bg-accent hover:text-on-accent"
                             >
@@ -673,27 +673,6 @@ function CardDrawer({
                                         </button>
                                     </div>
                                 </section>
-
-                                <section className="flex flex-wrap items-center gap-3.5 rounded-2xl border border-line bg-panel px-5 py-[18px]">
-                                    <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-1">
-                                        <h3 className="text-[15px] font-semibold">Sessie</h3>
-                                        <span className="text-[13.5px] text-muted">
-                                            {card.copy.session
-                                                ? `${card.copy.session} · ${card.copy.sessionAge} actief`
-                                                : 'Nog geen sessie in deze werkkopie'}
-                                        </span>
-                                    </div>
-                                    {card.copy.session && (
-                                        <button
-                                            type="button"
-                                            onClick={() => toast(`Opent "${card.copy?.session}" in Claude Desktop`)}
-                                            className="flex h-10 items-center gap-2 rounded-[10px] border border-accent-line bg-soft px-4 text-sm font-semibold text-accent-ink"
-                                        >
-                                            <Icon name="session" size={15} />
-                                            Open in Claude Desktop
-                                        </button>
-                                    )}
-                                </section>
                             </>
                         ) : (
                             <section className="flex flex-wrap items-center gap-3.5 rounded-2xl border border-line bg-panel px-5 py-[18px]">
@@ -713,6 +692,27 @@ function CardDrawer({
                                 </button>
                             </section>
                         )}
+
+                        <section className="flex flex-wrap items-center gap-3.5 rounded-2xl border border-line bg-panel px-5 py-[18px]">
+                            <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-1">
+                                <h3 className="text-[15px] font-semibold">Sessie</h3>
+                                <span className="text-[13.5px] text-muted">
+                                    {card.session
+                                        ? `${card.session} · ${card.sessionAge} actief`
+                                        : 'Nog geen sessie voor dit ticket'}
+                                </span>
+                            </div>
+                            {card.session && (
+                                <button
+                                    type="button"
+                                    onClick={() => toast(`Opent "${card.session}" in Claude Desktop`)}
+                                    className="flex h-10 items-center gap-2 rounded-[10px] border border-accent-line bg-soft px-4 text-sm font-semibold text-accent-ink"
+                                >
+                                    <Icon name="session" size={15} />
+                                    Open in Claude Desktop
+                                </button>
+                            )}
+                        </section>
 
                         <section className="flex flex-col gap-3 rounded-2xl border border-line bg-panel px-5 py-[18px]">
                             <div className="flex items-center gap-2.5">

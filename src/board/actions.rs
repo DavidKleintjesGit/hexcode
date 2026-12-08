@@ -1,7 +1,8 @@
 use laravel::time::Timestamp;
 
 use crate::board::entities::{
-    BoardEntity, CardCopyEntity, CardEntity, CardKey, LooseCopyEntity, SourceEntity, SourceEntityCollection, SourceEnum,
+    BoardEntity, CardCopyEntity, CardEntity, CardKey, CardSessionEntity, LooseCopyEntity, SourceEntity,
+    SourceEntityCollection, SourceEnum,
 };
 use crate::board::policies::{
     CardColumnEnum, CardColumnFactsObject, CardColumnPolicy, CardStateFactsObject, CardStatePolicy, CopyFactsObject,
@@ -306,8 +307,10 @@ fn card(
         copy: working_copy.map(|working_copy_entity| CardCopyEntity {
             folder: working_copy_entity.path.to_string_lossy().replace('/', "\\"),
             is_main: working_copy_entity.is_main,
-            session_title: session_entity.map(|session_entity| session_entity.title.clone()),
-            session_active_at: session_entity.map(|session_entity| session_entity.last_activity_at),
+        }),
+        session: session_entity.map(|session_entity| CardSessionEntity {
+            title: session_entity.title.clone(),
+            active_at: session_entity.last_activity_at,
         }),
         ticket_url: ticket.map(|ticket_entity| ticket_entity.url.clone()),
         pull_request_url: pull_request.map(|pull_request_entity| pull_request_entity.url.clone()),
