@@ -276,14 +276,17 @@ pub fn spellbook() -> Vec<ScopeView> {
         path: format!("{root}/{name}"),
         content,
     };
-    let project = |name: &'static str| ScopeView {
+    let project = |(name, skill_names): (&'static str, &[&'static str])| ScopeView {
         name,
         path: ".claude",
         rules: ["architecture.md", "code.md", "database.md", "testing.md"]
             .into_iter()
             .map(|rule_name| spell(&format!("{name}/.claude/rules"), rule_name, ARCHITECTURE_MD))
             .collect(),
-        skills: vec![],
+        skills: skill_names
+            .iter()
+            .map(|skill_name| spell(&format!("{name}/.claude/skills"), skill_name, SKILL_MD))
+            .collect(),
     };
     let mut scopes = vec![ScopeView {
         name: "Globaal",
@@ -297,7 +300,16 @@ pub fn spellbook() -> Vec<ScopeView> {
             .map(|skill_name| spell("~/.claude/skills", skill_name, SKILL_MD))
             .collect(),
     }];
-    scopes.extend(["partner.consumind", "sales.consumind", "api.consumind", "qualitylane", "hexcode"].map(project));
+    scopes.extend(
+        [
+            ("partner.consumind", &["staging-deploy"][..]),
+            ("sales.consumind", &["belscript-testen", "staging-deploy"][..]),
+            ("api.consumind", &[][..]),
+            ("qualitylane", &["whatsapp-feedback"][..]),
+            ("hexcode", &["writing-laravel-rust-apps", "inertia-frontend"][..]),
+        ]
+        .map(project),
+    );
     scopes
 }
 

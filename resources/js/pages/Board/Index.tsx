@@ -97,6 +97,7 @@ export default function Index({ columns }: { columns: Column[] }) {
 function BoardCard({ card, onOpen }: { card: Card; onOpen: () => void }) {
     const tone = toneClasses(card.tone);
     const magic = card.tone === 'magic';
+    const cursed = card.tone === 'conflict';
 
     return (
         <div
@@ -104,7 +105,7 @@ function BoardCard({ card, onOpen }: { card: Card; onOpen: () => void }) {
             tabIndex={0}
             onClick={onOpen}
             onKeyDown={(event) => event.key === 'Enter' && onOpen()}
-            className={`fx-glow flex cursor-pointer flex-col gap-2 rounded-xl border bg-card px-3.5 py-3 text-left hover:border-accent-line ${magic ? 'fx-shimmer border-magic-line shadow-[var(--glow)]' : 'border-line shadow-[var(--card-shadow)]'}`}
+            className={`fx-glow flex cursor-pointer flex-col gap-2 rounded-xl border bg-card px-3.5 py-3 text-left hover:border-accent-line ${magic ? 'fx-shimmer border-magic-line shadow-[var(--glow)]' : cursed ? 'fx-curse border-red' : 'border-line shadow-[var(--card-shadow)]'}`}
         >
             <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
                 <span className="font-mono font-medium text-accent-ink">{card.key}</span>
@@ -162,168 +163,172 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
             <button type="button" aria-label="Kaart sluiten" onClick={onClose} className="fx-fade flex-1 bg-scrim" />
             <aside
                 aria-label={`Kaart ${card.key}`}
-                className="fx-slide fx-edge flex w-full max-w-[760px] flex-col overflow-y-auto border-l border-line bg-bg"
+                className="fx-slide fx-edge flex w-full max-w-[760px] overflow-hidden border-l border-line bg-bg"
             >
-                <header className="flex flex-col gap-2.5 border-b border-line px-7 pt-6 pb-5">
-                    <div className="flex items-center gap-2 text-[13px] text-muted">
-                        <span className="font-mono font-medium text-accent-ink">{card.key}</span>
-                        <span>·</span>
-                        <span>{card.project}</span>
-                        <span className="flex-1" />
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            aria-label="Sluiten"
-                            className="grid size-8 place-items-center rounded-lg text-muted hover:text-ink"
-                        >
-                            <Icon name="close" />
-                        </button>
-                    </div>
-                    <h2 className="font-serif text-[26px] leading-tight font-semibold">{card.title}</h2>
-                </header>
-
-                <div className="flex flex-1 flex-col gap-4 bg-work px-7 pt-5 pb-7">
-                    {card.copy ? (
-                        <>
-                            <section className="fx-shimmer fx-shimmer-panel relative flex flex-col gap-3.5 rounded-2xl border border-magic-line bg-panel px-5 py-[18px] shadow-[var(--glow)]">
-                                <div className="flex items-center gap-2.5">
-                                    <Icon name="hex" size={18} className="text-accent" />
-                                    <h3 className="flex-1 text-[15px] font-semibold">Werkkopie</h3>
-                                    <span className="text-[13px] font-medium text-green">
-                                        Verschenen · {card.copy.ready}
-                                    </span>
-                                </div>
-                                <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13.5px]">
-                                    <dt className="text-muted">Map</dt>
-                                    <dd className="font-mono text-[12.5px] break-all">{card.copy.folder}</dd>
-                                    <dt className="text-muted">Site</dt>
-                                    <dd className="font-mono text-[12.5px]">{card.copy.site}</dd>
-                                </dl>
-                                <div className="flex flex-wrap gap-2">
-                                    <a
-                                        href={`http://${card.copy.site}`}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="fx-btn flex h-10 items-center gap-2 rounded-[10px] bg-accent px-4 text-sm font-semibold text-on-accent"
-                                    >
-                                        <Icon name="globe" size={15} />
-                                        Open in browser
-                                    </a>
-                                    <button
-                                        type="button"
-                                        onClick={() => toast('Opent de map in Verkenner')}
-                                        className="flex h-10 items-center gap-2 rounded-[10px] border border-line px-3.5 text-sm font-medium"
-                                    >
-                                        <Icon name="folder" size={15} />
-                                        Open map
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={copyInstruction}
-                                        className="flex h-10 items-center gap-2 rounded-[10px] border border-line px-3.5 text-sm font-medium"
-                                    >
-                                        <Icon name="copy" size={15} />
-                                        Kopieer opdracht voor Claude
-                                    </button>
-                                </div>
-                            </section>
-
-                            <section className="flex flex-wrap items-center gap-3.5 rounded-2xl border border-line bg-panel px-5 py-[18px]">
-                                <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-1">
-                                    <h3 className="text-[15px] font-semibold">Sessie</h3>
-                                    <span className="text-[13.5px] text-muted">
-                                        {card.copy.session} · {card.copy.sessionAge} actief
-                                    </span>
-                                </div>
-                                <button
-                                    type="button"
-                                    onClick={() => toast(`Opent "${card.copy?.session}" in Claude Desktop`)}
-                                    className="flex h-10 items-center gap-2 rounded-[10px] border border-accent-line bg-soft px-4 text-sm font-semibold text-accent-ink"
-                                >
-                                    <Icon name="session" size={15} />
-                                    Open in Claude Desktop
-                                </button>
-                            </section>
-                        </>
-                    ) : (
-                        <section className="flex flex-wrap items-center gap-3.5 rounded-2xl border border-line bg-panel px-5 py-[18px]">
-                            <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-1">
-                                <h3 className="text-[15px] font-semibold">Nog geen werkkopie</h3>
-                                <span className="text-[13.5px] text-muted">
-                                    Roep er een op; daarna open je hem in de browser of in Claude.
-                                </span>
-                            </div>
-                            <Link
-                                href={`/oproepen/${card.key}`}
-                                className="fx-btn flex h-10 items-center gap-2 rounded-[10px] bg-accent px-4 text-sm font-semibold text-on-accent"
-                            >
-                                <Icon name="hex" size={15} />
-                                Werkkopie oproepen
-                            </Link>
-                        </section>
-                    )}
-
-                    <section className="flex flex-col gap-3 rounded-2xl border border-line bg-panel px-5 py-[18px]">
-                        <div className="flex items-center gap-2.5">
-                            <h3 className="flex-1 text-[15px] font-semibold">Branch</h3>
-                            <span className="font-mono text-[12.5px] text-muted">
-                                {card.target} → {card.branch}
-                            </span>
-                        </div>
-                        <div className="flex flex-col border-t border-line">
-                            {card.checks.map((check) => (
-                                <div
-                                    key={check.label}
-                                    className="flex items-center gap-2.5 border-b border-line py-2.5 text-[13.5px] last:border-b-0"
-                                >
-                                    <span className={`size-[7px] rounded-full ${toneClasses(check.tone).dot}`} />
-                                    <span className="flex-1">{check.label}</span>
-                                    {check.action !== '' && (
-                                        <button
-                                            type="button"
-                                            onClick={() => toast(`${check.action}: nog niet gekoppeld in dit concept`)}
-                                            className="h-[34px] rounded-[9px] border border-line px-3 text-[13px] font-medium"
-                                        >
-                                            {check.action}
-                                        </button>
-                                    )}
-                                </div>
-                            ))}
-                        </div>
-                    </section>
-
-                    <div className="grid grid-cols-2 gap-4">
-                        <section className="flex flex-col gap-2 rounded-2xl border border-line bg-panel px-5 py-[18px]">
-                            <h3 className="text-[15px] font-semibold">Ticket</h3>
-                            <p className="text-[13.5px] leading-relaxed text-muted">{card.description}</p>
-                            <a href="#" className="text-[13.5px] font-medium text-accent-ink">
-                                Open in Jira
-                            </a>
-                        </section>
-                        <section className="flex flex-col gap-2 rounded-2xl border border-line bg-panel px-5 py-[18px]">
-                            <h3 className="text-[15px] font-semibold">Regels &amp; skills</h3>
-                            <p className="text-[13.5px] leading-relaxed text-muted">
-                                {card.copy && card.copy.rulesBehind > 0
-                                    ? `${card.copy.rulesBehind} bestanden lopen achter`
-                                    : 'Alles is bij'}
-                            </p>
-                            <Link href="/spreukenboek" className="text-[13.5px] font-medium text-accent-ink">
-                                Open het spreukenboek
-                            </Link>
-                        </section>
-                    </div>
-
-                    {card.copy && (
-                        <div className="mt-auto flex justify-end">
+                <div className="flex min-w-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable]">
+                    <header className="flex flex-col gap-2.5 border-b border-line px-7 pt-6 pb-5">
+                        <div className="flex items-center gap-2 text-[13px] text-muted">
+                            <span className="font-mono font-medium text-accent-ink">{card.key}</span>
+                            <span>·</span>
+                            <span>{card.project}</span>
+                            <span className="flex-1" />
                             <button
                                 type="button"
-                                onClick={() => toast('Opruimen: nog niet gekoppeld in dit concept')}
-                                className="h-9 rounded-[9px] px-3 text-[13px] font-medium text-red"
+                                onClick={onClose}
+                                aria-label="Sluiten"
+                                className="grid size-8 place-items-center rounded-lg text-muted hover:text-ink"
                             >
-                                Werkkopie opruimen
+                                <Icon name="close" />
                             </button>
                         </div>
-                    )}
+                        <h2 className="font-serif text-[26px] leading-tight font-semibold">{card.title}</h2>
+                    </header>
+
+                    <div className="flex flex-1 flex-col gap-4 bg-work px-7 pt-5 pb-7">
+                        {card.copy ? (
+                            <>
+                                <section className="fx-shimmer fx-shimmer-panel relative flex flex-col gap-3.5 rounded-2xl border border-magic-line bg-panel px-5 py-[18px] shadow-[var(--glow)]">
+                                    <div className="flex items-center gap-2.5">
+                                        <Icon name="hex" size={18} className="text-accent" />
+                                        <h3 className="flex-1 text-[15px] font-semibold">Werkkopie</h3>
+                                        <span className="text-[13px] font-medium text-green">
+                                            Verschenen · {card.copy.ready}
+                                        </span>
+                                    </div>
+                                    <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13.5px]">
+                                        <dt className="text-muted">Map</dt>
+                                        <dd className="font-mono text-[12.5px] break-all">{card.copy.folder}</dd>
+                                        <dt className="text-muted">Site</dt>
+                                        <dd className="font-mono text-[12.5px]">{card.copy.site}</dd>
+                                    </dl>
+                                    <div className="flex flex-wrap gap-2">
+                                        <a
+                                            href={`http://${card.copy.site}`}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="fx-btn flex h-10 items-center gap-2 rounded-[10px] bg-accent px-4 text-sm font-semibold text-on-accent"
+                                        >
+                                            <Icon name="globe" size={15} />
+                                            Open in browser
+                                        </a>
+                                        <button
+                                            type="button"
+                                            onClick={() => toast('Opent de map in Verkenner')}
+                                            className="flex h-10 items-center gap-2 rounded-[10px] border border-line px-3.5 text-sm font-medium"
+                                        >
+                                            <Icon name="folder" size={15} />
+                                            Open map
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={copyInstruction}
+                                            className="flex h-10 items-center gap-2 rounded-[10px] border border-line px-3.5 text-sm font-medium"
+                                        >
+                                            <Icon name="copy" size={15} />
+                                            Kopieer opdracht voor Claude
+                                        </button>
+                                    </div>
+                                </section>
+
+                                <section className="flex flex-wrap items-center gap-3.5 rounded-2xl border border-line bg-panel px-5 py-[18px]">
+                                    <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-1">
+                                        <h3 className="text-[15px] font-semibold">Sessie</h3>
+                                        <span className="text-[13.5px] text-muted">
+                                            {card.copy.session} · {card.copy.sessionAge} actief
+                                        </span>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => toast(`Opent "${card.copy?.session}" in Claude Desktop`)}
+                                        className="flex h-10 items-center gap-2 rounded-[10px] border border-accent-line bg-soft px-4 text-sm font-semibold text-accent-ink"
+                                    >
+                                        <Icon name="session" size={15} />
+                                        Open in Claude Desktop
+                                    </button>
+                                </section>
+                            </>
+                        ) : (
+                            <section className="flex flex-wrap items-center gap-3.5 rounded-2xl border border-line bg-panel px-5 py-[18px]">
+                                <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-1">
+                                    <h3 className="text-[15px] font-semibold">Nog geen werkkopie</h3>
+                                    <span className="text-[13.5px] text-muted">
+                                        Roep er een op; daarna open je hem in de browser of in Claude.
+                                    </span>
+                                </div>
+                                <Link
+                                    href={`/oproepen/${card.key}`}
+                                    className="fx-btn flex h-10 items-center gap-2 rounded-[10px] bg-accent px-4 text-sm font-semibold text-on-accent"
+                                >
+                                    <Icon name="hex" size={15} />
+                                    Werkkopie oproepen
+                                </Link>
+                            </section>
+                        )}
+
+                        <section className="flex flex-col gap-3 rounded-2xl border border-line bg-panel px-5 py-[18px]">
+                            <div className="flex items-center gap-2.5">
+                                <h3 className="flex-1 text-[15px] font-semibold">Branch</h3>
+                                <span className="font-mono text-[12.5px] text-muted">
+                                    {card.target} → {card.branch}
+                                </span>
+                            </div>
+                            <div className="flex flex-col border-t border-line">
+                                {card.checks.map((check) => (
+                                    <div
+                                        key={check.label}
+                                        className="flex items-center gap-2.5 border-b border-line py-2.5 text-[13.5px] last:border-b-0"
+                                    >
+                                        <span className={`size-[7px] rounded-full ${toneClasses(check.tone).dot}`} />
+                                        <span className="flex-1">{check.label}</span>
+                                        {check.action !== '' && (
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    toast(`${check.action}: nog niet gekoppeld in dit concept`)
+                                                }
+                                                className="h-[34px] rounded-[9px] border border-line px-3 text-[13px] font-medium"
+                                            >
+                                                {check.action}
+                                            </button>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        </section>
+
+                        <div className="grid grid-cols-2 gap-4">
+                            <section className="flex flex-col gap-2 rounded-2xl border border-line bg-panel px-5 py-[18px]">
+                                <h3 className="text-[15px] font-semibold">Ticket</h3>
+                                <p className="text-[13.5px] leading-relaxed text-muted">{card.description}</p>
+                                <a href="#" className="text-[13.5px] font-medium text-accent-ink">
+                                    Open in Jira
+                                </a>
+                            </section>
+                            <section className="flex flex-col gap-2 rounded-2xl border border-line bg-panel px-5 py-[18px]">
+                                <h3 className="text-[15px] font-semibold">Regels &amp; skills</h3>
+                                <p className="text-[13.5px] leading-relaxed text-muted">
+                                    {card.copy && card.copy.rulesBehind > 0
+                                        ? `${card.copy.rulesBehind} bestanden lopen achter`
+                                        : 'Alles is bij'}
+                                </p>
+                                <Link href="/spreukenboek" className="text-[13.5px] font-medium text-accent-ink">
+                                    Open het spreukenboek
+                                </Link>
+                            </section>
+                        </div>
+
+                        {card.copy && (
+                            <div className="mt-auto flex justify-end">
+                                <button
+                                    type="button"
+                                    onClick={() => toast('Opruimen: nog niet gekoppeld in dit concept')}
+                                    className="h-9 rounded-[9px] px-3 text-[13px] font-medium text-red"
+                                >
+                                    Werkkopie opruimen
+                                </button>
+                            </div>
+                        )}
+                    </div>
                 </div>
             </aside>
         </div>

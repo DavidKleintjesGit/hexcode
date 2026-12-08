@@ -34,14 +34,13 @@ function hexagon(context: CanvasRenderingContext2D, x: number, y: number, radius
 }
 
 /**
- * The layer of energy over the app: a click casts a rune circle with a shockwave and sparks,
- * and on dark levels a streak of light crosses the sky now and then. Cards with `fx-glow`
- * get the pointer position as `--mx` and `--my`.
+ * The layer of energy over the app: a click casts a rune circle with a shockwave and sparks.
+ * Cards with `fx-glow` get the pointer position as `--mx` and `--my`.
  */
-export default function MagicLayer({ accent, gold, night }: { accent: string; gold: string; night: boolean }) {
+export default function MagicLayer({ accent }: { accent: string }) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const colours = useRef({ accent, gold, night });
-    colours.current = { accent, gold, night };
+    const colours = useRef({ accent });
+    colours.current = { accent };
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -115,7 +114,7 @@ export default function MagicLayer({ accent, gold, night }: { accent: string; go
                 spark.velocityY *= drag;
                 spark.x += spark.velocityX * seconds;
                 spark.y += spark.velocityY * seconds;
-                const tail = spark.width > 2 ? 0.12 : 0.045;
+                const tail = 0.045;
 
                 context.globalAlpha = 1 - spark.age / spark.life;
                 context.shadowBlur = 10;
@@ -172,35 +171,12 @@ export default function MagicLayer({ accent, gold, night }: { accent: string; go
             wake();
         };
 
-        const streak = () => {
-            if (colours.current.night && document.visibilityState === 'visible') {
-                const fromLeft = Math.random() < 0.5;
-                const speed = 900 + Math.random() * 400;
-                sparks.push({
-                    x: fromLeft
-                        ? Math.random() * window.innerWidth * 0.4
-                        : window.innerWidth * (0.6 + Math.random() * 0.4),
-                    y: Math.random() * window.innerHeight * 0.3,
-                    velocityX: (fromLeft ? 1 : -1) * speed,
-                    velocityY: speed * 0.32,
-                    age: 0,
-                    life: 0.7,
-                    colour: Math.random() < 0.5 ? colours.current.accent : white,
-                    width: 2.2,
-                });
-                wake();
-            }
-            timer = setTimeout(streak, 8000 + Math.random() * 10000);
-        };
-
-        let timer = setTimeout(streak, 3000);
         resize();
         window.addEventListener('resize', resize);
         window.addEventListener('pointermove', move, { passive: true });
         window.addEventListener('pointerdown', cast, { passive: true });
 
         return () => {
-            clearTimeout(timer);
             cancelAnimationFrame(frame);
             window.removeEventListener('resize', resize);
             window.removeEventListener('pointermove', move);

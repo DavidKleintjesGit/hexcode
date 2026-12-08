@@ -41,13 +41,7 @@ export default function AppLayout({ title, children }: { title: string; children
             <Head title={title} />
             <div className="fx-aurora" aria-hidden="true" />
             <div className="fx-stars" aria-hidden="true" />
-            {theme.preferences.effects && (
-                <MagicLayer
-                    gold={theme.variables['--gold']}
-                    accent={theme.variables['--accent']}
-                    night={theme.light < 2.5}
-                />
-            )}
+            {theme.preferences.effects && <MagicLayer accent={theme.variables['--accent']} />}
 
             <nav
                 className="sticky top-0 z-10 flex h-screen w-60 shrink-0 flex-col gap-1.5 border-r border-line px-4 py-6"
@@ -116,7 +110,7 @@ export default function AppLayout({ title, children }: { title: string; children
                 </div>
             </nav>
 
-            <main className="relative min-w-0 flex-1 px-8 py-7">{children}</main>
+            <main className="fx-enter relative min-w-0 flex-1 px-8 py-7">{children}</main>
 
             {message && (
                 <div

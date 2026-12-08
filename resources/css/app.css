@@ -185,6 +185,88 @@ body {
     --card: var(--panel);
 }
 
+/* A card that is stuck: a red charge runs round its edge and it smoulders. */
+.fx-curse {
+    border-color: transparent !important;
+    background:
+        linear-gradient(var(--card), var(--card)) padding-box,
+        conic-gradient(
+                from var(--a),
+                transparent 0 55%,
+                var(--red) 74%,
+                hsl(0 0% 100%) 78%,
+                var(--red) 82%,
+                transparent 94%
+            )
+            border-box,
+        linear-gradient(
+                color-mix(in srgb, var(--red) 45%, transparent),
+                color-mix(in srgb, var(--red) 45%, transparent)
+            )
+            border-box !important;
+    animation:
+        fx-spin 1.6s linear infinite,
+        fx-smoulder 2.2s ease-in-out infinite;
+}
+
+@keyframes fx-smoulder {
+    0%,
+    100% {
+        box-shadow:
+            0 0 10px -2px color-mix(in srgb, var(--red) 35%, transparent),
+            inset 0 0 18px -12px var(--red);
+    }
+    50% {
+        box-shadow:
+            0 0 28px 0 color-mix(in srgb, var(--red) 50%, transparent),
+            inset 0 0 26px -10px var(--red);
+    }
+}
+
+/* Corner brackets that lock onto a card under the pointer. */
+.fx-glow::after {
+    --bracket: var(--accent);
+    content: '';
+    position: absolute;
+    inset: -5px;
+    border-radius: 14px;
+    pointer-events: none;
+    opacity: 0;
+    transform: scale(1.04);
+    background:
+        linear-gradient(var(--bracket), var(--bracket)) top left / 12px 1.5px no-repeat,
+        linear-gradient(var(--bracket), var(--bracket)) top left / 1.5px 12px no-repeat,
+        linear-gradient(var(--bracket), var(--bracket)) top right / 12px 1.5px no-repeat,
+        linear-gradient(var(--bracket), var(--bracket)) top right / 1.5px 12px no-repeat,
+        linear-gradient(var(--bracket), var(--bracket)) bottom left / 12px 1.5px no-repeat,
+        linear-gradient(var(--bracket), var(--bracket)) bottom left / 1.5px 12px no-repeat,
+        linear-gradient(var(--bracket), var(--bracket)) bottom right / 12px 1.5px no-repeat,
+        linear-gradient(var(--bracket), var(--bracket)) bottom right / 1.5px 12px no-repeat;
+    transition:
+        opacity 0.15s ease,
+        transform 0.15s ease;
+}
+
+.fx-glow:hover::after {
+    opacity: 1;
+    transform: none;
+}
+
+.fx-curse::after {
+    --bracket: var(--red);
+}
+
+.fx-enter {
+    animation: fx-enter 0.22s ease-out both;
+}
+
+@keyframes fx-enter {
+    from {
+        opacity: 0;
+        transform: translateY(4px);
+    }
+}
+
 .fx-turn,
 .fx-turn-back {
     transform-box: fill-box;
@@ -350,5 +432,37 @@ body {
 
     .fx-magic {
         display: none;
+    }
+}
+
+/* A slim scrollbar: a charged rod in the theme's light on an empty track. */
+::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background: linear-gradient(180deg, var(--accent), color-mix(in srgb, var(--accent) 35%, var(--line))) padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    border-width: 2px;
+    background: linear-gradient(180deg, hsl(0 0% 100%), var(--accent) 30%, var(--accent)) padding-box;
+}
+
+::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+@supports (-moz-appearance: none) {
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: var(--accent) transparent;
     }
 }
