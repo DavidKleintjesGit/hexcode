@@ -1,0 +1,16 @@
+use laravel::http::middleware::PreventRequestForgery;
+use laravel::prelude::*;
+
+use crate::http::handlers::{board, sessions, settings, spellbook, summons};
+
+pub fn routes(route: &mut Router) {
+    route.get("/", board::index);
+    route.get("/oproepen/{key}", summons::create);
+    route.get("/sessies", sessions::index);
+    route.get("/spreukenboek", spellbook::index);
+    route.get("/instellingen", settings::edit);
+
+    route
+        .fallback(async || laravel::abort(404))
+        .without_middleware::<PreventRequestForgery>();
+}

@@ -1,0 +1,158 @@
+import { useMemo, useState } from 'react';
+
+import Icon from '@/components/Icon';
+import AppLayout from '@/layouts/AppLayout';
+import { toast } from '@/toast';
+import type { Session } from '@/types/concept';
+
+export default function Index({ sessions }: { sessions: Session[] }) {
+    const [rows, setRows] = useState(sessions);
+    const [search, setSearch] = useState('');
+    const [project, setProject] = useState('');
+    const [picked, setPicked] = useState<string[]>([]);
+
+    const projects = useMemo(
+        () => [...new Set(sessions.map((session) => session.project).filter(Boolean))].sort(),
+        [sessions],
+    );
+    const needle = search.trim().toLowerCase();
+    const shown = rows.filter(
+        (session) =>
+            (project === '' || session.project === project) &&
+            (needle === '' ||
+                [session.name, session.project, session.branch].some((text) => text.toLowerCase().includes(needle))),
+    );
+    const running = rows.filter((session) => session.running).length;
+
+    const toggle = (name: string) =>
+        setPicked((names) =>
+            names.includes(name) ? names.filter((pickedName) => pickedName !== name) : [...names, name],
+        );
+
+    const remove = () => {
+        setRows((current) => current.filter((session) => !picked.includes(session.name)));
+        toast(`${picked.length} ${picked.length === 1 ? 'sessie' : 'sessies'} verwijderd (alleen in dit concept)`);
+        setPicked([]);
+    };
+
+    return (
+        <AppLayout title="Sessies">
+            <div className="flex flex-col gap-5 pb-24">
+                <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex flex-1 flex-col gap-1">
+                        <h1 className="font-serif text-3xl font-semibold">Sessies</h1>
+                        <span className="text-sm text-muted">
+                            {rows.length} sessies · {running} draaien nu
+                        </span>
+                    </div>
+                    <label className="flex h-10 w-[300px] items-center gap-2 rounded-[10px] border border-line bg-panel px-3 text-muted">
+                        <Icon name="search" size={15} />
+                        <span className="sr-only">Zoeken</span>
+                        <input
+                            type="search"
+                            value={search}
+                            onChange={(event) => setSearch(event.target.value)}
+                            placeholder="Zoek op naam, project, branch of ticket"
+                            className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted"
+                        />
+                    </label>
+                    <select
+                        value={project}
+                        onChange={(event) => setProject(event.target.value)}
+                        aria-label="Project"
+                        className="h-10 rounded-[10px] border border-line bg-panel px-3 text-sm text-ink"
+                    >
+                        <option value="">Alle projecten</option>
+                        {projects.map((name) => (
+                            <option key={name} value={name}>
+                                {name}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+
+                <section aria-label="Sessies" className="overflow-hidden rounded-2xl border border-line bg-panel">
+                    {shown.map((session) => {
+                        const isPicked = picked.includes(session.name);
+                        return (
+                            <div
+                                key={session.name}
+                                className={`flex items-center gap-3.5 border-b border-line px-[18px] py-3 last:border-b-0 ${isPicked ? 'bg-soft' : ''}`}
+                            >
+                                {session.running ? (
+                                    <span
+                                        title="Draait nu"
+                                        className="grid size-[18px] place-items-center text-muted"
+                                        aria-label="Draait nu, blijft staan"
+                                    >
+                                        ·
+                                    </span>
+                                ) : (
+                                    <input
+                                        type="checkbox"
+                                        checked={isPicked}
+                                        onChange={() => toggle(session.name)}
+                                        aria-label={`${session.name} kiezen`}
+                                        className="size-[18px] accent-[var(--accent)]"
+                                    />
+                                )}
+                                <span
+                                    className={`size-2 shrink-0 rounded-full ${session.running ? 'fx-pulse bg-green' : 'bg-line'}`}
+                                />
+                                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                                    <b className="truncate text-sm font-semibold">{session.name}</b>
+                                    <small className="truncate font-mono text-xs text-muted">
+                                        {session.project === ''
+                                            ? 'geen project'
+                                            : `${session.project} · ${session.branch}`}
+                                    </small>
+                                </span>
+                                <span
+                                    className={`w-[110px] text-[13px] ${session.running ? 'text-green' : 'text-muted'}`}
+                                >
+                                    {session.running ? 'Draait nu' : 'Stil'}
+                                </span>
+                                <span className="w-[100px] text-right text-[13px] text-muted">
+                                    {session.messages} berichten
+                                </span>
+                                <span className="w-[90px] text-right text-[13px] text-muted">{session.age}</span>
+                                <button
+                                    type="button"
+                                    title="Open in Claude Desktop"
+                                    aria-label={`Open ${session.name} in Claude Desktop`}
+                                    onClick={() => toast(`Opent "${session.name}" in Claude Desktop`)}
+                                    className="grid size-[34px] shrink-0 place-items-center rounded-[9px] border border-accent-line bg-soft text-accent-ink hover:bg-accent hover:text-on-accent"
+                                >
+                                    <Icon name="session" size={15} />
+                                </button>
+                            </div>
+                        );
+                    })}
+                    {shown.length === 0 && <p className="px-[18px] py-6 text-sm text-muted">Geen sessies gevonden.</p>}
+                </section>
+            </div>
+
+            {picked.length > 0 && (
+                <div className="fx-rise fixed right-8 bottom-6 left-[272px] z-20 flex items-center gap-3 rounded-[14px] border border-line bg-panel px-4 py-3 shadow-[0_10px_30px_rgb(0_0_0/0.25)]">
+                    <span className="flex-1 text-sm font-semibold">
+                        {picked.length} {picked.length === 1 ? 'sessie' : 'sessies'} gekozen
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() => setPicked([])}
+                        className="h-9 rounded-[9px] px-3 text-[13px] font-medium text-muted"
+                    >
+                        Selectie wissen
+                    </button>
+                    <button
+                        type="button"
+                        onClick={remove}
+                        className="h-9 rounded-[9px] border border-red px-3.5 text-[13px] font-semibold text-red"
+                    >
+                        Verwijderen
+                    </button>
+                </div>
+            )}
+        </AppLayout>
+    );
+}

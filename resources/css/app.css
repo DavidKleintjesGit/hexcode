@@ -1,0 +1,248 @@
+@import 'tailwindcss';
+
+@source '../js';
+
+@source not '../../src';
+@source not '../../storage';
+@source not '../../target';
+
+@theme {
+    --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    --font-serif: 'Fraunces', ui-serif, Georgia, serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+@theme inline {
+    --color-bg: var(--bg);
+    --color-panel: var(--panel);
+    --color-column: var(--column);
+    --color-card: var(--card);
+    --color-work: var(--work);
+    --color-scrim: var(--scrim);
+    --color-line: var(--line);
+    --color-ink: var(--ink);
+    --color-muted: var(--muted);
+    --color-accent: var(--accent);
+    --color-on-accent: var(--on-accent);
+    --color-accent-ink: var(--accent-ink);
+    --color-accent-line: var(--accent-line);
+    --color-soft: var(--soft);
+    --color-gold: var(--gold);
+    --color-gold-soft: var(--gold-soft);
+    --color-magic-line: var(--magic-line);
+    --color-red: var(--red);
+    --color-green: var(--green);
+    --color-green-soft: var(--green-soft);
+    --color-blue: var(--blue);
+}
+
+html,
+body {
+    background: var(--bg);
+    color: var(--ink);
+    transition:
+        background-color 1.2s ease,
+        color 1.2s ease;
+}
+
+@property --a {
+    syntax: '<angle>';
+    inherits: false;
+    initial-value: 0deg;
+}
+
+@keyframes fx-spin {
+    to {
+        --a: 360deg;
+    }
+}
+
+@keyframes fx-twinkle {
+    0%,
+    100% {
+        opacity: 0.2;
+        transform: scale(0.7) rotate(0deg);
+    }
+    50% {
+        opacity: 1;
+        transform: scale(1) rotate(45deg);
+    }
+}
+
+@keyframes fx-conjure {
+    0% {
+        opacity: 0;
+        filter: blur(10px);
+        transform: scale(0.94);
+    }
+    60% {
+        opacity: 1;
+        filter: blur(0);
+    }
+    100% {
+        opacity: 1;
+        filter: none;
+        transform: none;
+    }
+}
+
+@keyframes fx-slide {
+    from {
+        opacity: 0;
+        transform: translateX(40px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@keyframes fx-sheen {
+    0%,
+    65% {
+        transform: translateX(-150%) skewX(-20deg);
+    }
+    100% {
+        transform: translateX(350%) skewX(-20deg);
+    }
+}
+
+@keyframes fx-drift {
+    from {
+        background-position:
+            0 0,
+            0 0;
+    }
+    to {
+        background-position:
+            0 -480px,
+            0 -320px;
+    }
+}
+
+@keyframes fx-breathe {
+    0%,
+    100% {
+        opacity: 0.55;
+    }
+    50% {
+        opacity: 1;
+    }
+}
+
+@keyframes fx-orbit {
+    from {
+        transform: rotate(0deg) translateX(46px) rotate(0deg);
+    }
+    to {
+        transform: rotate(360deg) translateX(46px) rotate(-360deg);
+    }
+}
+
+@keyframes fx-rise {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@keyframes fx-pulse {
+    0%,
+    100% {
+        box-shadow: 0 0 0 0 var(--green);
+    }
+    50% {
+        box-shadow: 0 0 0 5px transparent;
+    }
+}
+
+.fx-stars {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+        radial-gradient(1.4px 1.4px at 12% 18%, var(--star), transparent),
+        radial-gradient(1px 1px at 68% 8%, var(--star), transparent),
+        radial-gradient(1.2px 1.2px at 38% 62%, var(--star), transparent),
+        radial-gradient(1px 1px at 88% 44%, var(--star), transparent),
+        radial-gradient(1.6px 1.6px at 54% 86%, var(--star), transparent),
+        radial-gradient(1px 1px at 22% 78%, var(--star), transparent);
+    background-size:
+        480px 480px,
+        320px 320px;
+    animation:
+        fx-drift 90s linear infinite,
+        fx-breathe 6s ease-in-out infinite;
+}
+
+.fx-shimmer {
+    border-color: transparent !important;
+    background:
+        linear-gradient(var(--card), var(--card)) padding-box,
+        conic-gradient(from var(--a), var(--gold), var(--line) 22%, var(--accent) 50%, var(--line) 78%, var(--gold))
+            border-box !important;
+    animation:
+        fx-spin 5s linear infinite,
+        fx-conjure 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) 0.2s both;
+}
+
+.fx-shimmer-panel {
+    --card: var(--panel);
+}
+
+.fx-sparkle {
+    pointer-events: none;
+    animation: fx-twinkle 2.4s ease-in-out infinite;
+}
+
+.fx-orbit {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    animation: fx-orbit 6s linear infinite;
+}
+
+.fx-slide {
+    animation: fx-slide 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.fx-rise {
+    animation: fx-rise 0.5s ease both;
+}
+
+.fx-pulse {
+    animation: fx-pulse 1.8s ease-out infinite;
+}
+
+.fx-btn {
+    position: relative;
+    overflow: hidden;
+}
+
+.fx-btn::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 35%;
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.45), transparent);
+    animation: fx-sheen 4s ease-in-out infinite;
+}
+
+.fx-off *,
+.fx-off *::after {
+    animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::after {
+        animation: none !important;
+        transition: none !important;
+    }
+}
