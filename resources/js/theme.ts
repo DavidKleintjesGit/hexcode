@@ -1,14 +1,16 @@
 import { useSyncExternalStore } from 'react';
 
+/** Each family's hue for its surfaces and, where it differs, the hue of its light: buttons, links and glow. */
 export const families = {
-    violet: 265,
-    indigo: 238,
-    blauw: 212,
-    petrol: 188,
-    smaragd: 158,
-    koper: 24,
-    robijn: 350,
-    pruim: 305,
+    saffier: { base: 226, accent: 196 },
+    blauw: { base: 212, accent: 212 },
+    indigo: { base: 238, accent: 238 },
+    violet: { base: 265, accent: 265 },
+    petrol: { base: 188, accent: 188 },
+    smaragd: { base: 158, accent: 158 },
+    koper: { base: 24, accent: 24 },
+    robijn: { base: 350, accent: 350 },
+    pruim: { base: 305, accent: 305 },
 } as const;
 
 export type Family = keyof typeof families;
@@ -86,7 +88,7 @@ const blend = (from: Level, to: Level, share: number): Level => {
 
 /** The theme's CSS variables for a family at a point on the light scale (0 = nacht, 4 = middag). */
 export function themeVariables(family: Family, light: number): Record<string, string> {
-    const hue = families[family];
+    const { base: hue, accent } = families[family];
     const position = Math.max(0, Math.min(4, light));
     const lower = position < 3 ? Math.min(Math.floor(position), 2) : 3;
     const upper = position < 3 ? Math.min(lower + 1, 2) : 4;
@@ -117,11 +119,14 @@ export function themeVariables(family: Family, light: number): Record<string, st
             ...base,
             '--ink': ink([hue, 45, 96]),
             '--muted': ink([hue, 22, 78]),
-            '--accent': hsl(hue, 90, 74),
-            '--on-accent': hsl(hue, 60, 12),
-            '--accent-ink': ink([hue, 100, 84]),
-            '--accent-line': hsl(hue, 90, 74, 0.45),
-            '--soft': hsl(hue, 90, 74, 0.14),
+            '--accent': hsl(accent, 90, 74),
+            '--on-accent': hsl(accent, 60, 12),
+            '--accent-ink': ink([accent, 100, 84]),
+            '--accent-line': hsl(accent, 90, 74, 0.45),
+            '--soft': hsl(accent, 90, 74, 0.14),
+            '--aurora-1': hsl(accent, 90, 60, 0.2),
+            '--aurora-2': hsl(hue + 30, 80, 60, 0.14),
+            '--aurora-3': hsl(43, 88, 62, 0.08),
             '--gold': ink([43, 88, 70]),
             '--gold-soft': hsl(43, 88, 70, 0.16),
             '--magic-line': hsl(43, 88, 70, 0.55),
@@ -137,11 +142,14 @@ export function themeVariables(family: Family, light: number): Record<string, st
         ...base,
         '--ink': ink([hue, 40, 10]),
         '--muted': ink([hue, 18, 31]),
-        '--accent': legible([hue, 68, 46], [[0, 0, 100]], false),
+        '--accent': legible([accent, 68, 46], [[0, 0, 100]], false),
         '--on-accent': 'hsl(0 0% 100%)',
-        '--accent-ink': ink([hue, 72, 38]),
-        '--accent-line': hsl(hue, 68, 46, 0.4),
-        '--soft': hsl(hue, 68, 46, 0.1),
+        '--accent-ink': ink([accent, 72, 38]),
+        '--accent-line': hsl(accent, 68, 46, 0.4),
+        '--soft': hsl(accent, 68, 46, 0.1),
+        '--aurora-1': hsl(accent, 80, 60, 0.14),
+        '--aurora-2': hsl(hue + 30, 70, 65, 0.1),
+        '--aurora-3': hsl(43, 90, 60, 0.1),
         '--gold': ink([38, 100, 25]),
         '--gold-soft': hsl(38, 100, 30, 0.13),
         '--magic-line': hsl(40, 100, 35, 0.6),
@@ -194,7 +202,7 @@ export interface Preferences {
 
 const storageKey = 'hexcode.preferences';
 const netherlands = { latitude: 52.1, longitude: 5.1 };
-const fallback: Preferences = { family: 'violet', light: 'zon', effects: true, previewHour: null };
+const fallback: Preferences = { family: 'saffier', light: 'zon', effects: true, previewHour: null };
 
 let preferences: Preferences = fallback;
 let minute = Date.now();

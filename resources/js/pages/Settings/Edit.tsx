@@ -17,15 +17,15 @@ export default function Edit() {
 
     return (
         <AppLayout title="Instellingen">
-            <div className="flex max-w-[960px] flex-col gap-6">
-                <div className="flex flex-col gap-1">
+            <div className="grid gap-6 xl:grid-cols-2">
+                <div className="flex flex-col gap-1 xl:col-span-2">
                     <h1 className="font-serif text-3xl font-semibold">Instellingen</h1>
                     <span className="text-sm text-muted">Kies een kleur; het licht volgt de zon, of zet het vast.</span>
                 </div>
 
-                <section className="flex flex-col gap-4 rounded-2xl border border-line bg-panel p-5">
+                <section className="flex flex-col gap-4 rounded-2xl border border-line bg-panel p-5 xl:col-span-2">
                     <h2 className="text-[15px] font-semibold">Kleur</h2>
-                    <div className="grid grid-cols-4 gap-3">
+                    <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-3">
                         {(Object.keys(families) as Family[]).map((family) => {
                             const sample = themeVariables(family, theme.light);
                             const active = preferences.family === family;
@@ -107,7 +107,7 @@ export default function Edit() {
                     )}
                 </section>
 
-                <section className="flex items-center gap-4 rounded-2xl border border-line bg-panel p-5">
+                <section className="flex items-start gap-4 self-start rounded-2xl border border-line bg-panel p-5">
                     <div className="flex flex-1 flex-col gap-1">
                         <h2 className="text-[15px] font-semibold">Effecten</h2>
                         <span className="text-[13.5px] text-muted">

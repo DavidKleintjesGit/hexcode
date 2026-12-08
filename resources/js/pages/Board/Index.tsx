@@ -104,7 +104,7 @@ function BoardCard({ card, onOpen }: { card: Card; onOpen: () => void }) {
             tabIndex={0}
             onClick={onOpen}
             onKeyDown={(event) => event.key === 'Enter' && onOpen()}
-            className={`relative flex cursor-pointer flex-col gap-2 rounded-xl border bg-card px-3.5 py-3 text-left transition hover:border-accent-line ${magic ? 'fx-shimmer border-magic-line shadow-[var(--glow)]' : 'border-line shadow-[var(--card-shadow)]'}`}
+            className={`fx-glow flex cursor-pointer flex-col gap-2 rounded-xl border bg-card px-3.5 py-3 text-left hover:border-accent-line ${magic ? 'fx-shimmer border-magic-line shadow-[var(--glow)]' : 'border-line shadow-[var(--card-shadow)]'}`}
         >
             {magic && (
                 <>
@@ -169,15 +169,10 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
 
     return (
         <div className="fixed inset-0 z-40 flex justify-end">
-            <button
-                type="button"
-                aria-label="Kaart sluiten"
-                onClick={onClose}
-                className="flex-1 bg-scrim backdrop-blur-[2px]"
-            />
+            <button type="button" aria-label="Kaart sluiten" onClick={onClose} className="fx-fade flex-1 bg-scrim" />
             <aside
                 aria-label={`Kaart ${card.key}`}
-                className="fx-slide flex w-full max-w-[760px] flex-col overflow-y-auto border-l border-line bg-bg"
+                className="fx-slide fx-edge flex w-full max-w-[760px] flex-col overflow-y-auto border-l border-line bg-bg"
             >
                 <header className="flex flex-col gap-2.5 border-b border-line px-7 pt-6 pb-5">
                     <div className="flex items-center gap-2 text-[13px] text-muted">

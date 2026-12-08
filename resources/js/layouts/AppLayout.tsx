@@ -2,6 +2,7 @@ import { Head, Link, usePage } from '@inertiajs/react';
 import { type ReactNode, useEffect, useState } from 'react';
 
 import Icon, { type IconName } from '@/components/Icon';
+import MagicLayer from '@/components/MagicLayer';
 import { type Family, families, lightLevels, themeVariables, updatePreferences, useTheme } from '@/theme';
 
 const menu: { href: string; label: string; icon: IconName }[] = [
@@ -38,7 +39,15 @@ export default function AppLayout({ title, children }: { title: string; children
     return (
         <div className="relative flex min-h-screen bg-bg font-sans text-ink">
             <Head title={title} />
+            <div className="fx-aurora" aria-hidden="true" />
             <div className="fx-stars" aria-hidden="true" />
+            {theme.preferences.effects && (
+                <MagicLayer
+                    gold={theme.variables['--gold']}
+                    accent={theme.variables['--accent']}
+                    night={theme.light < 2.5}
+                />
+            )}
 
             <nav
                 className="sticky top-0 z-10 flex h-screen w-60 shrink-0 flex-col gap-1.5 border-r border-line px-4 py-6"
@@ -64,7 +73,7 @@ export default function AppLayout({ title, children }: { title: string; children
 
                 <div className="mt-auto flex flex-col gap-2.5 rounded-xl border border-line p-3">
                     <span className="text-xs font-semibold tracking-wider text-muted uppercase">Kleur</span>
-                    <div className="grid grid-cols-4 gap-1.5">
+                    <div className="grid grid-cols-5 gap-1.5">
                         {(Object.keys(families) as Family[]).map((family) => {
                             const sample = themeVariables(family, theme.light);
                             return (

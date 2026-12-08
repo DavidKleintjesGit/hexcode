@@ -28,7 +28,7 @@ export default function Create({ summon }: { summon: Summon }) {
                 />
                 <section
                     aria-label={`Werkkopie oproepen voor ${summon.key}`}
-                    className={`relative flex w-full max-w-[620px] flex-col gap-5 rounded-[20px] border border-magic-line bg-panel px-9 py-8 shadow-[var(--glow)] ${appeared ? 'fx-shimmer fx-shimmer-panel' : ''}`}
+                    className={`relative flex w-full max-w-[620px] flex-col gap-5 rounded-[20px] border border-magic-line bg-panel px-9 py-8 shadow-[var(--glow)] ${appeared ? 'fx-shimmer fx-conjure fx-shimmer-panel' : ''}`}
                 >
                     <div className="flex flex-col items-center gap-2 text-center">
                         <div className="relative h-[72px] w-[110px]" aria-hidden="true">
