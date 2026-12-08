@@ -7,7 +7,7 @@ const askEvery = 650;
 /**
  * The scrying sigil at the foot of the menu: one rune per source on a circle. An outer arc charges until
  * the next round; then the beam sweeps past each source and lights it as it answers. A click casts a round
- * at once. Every finished round is announced as the `hexcode:fetched` window event.
+ * at once.
  */
 export default function FetchStatus({ fetch }: { fetch: Fetch }) {
     const [asked, setAsked] = useState<number | null>(null);
@@ -43,7 +43,6 @@ export default function FetchStatus({ fetch }: { fetch: Fetch }) {
             setUpdated('zojuist');
             setRounds((count) => count + 1);
             setSecondsLeft(fetch.everySeconds);
-            window.dispatchEvent(new CustomEvent('hexcode:fetched'));
         }, askEvery);
         return () => clearTimeout(timer);
     }, [asked, total, fetch.everySeconds]);

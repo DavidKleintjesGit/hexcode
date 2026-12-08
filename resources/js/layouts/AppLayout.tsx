@@ -33,7 +33,6 @@ export default function AppLayout({
     const { url, props } = usePage<{ fetch: Fetch; waitingOnYou: number }>();
     const theme = useTheme();
     const [message, setMessage] = useState<string | null>(null);
-    const [scans, setScans] = useState(0);
 
     useEffect(() => {
         const root = document.documentElement;
@@ -58,12 +57,6 @@ export default function AppLayout({
         return () => window.removeEventListener('hexcode:toast', show);
     }, []);
 
-    useEffect(() => {
-        const scan = () => setScans((count) => count + 1);
-        window.addEventListener('hexcode:fetched', scan);
-        return () => window.removeEventListener('hexcode:fetched', scan);
-    }, []);
-
     const path = url.split('?')[0];
 
     return (
@@ -72,8 +65,6 @@ export default function AppLayout({
             <div className="fx-aurora" aria-hidden="true" />
             <div className="fx-stars" aria-hidden="true" />
             {theme.preferences.effects && <MagicLayer accent={theme.variables['--accent']} />}
-
-            {scans > 0 && <div key={scans} className="fx-scan" aria-hidden="true" />}
 
             <nav
                 className="side fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-line bg-panel/90 px-1 pt-1.5 pb-[max(6px,env(safe-area-inset-bottom))] whitespace-nowrap backdrop-blur-md md:sticky md:inset-x-auto md:top-0 md:bottom-auto md:z-10 md:h-screen md:flex-col md:items-stretch md:justify-start md:gap-1.5 md:overflow-hidden md:border-t-0 md:border-r md:bg-transparent md:px-3 md:py-6 md:backdrop-blur-none"

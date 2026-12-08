@@ -309,9 +309,24 @@ function CardDrawer({
                                 type="button"
                                 onClick={onClose}
                                 aria-label="Sluiten"
-                                className="grid size-8 place-items-center rounded-lg text-muted hover:text-ink"
+                                className="fx-close grid size-9 place-items-center text-muted hover:text-ink"
                             >
-                                <Icon name="close" />
+                                <svg viewBox="0 0 36 36" width={36} height={36} aria-hidden="true">
+                                    <path
+                                        className="fx-close-hex"
+                                        d="M18 3l13 7.5v15L18 33 5 25.5v-15z"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth="1.3"
+                                        strokeLinejoin="round"
+                                    />
+                                    <path
+                                        d="M13.5 13.5l9 9M22.5 13.5l-9 9"
+                                        stroke="currentColor"
+                                        strokeWidth="1.8"
+                                        strokeLinecap="round"
+                                    />
+                                </svg>
                             </button>
                         </div>
                         <div className="flex items-center gap-4">
