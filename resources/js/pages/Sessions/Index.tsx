@@ -33,7 +33,7 @@ export default function Index({ sessions }: { sessions: Session[] }) {
         );
 
     const remove = () => {
-        setRows((current) => current.filter((session) => !picked.includes(session.name)));
+        setRows((current) => current.filter((session) => !picked.includes(session.id)));
         toast(`${picked.length} ${picked.length === 1 ? 'sessie' : 'sessies'} verwijderd (alleen in dit concept)`);
         setPicked([]);
     };
@@ -76,10 +76,10 @@ export default function Index({ sessions }: { sessions: Session[] }) {
 
                 <section aria-label="Sessies" className="overflow-hidden rounded-2xl border border-line bg-panel">
                     {shown.map((session) => {
-                        const isPicked = picked.includes(session.name);
+                        const isPicked = picked.includes(session.id);
                         return (
                             <div
-                                key={session.name}
+                                key={session.id}
                                 className={`flex items-center gap-3 border-b border-line px-3.5 py-3 last:border-b-0 sm:gap-3.5 sm:px-[18px] ${isPicked ? 'bg-soft' : ''}`}
                             >
                                 {session.running ? (
@@ -94,7 +94,7 @@ export default function Index({ sessions }: { sessions: Session[] }) {
                                     <input
                                         type="checkbox"
                                         checked={isPicked}
-                                        onChange={() => toggle(session.name)}
+                                        onChange={() => toggle(session.id)}
                                         aria-label={`${session.name} kiezen`}
                                         className="size-[18px] accent-[var(--accent)]"
                                     />
@@ -110,7 +110,7 @@ export default function Index({ sessions }: { sessions: Session[] }) {
                                             : `${session.project} · ${session.branch}`}
                                     </small>
                                     <small className="truncate text-xs text-muted sm:hidden">
-                                        {session.running ? 'Draait nu' : 'Stil'} · {session.messages} berichten ·{' '}
+                                        {session.running ? 'Draait nu' : 'Stil'} · {session.turns} beurten ·{' '}
                                         {session.age}
                                     </small>
                                 </span>
@@ -120,7 +120,7 @@ export default function Index({ sessions }: { sessions: Session[] }) {
                                     {session.running ? 'Draait nu' : 'Stil'}
                                 </span>
                                 <span className="hidden w-[100px] text-right text-[13px] text-muted sm:block">
-                                    {session.messages} berichten
+                                    {session.turns} beurten
                                 </span>
                                 <span className="hidden w-[90px] text-right text-[13px] text-muted sm:block">
                                     {session.age}
@@ -159,7 +159,9 @@ export default function Index({ sessions }: { sessions: Session[] }) {
                             setConfirmation({
                                 title: `${picked.length} ${picked.length === 1 ? 'sessie' : 'sessies'} verwijderen?`,
                                 body: 'De gesprekken verdwijnen uit Claude Desktop, met alles wat erin besproken is.',
-                                items: picked,
+                                items: rows
+                                    .filter((session) => picked.includes(session.id))
+                                    .map((session) => session.name),
                                 confirmLabel: 'Verwijderen',
                                 onConfirm: remove,
                             })

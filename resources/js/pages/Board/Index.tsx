@@ -30,11 +30,7 @@ export default function Index({ columns }: { columns: Column[] }) {
         setConfirmation({
             title: `Werkkopie van ${card.key} opruimen?`,
             body: 'Alles hieronder verdwijnt van je schijf. Wat gepusht is, blijft op origin staan.',
-            items: [
-                card.copy?.folder ?? '',
-                `Site ${card.copy?.site ?? ''} en zijn database`,
-                `Lokale branch ${card.branch}`,
-            ],
+            items: [card.copy?.folder ?? '', `Lokale branch ${card.branch}`],
             confirmLabel: 'Opruimen',
             onConfirm: () => router.visit(`/opruimen/${card.key}`),
         });
@@ -236,19 +232,8 @@ function BoardCard({
                 <span className={`min-w-0 flex-1 truncate font-medium ${tone.text} ${tone.lit ? 'fx-tone-text' : ''}`}>
                     {card.status}
                 </span>
-                {card.copy && (
+                {card.copy?.session && (
                     <span className="flex gap-1">
-                        <a
-                            href={`http://${card.copy.site}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            title="Open in browser"
-                            aria-label={`Open ${card.copy.site} in de browser`}
-                            onClick={(event) => event.stopPropagation()}
-                            className="grid size-[26px] place-items-center rounded-md bg-soft text-accent-ink hover:bg-accent hover:text-on-accent"
-                        >
-                            <Icon name="globe" size={14} />
-                        </a>
                         <button
                             type="button"
                             title="Open sessie in Claude Desktop"
@@ -359,26 +344,12 @@ function CardDrawer({
                                     <div className="flex items-center gap-2.5">
                                         <Icon name="hex" size={18} className="text-accent" />
                                         <h3 className="flex-1 text-[15px] font-semibold">Werkkopie</h3>
-                                        <span className="text-[13px] font-medium text-green">
-                                            Verschenen · {card.copy.ready}
-                                        </span>
                                     </div>
                                     <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13.5px]">
                                         <dt className="text-muted">Map</dt>
                                         <dd className="font-mono text-[12.5px] break-all">{card.copy.folder}</dd>
-                                        <dt className="text-muted">Site</dt>
-                                        <dd className="font-mono text-[12.5px]">{card.copy.site}</dd>
                                     </dl>
                                     <div className="flex flex-wrap gap-2">
-                                        <a
-                                            href={`http://${card.copy.site}`}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="fx-btn flex h-10 items-center gap-2 rounded-[10px] bg-accent px-4 text-sm font-semibold text-on-accent"
-                                        >
-                                            <Icon name="globe" size={15} />
-                                            Open in browser
-                                        </a>
                                         <button
                                             type="button"
                                             onClick={() => toast('Opent de map in Verkenner')}
@@ -402,17 +373,21 @@ function CardDrawer({
                                     <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-1">
                                         <h3 className="text-[15px] font-semibold">Sessie</h3>
                                         <span className="text-[13.5px] text-muted">
-                                            {card.copy.session} · {card.copy.sessionAge} actief
+                                            {card.copy.session
+                                                ? `${card.copy.session} · ${card.copy.sessionAge} actief`
+                                                : 'Nog geen sessie in deze werkkopie'}
                                         </span>
                                     </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => toast(`Opent "${card.copy?.session}" in Claude Desktop`)}
-                                        className="flex h-10 items-center gap-2 rounded-[10px] border border-accent-line bg-soft px-4 text-sm font-semibold text-accent-ink"
-                                    >
-                                        <Icon name="session" size={15} />
-                                        Open in Claude Desktop
-                                    </button>
+                                    {card.copy.session && (
+                                        <button
+                                            type="button"
+                                            onClick={() => toast(`Opent "${card.copy?.session}" in Claude Desktop`)}
+                                            className="flex h-10 items-center gap-2 rounded-[10px] border border-accent-line bg-soft px-4 text-sm font-semibold text-accent-ink"
+                                        >
+                                            <Icon name="session" size={15} />
+                                            Open in Claude Desktop
+                                        </button>
+                                    )}
                                 </section>
                             </>
                         ) : (
@@ -467,17 +442,24 @@ function CardDrawer({
                         <div className="grid gap-4 sm:grid-cols-2">
                             <section className="flex flex-col gap-2 rounded-2xl border border-line bg-panel px-5 py-[18px]">
                                 <h3 className="text-[15px] font-semibold">Ticket</h3>
-                                <p className="text-[13.5px] leading-relaxed text-muted">{card.description}</p>
-                                <a href="#" className="text-[13.5px] font-medium text-accent-ink">
-                                    Open in Jira
-                                </a>
+                                <p className="text-[13.5px] leading-relaxed whitespace-pre-line text-muted">
+                                    {card.description || 'Geen beschrijving'}
+                                </p>
+                                {card.ticketUrl && (
+                                    <a
+                                        href={card.ticketUrl}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="text-[13.5px] font-medium text-accent-ink"
+                                    >
+                                        Open in Jira
+                                    </a>
+                                )}
                             </section>
                             <section className="flex flex-col gap-2 rounded-2xl border border-line bg-panel px-5 py-[18px]">
                                 <h3 className="text-[15px] font-semibold">Regels &amp; skills</h3>
                                 <p className="text-[13.5px] leading-relaxed text-muted">
-                                    {card.copy && card.copy.rulesBehind > 0
-                                        ? `${card.copy.rulesBehind} bestanden lopen achter`
-                                        : 'Alles is bij'}
+                                    Globale regels en die van {card.project || 'het project'} staan in het spreukenboek.
                                 </p>
                                 <Link href="/spreukenboek" className="text-[13.5px] font-medium text-accent-ink">
                                     Open het spreukenboek

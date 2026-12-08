@@ -1,3 +1,4 @@
+import { router } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
 import type { Fetch } from '@/types/concept';
@@ -6,24 +7,29 @@ const askEvery = 650;
 
 /**
  * The scrying sigil at the foot of the menu: one rune per source on a circle. An outer arc charges until
- * the next round; then the beam sweeps past each source and lights it as it answers. A click casts a round
- * at once.
+ * the next round; then the page reloads its props while the beam sweeps past each source. A click casts a
+ * round at once.
  */
 export default function FetchStatus({ fetch }: { fetch: Fetch }) {
     const [asked, setAsked] = useState<number | null>(null);
-    const [updated, setUpdated] = useState(fetch.updated);
     const [rounds, setRounds] = useState(0);
     const [secondsLeft, setSecondsLeft] = useState(fetch.everySeconds);
     const running = asked !== null;
     const total = fetch.sources.length;
     const connected = fetch.sources.filter((source) => source.connected).length;
+    const updated = fetch.updated;
+
+    const cast = () => {
+        setAsked(0);
+        router.reload();
+    };
 
     useEffect(() => {
         if (asked !== null) {
             return;
         }
         if (secondsLeft <= 0) {
-            setAsked(0);
+            cast();
             return;
         }
         const timer = setTimeout(() => setSecondsLeft((seconds) => seconds - 1), 1000);
@@ -40,7 +46,6 @@ export default function FetchStatus({ fetch }: { fetch: Fetch }) {
                 return;
             }
             setAsked(null);
-            setUpdated('zojuist');
             setRounds((count) => count + 1);
             setSecondsLeft(fetch.everySeconds);
         }, askEvery);
@@ -53,7 +58,7 @@ export default function FetchStatus({ fetch }: { fetch: Fetch }) {
         <button
             type="button"
             disabled={running}
-            onClick={() => setAsked(0)}
+            onClick={cast}
             title={running ? 'Bezig met ophalen' : `Nu ophalen · vanzelf over ${secondsLeft} s`}
             aria-label={running ? 'Bezig met ophalen' : `Bijgewerkt ${updated}. Nu ophalen`}
             className={`group flex items-center gap-2.5 rounded-[10px] text-left p-1 md:w-full md:py-1 md:pr-3 md:pl-[2px] ${running ? 'cursor-wait' : 'hover:bg-soft/40'}`}

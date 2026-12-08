@@ -1,0 +1,218 @@
+use laravel::time::Timestamp;
+use serde::Serialize;
+
+use crate::board::policies::{CardColumnEnum, CardNextStepEnum, CardStateDecisionObject};
+use crate::labels::age_label;
+
+/// A card's key: its ticket key, or the working copy's or branch's name when no ticket is known.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CardKey(pub String);
+
+/// A card's working copy on disk, and the Claude session that works in it.
+pub struct CardCopyEntity {
+    pub folder: String,
+    pub session_title: Option<String>,
+    pub session_active_at: Option<Timestamp>,
+}
+
+/// One piece of work on the board: a ticket, its branch, working copy and pull request together.
+pub struct CardEntity {
+    pub key: CardKey,
+    pub project: String,
+    pub title: String,
+    pub description: String,
+    pub branch: String,
+    pub target: String,
+    pub behind: u32,
+    pub column: CardColumnEnum,
+    pub state: CardStateDecisionObject,
+    pub copy: Option<CardCopyEntity>,
+    pub ticket_url: Option<String>,
+    pub pull_request_url: Option<String>,
+}
+
+pub struct BoardEntity {
+    pub cards: Vec<CardEntity>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColumnView {
+    pub name: &'static str,
+    pub tone: &'static str,
+    pub cards: Vec<CardView>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardView {
+    pub key: String,
+    pub project: String,
+    pub title: String,
+    pub status: String,
+    pub tone: &'static str,
+    pub behind: Option<u32>,
+    pub branch: String,
+    pub target: String,
+    pub copy: Option<CopyView>,
+    pub checks: Vec<CheckView>,
+    pub description: String,
+    pub next: Option<NextView>,
+    pub ticket_url: Option<String>,
+    pub pull_request_url: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CopyView {
+    pub folder: String,
+    pub session: Option<String>,
+    pub session_age: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckView {
+    pub label: String,
+    pub tone: &'static str,
+    pub action: &'static str,
+}
+
+/// What has to happen next on a card, and whether that is up to the user or to someone else.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NextView {
+    pub label: String,
+    pub tone: &'static str,
+    pub mine: bool,
+    pub href: Option<String>,
+}
+
+impl CardEntity {
+    /// Whether the next step on this card is the user's.
+    pub fn waits_on_me(&self) -> bool {
+        self.state.next.is_some_and(|next_step| next_step.is_mine())
+    }
+
+    pub fn to_view(&self, now: Timestamp) -> CardView {
+        CardView {
+            key: self.key.0.clone(),
+            project: self.project.clone(),
+            title: self.title.clone(),
+            status: self.state.status.label(),
+            tone: self.state.status.tone(),
+            behind: (self.behind > 0).then_some(self.behind),
+            branch: self.branch.clone(),
+            target: self.target.clone(),
+            copy: self.copy.as_ref().map(|copy_entity| CopyView {
+                folder: copy_entity.folder.clone(),
+                session: copy_entity.session_title.clone(),
+                session_age: copy_entity.session_active_at.map(|active_at| age_label(active_at, now)),
+            }),
+            checks: self
+                .state
+                .checks
+                .iter()
+                .map(|check| CheckView {
+                    label: check.label(),
+                    tone: check.tone(),
+                    action: check.action(),
+                })
+                .collect(),
+            description: self.description.clone(),
+            next: self.state.next.map(|next_step| NextView {
+                label: next_step.label(&self.target),
+                tone: next_step.tone(),
+                mine: next_step.is_mine(),
+                href: (next_step == CardNextStepEnum::CleanUp).then(|| format!("/opruimen/{}", self.key.0)),
+            }),
+            ticket_url: self.ticket_url.clone(),
+            pull_request_url: self.pull_request_url.clone(),
+        }
+    }
+}
+
+impl BoardEntity {
+    /// The number of cards whose next step is the user's.
+    pub fn waiting_on_me(&self) -> usize {
+        self.cards
+            .iter()
+            .filter(|card_entity| card_entity.waits_on_me())
+            .count()
+    }
+
+    pub fn to_view(&self, now: Timestamp) -> Vec<ColumnView> {
+        CardColumnEnum::ALL
+            .into_iter()
+            .map(|column| ColumnView {
+                name: column.label(),
+                tone: column.tone(),
+                cards: self
+                    .cards
+                    .iter()
+                    .filter(|card_entity| card_entity.column == column)
+                    .map(|card_entity| card_entity.to_view(now))
+                    .collect(),
+            })
+            .collect()
+    }
+}
+
+/// A source the board is built from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceEnum {
+    Jira,
+    Bitbucket,
+    Sites,
+    Sessions,
+}
+
+impl SourceEnum {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Jira => "Jira",
+            Self::Bitbucket => "Bitbucket",
+            Self::Sites => "Sites",
+            Self::Sessions => "Sessies",
+        }
+    }
+}
+
+/// A source and whether it is set up.
+pub struct SourceEntity {
+    pub source: SourceEnum,
+    pub connected: bool,
+}
+
+pub struct SourceEntityCollection(pub Vec<SourceEntity>);
+
+/// The last round of fetching from every source the board is built from.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FetchView {
+    pub updated: String,
+    pub every_seconds: u32,
+    pub sources: Vec<SourceView>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceView {
+    pub name: &'static str,
+    pub connected: bool,
+}
+
+impl SourceEntity {
+    pub fn to_view(&self) -> SourceView {
+        SourceView {
+            name: self.source.label(),
+            connected: self.connected,
+        }
+    }
+}
+
+impl SourceEntityCollection {
+    pub fn to_view(&self) -> Vec<SourceView> {
+        self.0.iter().map(SourceEntity::to_view).collect()
+    }
+}

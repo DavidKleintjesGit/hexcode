@@ -1,0 +1,176 @@
+use std::path::{Path, PathBuf};
+
+use async_trait::async_trait;
+use laravel::config::Section;
+use laravel::container::singleton;
+use laravel::process::Process;
+use laravel::task;
+
+use crate::config::services::Sources;
+use crate::disk::{file_name, folders_in, read_if_present};
+use crate::worktree::entities::{
+    ProjectEntity, ProjectEntityCollection, RepositorySlug, WorkingCopyEntity, WorkingCopyEntityCollection,
+};
+use crate::worktree::repositories::WorktreeRepository;
+
+/// How many git commands run at the same time.
+const GIT_AT_ONCE: usize = 8;
+
+/// Reads projects and working copies from the sites folder, and their state from git.
+pub struct GitWorktreeRepository {
+    sites_path: PathBuf,
+}
+
+#[singleton(as = dyn WorktreeRepository)]
+async fn git_worktree_repository(sources: Section<Sources>) -> laravel::Result<GitWorktreeRepository> {
+    Ok(GitWorktreeRepository {
+        sites_path: PathBuf::from(&sources.sites_path),
+    })
+}
+
+#[async_trait]
+impl WorktreeRepository for GitWorktreeRepository {
+    fn is_connected(&self) -> bool {
+        self.sites_path.is_dir()
+    }
+
+    async fn projects(&self) -> laravel::Result<ProjectEntityCollection> {
+        let mut project_entities = Vec::new();
+        for project_path in folders_in(&self.sites_path).await? {
+            let Some(git_config) = read_if_present(&project_path.join(".git").join("config")).await? else {
+                continue;
+            };
+            project_entities.push(ProjectEntity {
+                name: file_name(&project_path),
+                repository: bitbucket_origin(&git_config),
+                path: project_path,
+            });
+        }
+        Ok(ProjectEntityCollection(project_entities))
+    }
+
+    async fn working_copies(
+        &self,
+        project_entities: &ProjectEntityCollection,
+    ) -> laravel::Result<WorkingCopyEntityCollection> {
+        let mut places = Vec::new();
+        for project_entity in &project_entities.0 {
+            let copy_paths = folders_in(&project_entity.path.join(".worktrees")).await?;
+            if copy_paths.is_empty() {
+                continue;
+            }
+            let target = target_branch(&project_entity.path).await?;
+            for copy_path in copy_paths {
+                if tokio::fs::try_exists(copy_path.join(".git")).await? {
+                    places.push((project_entity.name.clone(), target.clone(), copy_path));
+                }
+            }
+        }
+
+        let working_copy_entities = task::map(places, GIT_AT_ONCE, async |(project, target, copy_path)| {
+            working_copy(project, target, copy_path).await
+        })
+        .await?;
+
+        Ok(WorkingCopyEntityCollection(working_copy_entities))
+    }
+}
+
+/// The working copy's branch and how it stands against its remote branch and its target.
+async fn working_copy(project: String, target: String, copy_path: PathBuf) -> laravel::Result<WorkingCopyEntity> {
+    let status = git(&copy_path, &["status", "--porcelain=v2", "--branch"]).await?;
+    let mut branch = String::new();
+    let mut has_upstream = false;
+    let mut ahead_of_upstream = 0;
+    let mut changed_files = 0;
+    for line in status.lines() {
+        if let Some(head) = line.strip_prefix("# branch.head ") {
+            branch = head.to_owned();
+        } else if line.starts_with("# branch.upstream ") {
+            has_upstream = true;
+        } else if let Some(counts) = line.strip_prefix("# branch.ab ") {
+            ahead_of_upstream = counts
+                .split_whitespace()
+                .next()
+                .and_then(|ahead| ahead.trim_start_matches('+').parse().ok())
+                .unwrap_or(0);
+        } else if !line.starts_with('#') && !line.is_empty() {
+            changed_files += 1;
+        }
+    }
+
+    let counts = git(
+        &copy_path,
+        &[
+            "rev-list",
+            "--left-right",
+            "--count",
+            &format!("origin/{target}...HEAD"),
+        ],
+    )
+    .await?;
+    let mut numbers = counts
+        .split_whitespace()
+        .map(|number| number.parse::<u32>().unwrap_or(0));
+    let behind = numbers.next().unwrap_or(0);
+    let ahead_of_target = numbers.next().unwrap_or(0);
+
+    Ok(WorkingCopyEntity {
+        name: file_name(&copy_path),
+        project,
+        path: copy_path,
+        branch,
+        target,
+        has_upstream,
+        unpushed: if has_upstream {
+            ahead_of_upstream
+        } else {
+            ahead_of_target
+        },
+        ahead_of_target,
+        behind,
+        changed_files,
+    })
+}
+
+/// The branch `origin/HEAD` points at, such as `master`; `master` when the remote does not say.
+async fn target_branch(project_path: &Path) -> laravel::Result<String> {
+    let reference = git(project_path, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).await?;
+    Ok(reference
+        .trim()
+        .strip_prefix("origin/")
+        .map_or_else(|| "master".to_owned(), str::to_owned))
+}
+
+/// The output of a git command in a folder; empty when git exits with an error.
+async fn git(folder: &Path, arguments: &[&str]) -> laravel::Result<String> {
+    let mut command = vec!["git"];
+    command.extend_from_slice(arguments);
+    let result = Process::new(command).path(folder).run().await?;
+    Ok(if result.successful() {
+        result.output().into_owned()
+    } else {
+        String::new()
+    })
+}
+
+/// The Bitbucket repository the `origin` remote points at, read from a git config file.
+fn bitbucket_origin(git_config: &str) -> Option<RepositorySlug> {
+    let mut in_origin = false;
+    for line in git_config.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_origin = line == "[remote \"origin\"]";
+        } else if in_origin && let Some(url) = line.strip_prefix("url = ") {
+            let (_, after_host) = url.split_once("bitbucket.org")?;
+            let mut parts = after_host
+                .trim_start_matches([':', '/'])
+                .trim_end_matches(".git")
+                .split('/');
+            return Some(RepositorySlug {
+                workspace: parts.next()?.to_owned(),
+                slug: parts.next()?.to_owned(),
+            });
+        }
+    }
+    None
+}

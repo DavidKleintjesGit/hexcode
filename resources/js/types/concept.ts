@@ -2,11 +2,8 @@ export type Tone = 'quiet' | 'gold' | 'blue' | 'green' | 'red' | 'magic' | 'wait
 
 export interface Copy {
     folder: string;
-    site: string;
-    ready: string;
-    session: string;
-    sessionAge: string;
-    rulesBehind: number;
+    session: string | null;
+    sessionAge: string | null;
 }
 
 export interface Check {
@@ -35,6 +32,8 @@ export interface Card {
     checks: Check[];
     description: string;
     next: Next | null;
+    ticketUrl: string | null;
+    pullRequestUrl: string | null;
 }
 
 export interface Column {
@@ -44,11 +43,12 @@ export interface Column {
 }
 
 export interface Session {
+    id: string;
     name: string;
     project: string;
     branch: string;
     running: boolean;
-    messages: number;
+    turns: number;
     age: string;
 }
 

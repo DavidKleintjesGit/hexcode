@@ -1,14 +1,22 @@
 mod app;
+pub mod board;
 pub mod concept;
 pub mod config;
 mod console;
+pub mod disk;
 pub mod events;
 pub mod http;
+pub mod labels;
 pub mod listeners;
 pub mod models;
+pub mod pull_request;
 pub mod routes;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
+pub mod session;
+pub mod spellbook;
 pub mod testing;
+pub mod ticket;
+pub mod worktree;
 
 pub use app::{configure, create};

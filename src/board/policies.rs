@@ -1,0 +1,388 @@
+/// The four columns of the board, left to right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CardColumnEnum {
+    ToDo,
+    Busy,
+    PullRequest,
+    Done,
+}
+
+impl CardColumnEnum {
+    pub const ALL: [Self; 4] = [Self::ToDo, Self::Busy, Self::PullRequest, Self::Done];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::ToDo => "Te doen",
+            Self::Busy => "Bezig",
+            Self::PullRequest => "Pull request",
+            Self::Done => "Klaar",
+        }
+    }
+
+    pub fn tone(self) -> &'static str {
+        match self {
+            Self::ToDo => "quiet",
+            Self::Busy => "gold",
+            Self::PullRequest => "blue",
+            Self::Done => "green",
+        }
+    }
+}
+
+pub struct CardColumnFactsObject {
+    pub has_open_pull_request: bool,
+    pub has_merged_pull_request: bool,
+    pub has_working_copy: bool,
+}
+
+/// Decides the column a card stands in: an open pull request outweighs a merged one, which outweighs a working copy.
+pub struct CardColumnPolicy;
+
+impl CardColumnPolicy {
+    pub fn decide(&self, facts: CardColumnFactsObject) -> CardColumnEnum {
+        if facts.has_open_pull_request {
+            CardColumnEnum::PullRequest
+        } else if facts.has_merged_pull_request {
+            CardColumnEnum::Done
+        } else if facts.has_working_copy {
+            CardColumnEnum::Busy
+        } else {
+            CardColumnEnum::ToDo
+        }
+    }
+}
+
+/// The review of an open pull request.
+pub struct ReviewFactsObject {
+    pub reviewers: u32,
+    pub approvals: u32,
+    pub changes_requested: bool,
+}
+
+/// The git state of a card's working copy.
+pub struct CopyFactsObject {
+    pub has_upstream: bool,
+    pub unpushed: u32,
+    pub ahead_of_target: u32,
+    pub behind: u32,
+    pub changed_files: u32,
+}
+
+pub struct CardStateFactsObject {
+    pub column: CardColumnEnum,
+    pub ticket_status: Option<String>,
+    pub review: Option<ReviewFactsObject>,
+    pub copy: Option<CopyFactsObject>,
+    pub session_running: bool,
+    pub target: String,
+}
+
+/// What a card's status line says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CardStatusEnum {
+    Ticket(String),
+    ClaudeWorking,
+    Changed(u32),
+    Unpushed(u32),
+    Behind { commits: u32, target: String },
+    NothingCommitted,
+    Pushed,
+    ChangesRequested,
+    Approved,
+    Reviewing { approvals: u32, reviewers: u32 },
+    WithoutReviewers,
+    Merged { target: String },
+}
+
+impl CardStatusEnum {
+    pub fn label(&self) -> String {
+        match self {
+            Self::Ticket(status) => status.clone(),
+            Self::ClaudeWorking => "Claude is aan het werk".to_owned(),
+            Self::Changed(files) => format!("{files} {} gewijzigd", plural(*files, "bestand", "bestanden")),
+            Self::Unpushed(commits) => format!("{commits} {} niet gepusht", plural(*commits, "commit", "commits")),
+            Self::Behind { commits, target } => format!("{commits} commits achter op {target}"),
+            Self::NothingCommitted => "Nog niets gecommit".to_owned(),
+            Self::Pushed => "Gepusht · nog geen PR".to_owned(),
+            Self::ChangesRequested => "Wijzigingen gevraagd".to_owned(),
+            Self::Approved => "Goedgekeurd".to_owned(),
+            Self::Reviewing { approvals, reviewers } => format!("{approvals} van {reviewers} goedgekeurd"),
+            Self::WithoutReviewers => "Nog geen reviewers".to_owned(),
+            Self::Merged { target } => format!("Gemerged in {target}"),
+        }
+    }
+
+    pub fn tone(&self) -> &'static str {
+        match self {
+            Self::Ticket(_) | Self::NothingCommitted => "quiet",
+            Self::ClaudeWorking => "magic",
+            Self::Changed(_) | Self::Behind { .. } => "gold",
+            Self::Unpushed(_) | Self::Pushed | Self::Reviewing { .. } | Self::WithoutReviewers => "waiting",
+            Self::ChangesRequested => "red",
+            Self::Approved => "ready",
+            Self::Merged { .. } => "green",
+        }
+    }
+}
+
+/// What has to happen next on a card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CardNextStepEnum {
+    Commit,
+    Push,
+    Rebase,
+    CreatePullRequest,
+    ProcessReview,
+    Merge,
+    WaitForReview,
+    CleanUp,
+}
+
+impl CardNextStepEnum {
+    pub fn label(self, target: &str) -> String {
+        match self {
+            Self::Commit => "Commit je wijzigingen".to_owned(),
+            Self::Push => "Push je commits".to_owned(),
+            Self::Rebase => format!("Rebase op {target}"),
+            Self::CreatePullRequest => "Maak een pull request".to_owned(),
+            Self::ProcessReview => "Verwerk de review".to_owned(),
+            Self::Merge => "Mergen".to_owned(),
+            Self::WaitForReview => "Wacht op review".to_owned(),
+            Self::CleanUp => "Ruim de werkkopie op".to_owned(),
+        }
+    }
+
+    pub fn tone(self) -> &'static str {
+        match self {
+            Self::Commit | Self::Rebase | Self::CleanUp => "gold",
+            Self::Push | Self::CreatePullRequest => "blue",
+            Self::ProcessReview => "red",
+            Self::Merge => "green",
+            Self::WaitForReview => "quiet",
+        }
+    }
+
+    /// Whether the step is the user's to take, rather than someone else's.
+    pub fn is_mine(self) -> bool {
+        self != Self::WaitForReview
+    }
+}
+
+/// One line in the branch section of an open card.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CardCheckEnum {
+    Changed(u32),
+    Unpushed(u32),
+    AllPushed,
+    NeverPushed,
+    Behind { commits: u32, target: String },
+    UpToDate { target: String },
+    PullRequestOpen { approvals: u32, reviewers: u32 },
+    NoPullRequest,
+    Merged { target: String },
+}
+
+impl CardCheckEnum {
+    pub fn label(&self) -> String {
+        match self {
+            Self::Changed(files) => format!("{files} {} gewijzigd", plural(*files, "bestand", "bestanden")),
+            Self::Unpushed(commits) => format!("{commits} {} niet gepusht", plural(*commits, "commit", "commits")),
+            Self::AllPushed => "Alles gepusht".to_owned(),
+            Self::NeverPushed => "Nog nooit gepusht".to_owned(),
+            Self::Behind { commits, target } => format!("{commits} commits achter op {target}"),
+            Self::UpToDate { target } => format!("Bij met {target}"),
+            Self::PullRequestOpen { approvals, reviewers } => {
+                format!("Pull request open · {approvals} van {reviewers} goedgekeurd")
+            }
+            Self::NoPullRequest => "Nog geen pull request".to_owned(),
+            Self::Merged { target } => format!("Gemerged in {target}"),
+        }
+    }
+
+    pub fn tone(&self) -> &'static str {
+        match self {
+            Self::Changed(_) | Self::Behind { .. } => "gold",
+            Self::Unpushed(_) | Self::PullRequestOpen { .. } => "blue",
+            Self::AllPushed | Self::UpToDate { .. } | Self::Merged { .. } => "green",
+            Self::NeverPushed | Self::NoPullRequest => "quiet",
+        }
+    }
+
+    pub fn action(&self) -> &'static str {
+        match self {
+            Self::Changed(_) => "Commit",
+            Self::Unpushed(_) | Self::NeverPushed => "Push",
+            Self::Behind { .. } => "Rebase",
+            Self::PullRequestOpen { .. } => "Open op Bitbucket",
+            Self::NoPullRequest => "Maak pull request",
+            Self::AllPushed | Self::UpToDate { .. } | Self::Merged { .. } => "",
+        }
+    }
+}
+
+pub struct CardStateDecisionObject {
+    pub status: CardStatusEnum,
+    pub next: Option<CardNextStepEnum>,
+    pub checks: Vec<CardCheckEnum>,
+}
+
+/// Decides what a card's status line says, what has to happen next and which checks its branch shows.
+/// A merged pull request outweighs everything, an open one outweighs the working copy, and a running
+/// Claude session outweighs the working copy's status line.
+pub struct CardStatePolicy;
+
+impl CardStatePolicy {
+    pub fn decide(&self, facts: CardStateFactsObject) -> CardStateDecisionObject {
+        let checks = checks(&facts);
+        let (status, next) = match (facts.column, &facts.review, &facts.copy) {
+            (CardColumnEnum::Done, _, copy) => (
+                CardStatusEnum::Merged {
+                    target: facts.target.clone(),
+                },
+                copy.as_ref().map(|_| CardNextStepEnum::CleanUp),
+            ),
+            (CardColumnEnum::PullRequest, Some(review), _) => {
+                if review.changes_requested {
+                    (CardStatusEnum::ChangesRequested, Some(CardNextStepEnum::ProcessReview))
+                } else if review.reviewers == 0 {
+                    (CardStatusEnum::WithoutReviewers, Some(CardNextStepEnum::WaitForReview))
+                } else if review.approvals >= review.reviewers {
+                    (CardStatusEnum::Approved, Some(CardNextStepEnum::Merge))
+                } else {
+                    (
+                        CardStatusEnum::Reviewing {
+                            approvals: review.approvals,
+                            reviewers: review.reviewers,
+                        },
+                        Some(CardNextStepEnum::WaitForReview),
+                    )
+                }
+            }
+            (_, _, Some(copy)) => {
+                let (status, next) = if copy.changed_files > 0 {
+                    (
+                        CardStatusEnum::Changed(copy.changed_files),
+                        Some(CardNextStepEnum::Commit),
+                    )
+                } else if copy.unpushed > 0 {
+                    (CardStatusEnum::Unpushed(copy.unpushed), Some(CardNextStepEnum::Push))
+                } else if copy.behind > 0 && copy.ahead_of_target > 0 {
+                    (
+                        CardStatusEnum::Behind {
+                            commits: copy.behind,
+                            target: facts.target.clone(),
+                        },
+                        Some(CardNextStepEnum::Rebase),
+                    )
+                } else if copy.ahead_of_target > 0 {
+                    (CardStatusEnum::Pushed, Some(CardNextStepEnum::CreatePullRequest))
+                } else {
+                    (CardStatusEnum::NothingCommitted, None)
+                };
+                if facts.session_running {
+                    (CardStatusEnum::ClaudeWorking, next)
+                } else {
+                    (status, next)
+                }
+            }
+            (_, _, None) => (
+                CardStatusEnum::Ticket(facts.ticket_status.clone().unwrap_or_default()),
+                None,
+            ),
+        };
+        CardStateDecisionObject { status, next, checks }
+    }
+}
+
+/// The checks of a card's branch: its working copy, how it stands against the target, and its pull request.
+fn checks(facts: &CardStateFactsObject) -> Vec<CardCheckEnum> {
+    let mut checks = Vec::new();
+    if let Some(copy) = &facts.copy {
+        if copy.changed_files > 0 {
+            checks.push(CardCheckEnum::Changed(copy.changed_files));
+        }
+        checks.push(if copy.unpushed > 0 {
+            CardCheckEnum::Unpushed(copy.unpushed)
+        } else if copy.has_upstream {
+            CardCheckEnum::AllPushed
+        } else {
+            CardCheckEnum::NeverPushed
+        });
+        checks.push(if copy.behind > 0 {
+            CardCheckEnum::Behind {
+                commits: copy.behind,
+                target: facts.target.clone(),
+            }
+        } else {
+            CardCheckEnum::UpToDate {
+                target: facts.target.clone(),
+            }
+        });
+    }
+    match (facts.column, &facts.review) {
+        (CardColumnEnum::Done, _) => checks.push(CardCheckEnum::Merged {
+            target: facts.target.clone(),
+        }),
+        (CardColumnEnum::PullRequest, Some(review)) => checks.push(CardCheckEnum::PullRequestOpen {
+            approvals: review.approvals,
+            reviewers: review.reviewers,
+        }),
+        _ if facts.copy.is_some() => checks.push(CardCheckEnum::NoPullRequest),
+        _ => {}
+    }
+    checks
+}
+
+fn plural(count: u32, one: &'static str, more: &'static str) -> &'static str {
+    if count == 1 { one } else { more }
+}
+
+pub struct TicketProjectFactsObject {
+    pub labels: Vec<String>,
+    pub project_names: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TicketProjectEnum {
+    Found(String),
+    Unknown,
+}
+
+/// Decides which project a ticket without a branch belongs to, by its Jira labels: a label matches a project
+/// whose name starts with it, a trailing "portal" left off; of several matches the shortest name wins.
+pub struct TicketProjectPolicy;
+
+impl TicketProjectPolicy {
+    pub fn decide(&self, facts: TicketProjectFactsObject) -> TicketProjectEnum {
+        let simple = |text: &str| -> String {
+            text.chars()
+                .filter(char::is_ascii_alphanumeric)
+                .collect::<String>()
+                .to_ascii_lowercase()
+        };
+        for label in &facts.labels {
+            let wanted = simple(label);
+            let wanted = wanted.strip_suffix("portal").unwrap_or(&wanted).to_owned();
+            if wanted.is_empty() {
+                continue;
+            }
+            let mut matches: Vec<&String> = facts
+                .project_names
+                .iter()
+                .filter(|project_name| {
+                    let first_part = project_name.split(['.', '-', '_']).next().unwrap_or_default();
+                    simple(first_part) == wanted || simple(project_name) == wanted
+                })
+                .collect();
+            matches.sort_by_key(|project_name| project_name.len());
+            match matches.as_slice() {
+                [only] => return TicketProjectEnum::Found((*only).clone()),
+                [shortest, next, ..] if shortest.len() < next.len() => {
+                    return TicketProjectEnum::Found((*shortest).clone());
+                }
+                _ => {}
+            }
+        }
+        TicketProjectEnum::Unknown
+    }
+}
