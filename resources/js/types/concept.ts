@@ -82,3 +82,13 @@ export interface Dismissal {
     folder: string;
     steps: string[];
 }
+
+export interface Source {
+    name: string;
+    connected: boolean;
+}
+
+export interface Fetch {
+    updated: string;
+    sources: Source[];
+}

@@ -107,6 +107,21 @@ pub struct SummonView {
     pub steps: Vec<&'static str>,
 }
 
+/// The last round of fetching from every source the board is built from.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FetchView {
+    pub updated: &'static str,
+    pub sources: Vec<SourceView>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceView {
+    pub name: &'static str,
+    pub connected: bool,
+}
+
 const CODE_MD: &str = "# Code\n\nGeldt in elk project, naast de regels van het project zelf.\n\n## Commentaar\n\n- Commentaar en meldingen in tests zijn Engels, net als namen.\n- Begin met het werkwoord dat zegt wat de code doet.\n- Geen spreektaal: geen \"we\", \"laten we\", \"dus\".\n- Leg niet uit wat de code zelf al zegt.\n\n## Namen\n\n- Neem bij het nabouwen van een patroon de opbouw over, niet de woorden.\n- Zet geen periode in een naam als de periode een parameter is.\n";
 const ARCHITECTURE_MD: &str = "# Architecture guidelines\n\nDDD + Action + Repository + Policy.\n\nThe layer order is Handler → Action → Repository. Nothing skips a layer.\n";
 const SKILL_MD: &str = "---\nname: browser-testen\ndescription: Test a change in a real browser.\n---\n\n# Browser testen\n\nAlways through the Claude in Chrome extension.\n";
@@ -546,6 +561,19 @@ pub fn dismissal(key: String) -> DismissalView {
             "Database verwijderd",
             "Map weggehaald",
             "Branch verwijderd",
+        ],
+    }
+}
+
+pub fn fetch() -> FetchView {
+    let source = |name, connected| SourceView { name, connected };
+    FetchView {
+        updated: "16:28",
+        sources: vec![
+            source("Jira", true),
+            source("Bitbucket", true),
+            source("Sites", true),
+            source("Sessies", true),
         ],
     }
 }

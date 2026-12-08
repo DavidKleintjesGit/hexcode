@@ -2,7 +2,9 @@ import { Head, Link, usePage } from '@inertiajs/react';
 import { type ReactNode, useEffect, useState } from 'react';
 
 import Icon, { type IconName } from '@/components/Icon';
+import FetchStatus from '@/components/FetchStatus';
 import MagicLayer from '@/components/MagicLayer';
+import type { Fetch } from '@/types/concept';
 import { type Family, families, lightLevels, themeVariables, updatePreferences, useTheme } from '@/theme';
 
 const menu: { href: string; label: string; icon: IconName }[] = [
@@ -13,7 +15,7 @@ const menu: { href: string; label: string; icon: IconName }[] = [
 ];
 
 export default function AppLayout({ title, children }: { title: string; children: ReactNode }) {
-    const { url } = usePage();
+    const { url, props } = usePage<{ fetch: Fetch }>();
     const theme = useTheme();
     const [message, setMessage] = useState<string | null>(null);
 
@@ -76,7 +78,7 @@ export default function AppLayout({ title, children }: { title: string; children
                 })}
 
                 <span
-                    className="side-mini absolute bottom-7 left-0 grid w-16 place-items-center text-gold"
+                    className="side-mini absolute bottom-[92px] left-0 grid w-16 place-items-center text-gold"
                     title={`Licht: ${theme.lightName}`}
                 >
                     <Icon name={theme.altitude > 0 ? 'sun' : 'moon'} size={18} />
@@ -123,6 +125,9 @@ export default function AppLayout({ title, children }: { title: string; children
                         <Icon name={theme.altitude > 0 ? 'sun' : 'moon'} size={14} className="text-gold" />
                         Nu: {theme.lightName}
                     </span>
+                </div>
+                <div className="mt-3 border-t border-line pt-3">
+                    <FetchStatus fetch={props.fetch} />
                 </div>
             </nav>
 
