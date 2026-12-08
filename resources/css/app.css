@@ -668,6 +668,7 @@ body {
 }
 
 .fx-drawer-cursed {
+    box-shadow: -18px 0 54px -36px color-mix(in srgb, var(--red) 70%, transparent);
     animation:
         fx-slide 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both,
         fx-kindle 1.8s ease-out both,
@@ -677,10 +678,10 @@ body {
 @keyframes fx-drawer-smoulder {
     0%,
     100% {
-        box-shadow: -20px 0 60px -34px var(--red);
+        box-shadow: -18px 0 54px -36px color-mix(in srgb, var(--red) 70%, transparent);
     }
     50% {
-        box-shadow: -28px 0 90px -26px var(--red);
+        box-shadow: -22px 0 68px -32px color-mix(in srgb, var(--red) 75%, transparent);
     }
 }
 
