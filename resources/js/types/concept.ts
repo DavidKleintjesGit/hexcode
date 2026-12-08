@@ -9,6 +9,7 @@ export interface Check {
     label: string;
     tone: Tone;
     action: string;
+    href: string | null;
 }
 
 export interface Next {

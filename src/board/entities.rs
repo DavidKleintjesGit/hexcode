@@ -1,7 +1,7 @@
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::board::policies::{CardColumnEnum, CardNextStepEnum, CardStateDecisionObject};
+use crate::board::policies::{CardCheckEnum, CardColumnEnum, CardNextStepEnum, CardStateDecisionObject};
 use crate::labels::age_label;
 
 /// A card's key: its ticket key, or the working copy's or branch's name when no ticket is known.
@@ -107,6 +107,7 @@ pub struct CheckView {
     pub label: String,
     pub tone: &'static str,
     pub action: &'static str,
+    pub href: Option<String>,
 }
 
 /// What has to happen next on a card, and whether that is up to the user or to someone else.
@@ -157,6 +158,9 @@ impl CardEntity {
                     label: check.label(),
                     tone: check.tone(),
                     action: check.action(),
+                    href: matches!(check, CardCheckEnum::PullRequestOpen { .. })
+                        .then(|| self.pull_request_url.clone())
+                        .flatten(),
                 })
                 .collect(),
             description: self.description.clone(),

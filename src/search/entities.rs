@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use laravel::time::Timestamp;
 use serde::Serialize;
 
@@ -8,7 +10,7 @@ use crate::spellbook::entities::ScopeEntityCollection;
 
 /// Everything the search spell can find, as it stands now.
 pub struct SearchIndexEntity {
-    pub board: BoardEntity,
+    pub board: Arc<BoardEntity>,
     pub sessions: SessionEntityCollection,
     pub scopes: ScopeEntityCollection,
 }

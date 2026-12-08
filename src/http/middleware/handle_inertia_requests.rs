@@ -1,9 +1,9 @@
-use laravel::cache;
 use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
 
-use crate::board::actions::{BuildBoardAction, ListSourcesAction};
+use crate::board::actions::{BoardSourcesObject, ListSourcesAction, ShowBoardAction};
 use crate::board::entities::FetchView;
+use crate::board::repositories::BoardSnapshotRepository;
 use crate::pull_request::repositories::PullRequestRepository;
 use crate::session::repositories::SessionRepository;
 use crate::ticket::repositories::TicketRepository;
@@ -16,6 +16,7 @@ pub struct HandleInertiaRequests;
 
 impl inertia::Middleware for HandleInertiaRequests {
     async fn share(&self, request: &Request) -> laravel::Result<Props> {
+        let snapshot_repository = laravel::resolve::<dyn BoardSnapshotRepository>().await?;
         let ticket_repository = laravel::resolve::<dyn TicketRepository>().await?;
         let pull_request_repository = laravel::resolve::<dyn PullRequestRepository>().await?;
         let worktree_repository = laravel::resolve::<dyn WorktreeRepository>().await?;
@@ -28,19 +29,15 @@ impl inertia::Middleware for HandleInertiaRequests {
             &*worktree_repository,
             &*session_repository,
         );
-        // The count is kept for a little under one fetch round, so a page and its badge share one build.
-        let waiting_on_you = cache::remember("board:waiting-on-you", 10.seconds(), async || {
-            let board_entity = BuildBoardAction { now: now.timestamp() }
-                .handle(
-                    &*ticket_repository,
-                    &*pull_request_repository,
-                    &*worktree_repository,
-                    &*session_repository,
-                )
-                .await?;
-            Ok::<_, laravel::Error>(board_entity.waiting_on_me())
-        })
-        .await?;
+        let board_entity = ShowBoardAction { now: now.timestamp() }
+            .handle(BoardSourcesObject {
+                snapshot_repository: &*snapshot_repository,
+                ticket_repository: &*ticket_repository,
+                pull_request_repository: &*pull_request_repository,
+                worktree_repository: &*worktree_repository,
+                session_repository: &*session_repository,
+            })
+            .await?;
 
         Ok(props! {
             name => laravel::config().app.name.clone(),
@@ -49,7 +46,7 @@ impl inertia::Middleware for HandleInertiaRequests {
                 every_seconds: FETCH_EVERY_SECONDS,
                 sources: source_entities.to_view(),
             },
-            waitingOnYou => waiting_on_you,
+            waitingOnYou => board_entity.waiting_on_me(),
             status => request.session().ok().and_then(|session| session.get::<String>("status")),
         })
     }

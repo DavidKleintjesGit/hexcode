@@ -23,5 +23,7 @@ tracing = "0.1"
 [profile.dev]
 debug = "line-tables-only"
 
+# Optimised dependencies keep JSON parsing and git output handling quick while the app itself stays a fast debug build.
 [profile.dev.package."*"]
 debug = false
+opt-level = 2

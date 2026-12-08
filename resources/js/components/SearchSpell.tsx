@@ -13,11 +13,19 @@ interface Found {
     title: string;
     meta: string;
     tone: Tone;
-    choose: () => void;
+    cardKey?: string;
+    href?: string;
+    message?: string;
 }
 
 /** How many results one group shows. */
 const perGroup = 6;
+
+/** How old the index may be before opening the spell fetches it again in the background. */
+const freshForMs = 15_000;
+
+/** The last index fetched, kept across pages so the spell opens with results at once. */
+let kept: { index: SearchIndex; fetchedAt: number } | null = null;
 
 /**
  * The search spell: Ctrl+K opens one field over the cards, sessions, rules and skills, inside a rune circle.
@@ -26,9 +34,33 @@ const perGroup = 6;
 export default function SearchSpell() {
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
-    const [index, setIndex] = useState<SearchIndex | null>(null);
+    const [index, setIndex] = useState<SearchIndex | null>(kept?.index ?? null);
+    const [loading, setLoading] = useState(false);
+    const [opening, setOpening] = useState<string | null>(null);
     const [active, setActive] = useState(0);
     const inputRef = useRef<HTMLInputElement>(null);
+
+    const load = () => {
+        if (kept && Date.now() - kept.fetchedAt < freshForMs) {
+            setIndex(kept.index);
+            return;
+        }
+        setLoading(true);
+        fetch('/zoeken', { headers: { Accept: 'application/json' } })
+            .then((response) => response.json() as Promise<SearchIndex>)
+            .then((fetched) => {
+                kept = { index: fetched, fetchedAt: Date.now() };
+                setIndex(fetched);
+            })
+            .catch(() => undefined)
+            .finally(() => setLoading(false));
+    };
+
+    // Fetches the index shortly after a page settles, so the first Ctrl+K already has results.
+    useEffect(() => {
+        const timer = setTimeout(load, 1500);
+        return () => clearTimeout(timer);
+    }, []);
 
     useEffect(() => {
         const toggle = (event: KeyboardEvent) => {
@@ -47,20 +79,20 @@ export default function SearchSpell() {
         }
         setQuery('');
         setActive(0);
+        setOpening(null);
         inputRef.current?.focus();
-        const controller = new AbortController();
-        fetch('/zoeken', { headers: { Accept: 'application/json' }, signal: controller.signal })
-            .then((response) => response.json() as Promise<SearchIndex>)
-            .then(setIndex)
-            .catch(() => undefined);
-        return () => controller.abort();
+        load();
     }, [open]);
 
     if (!open) {
         return null;
     }
 
-    const close = () => setOpen(false);
+    const close = () => {
+        if (opening === null) {
+            setOpen(false);
+        }
+    };
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const matches = (...texts: string[]) => {
         const haystack = texts.join(' ').toLowerCase();
@@ -78,7 +110,7 @@ export default function SearchSpell() {
                       title: `${card.key} · ${card.title}`,
                       meta: card.status,
                       tone: card.tone,
-                      choose: () => router.visit(`/?kaart=${encodeURIComponent(card.key)}`),
+                      cardKey: card.key,
                   })),
               ...index.sessions
                   .filter((session) => matches(session.name, session.project))
@@ -89,7 +121,7 @@ export default function SearchSpell() {
                       title: session.name,
                       meta: [session.project, session.age].filter(Boolean).join(' · '),
                       tone: 'magic' as Tone,
-                      choose: () => toast(`Opent "${session.name}" in Claude Desktop`),
+                      message: `Opent "${session.name}" in Claude Desktop`,
                   })),
               ...(words.length === 0
                   ? []
@@ -102,25 +134,43 @@ export default function SearchSpell() {
                             title: spell.name,
                             meta: spell.scope,
                             tone: 'gold' as Tone,
-                            choose: () => router.visit(`/spreukenboek?spreuk=${encodeURIComponent(spell.path)}`),
+                            href: `/spreukenboek?spreuk=${encodeURIComponent(spell.path)}`,
                         }))),
           ]
         : [];
 
     const chosen = found[Math.min(active, found.length - 1)];
     const choose = (entry: Found | undefined) => {
-        if (!entry) {
+        if (!entry || opening !== null) {
             return;
         }
-        close();
-        entry.choose();
+        if (entry.cardKey !== undefined && window.location.pathname === '/') {
+            window.dispatchEvent(new CustomEvent('hexcode:open-card', { detail: entry.cardKey }));
+            setOpen(false);
+            return;
+        }
+        if (entry.message !== undefined) {
+            toast(entry.message);
+            setOpen(false);
+            return;
+        }
+        const href = entry.href ?? `/?kaart=${encodeURIComponent(entry.cardKey ?? '')}`;
+        setOpening(entry.title);
+        router.visit(href, {
+            onFinish: () => {
+                setOpening(null);
+                setOpen(false);
+            },
+        });
     };
 
     return createPortal(
         <div
             className="fixed inset-0 z-50 flex justify-center px-4 pt-[20vh]"
             onKeyDown={(event) => {
-                if (event.key === 'Escape') {
+                if (opening !== null) {
+                    event.preventDefault();
+                } else if (event.key === 'Escape') {
                     close();
                 } else if (event.key === 'ArrowDown') {
                     event.preventDefault();
@@ -145,7 +195,7 @@ export default function SearchSpell() {
                 <svg
                     viewBox="0 0 200 200"
                     aria-hidden="true"
-                    className="fx-spell-ring pointer-events-none absolute top-[-232px] left-1/2 -ml-[260px] size-[520px] text-accent"
+                    className={`fx-spell-ring pointer-events-none ${opening !== null || (loading && index === null) ? 'fx-spell-busy' : ''} absolute top-[-232px] left-1/2 -ml-[260px] size-[520px] text-accent`}
                 >
                     <g className="fx-turn" fill="none" stroke="currentColor" strokeWidth="0.5">
                         <circle cx="100" cy="100" r="96" strokeOpacity="0.35" />
@@ -176,12 +226,17 @@ export default function SearchSpell() {
                     aria-label="Zoekspreuk"
                     className="fx-pop relative flex flex-col overflow-hidden rounded-[18px] border border-magic-line bg-panel shadow-[0_30px_80px_-20px_rgb(0_0_0/0.7),var(--glow)]"
                 >
+                    <span
+                        aria-hidden="true"
+                        className={`absolute inset-x-0 top-0 h-px ${loading || opening !== null ? 'fx-spell-loading' : 'bg-transparent'}`}
+                    />
                     <label className="flex items-center gap-3 border-b border-line px-5 py-4">
                         <Icon name="search" size={18} className="text-accent" />
                         <span className="sr-only">Zoek</span>
                         <input
                             ref={inputRef}
                             value={query}
+                            disabled={opening !== null}
                             onChange={(event) => {
                                 setQuery(event.target.value);
                                 setActive(0);
@@ -189,6 +244,7 @@ export default function SearchSpell() {
                             placeholder="Zoek een kaart, sessie, regel of skill"
                             className="min-w-0 flex-1 bg-transparent text-[16px] text-ink outline-none placeholder:text-muted"
                         />
+                        {loading && index !== null && <span className="text-[12px] text-muted">bijwerken…</span>}
                         <kbd className="rounded-md border border-line px-1.5 py-0.5 font-mono text-[11px] text-muted">
                             Esc
                         </kbd>
@@ -196,9 +252,21 @@ export default function SearchSpell() {
                     <div
                         role="listbox"
                         aria-label="Gevonden"
-                        className="flex max-h-[min(60vh,520px)] flex-col overflow-y-auto py-2"
+                        aria-busy={opening !== null || index === null}
+                        className={`flex max-h-[min(60vh,520px)] flex-col overflow-y-auto py-2 ${opening !== null ? 'pointer-events-none' : ''}`}
                     >
-                        {index === null && <p className="px-5 py-4 text-[13.5px] text-muted">Bezig met zoeken…</p>}
+                        {opening !== null && (
+                            <p className="flex items-center gap-2.5 px-5 py-3 text-[13.5px] text-accent-ink">
+                                <span className="fx-spell-dot" aria-hidden="true" />
+                                Openen: {opening}…
+                            </p>
+                        )}
+                        {index === null && (
+                            <p className="flex items-center gap-2.5 px-5 py-4 text-[13.5px] text-muted">
+                                <span className="fx-spell-dot" aria-hidden="true" />
+                                De spreuk verzamelt kaarten, sessies, regels en skills…
+                            </p>
+                        )}
                         {index !== null && found.length === 0 && (
                             <p className="px-5 py-4 text-[13.5px] text-muted">Niets gevonden</p>
                         )}
@@ -213,6 +281,7 @@ export default function SearchSpell() {
                                     type="button"
                                     role="option"
                                     aria-selected={entry === chosen}
+                                    disabled={opening !== null}
                                     onMouseMove={() => setActive(position)}
                                     onClick={() => choose(entry)}
                                     className={`mx-2 flex items-center gap-3 rounded-[10px] px-3 py-2 text-left ${entry === chosen ? 'bg-soft text-accent-ink' : 'text-ink'}`}

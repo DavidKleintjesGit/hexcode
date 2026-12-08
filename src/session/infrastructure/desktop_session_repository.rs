@@ -1,4 +1,7 @@
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
+use std::time::SystemTime;
 
 use async_trait::async_trait;
 use laravel::config::Section;
@@ -11,10 +14,12 @@ use crate::disk::{file_name, files_in};
 use crate::session::entities::{SessionEntity, SessionEntityCollection, SessionId};
 use crate::session::repositories::SessionRepository;
 
-/// Reads the one JSON file per session that Claude Desktop writes for its Code tab.
+/// Reads the one JSON file per session that Claude Desktop writes for its Code tab. A file holds the
+/// whole conversation and can run to megabytes, so each is parsed again only when it changed on disk.
 pub struct DesktopSessionRepository {
     sessions_path: Option<PathBuf>,
     sites_path: PathBuf,
+    parsed: Mutex<HashMap<PathBuf, (SystemTime, Option<DesktopSessionFile>)>>,
 }
 
 #[singleton(as = dyn SessionRepository)]
@@ -22,11 +27,12 @@ async fn desktop_session_repository(sources: Section<Sources>) -> laravel::Resul
     Ok(DesktopSessionRepository {
         sessions_path: sources.desktop_sessions_path.as_ref().map(PathBuf::from),
         sites_path: PathBuf::from(&sources.sites_path),
+        parsed: Mutex::new(HashMap::new()),
     })
 }
 
 /// The fields of Claude Desktop's session file that Hexcode reads.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DesktopSessionFile {
     session_id: String,
@@ -62,9 +68,7 @@ impl SessionRepository for DesktopSessionRepository {
             if !session_file_name.starts_with("local_") || !session_file_name.ends_with(".json") {
                 continue;
             }
-            let Ok(session_file) =
-                serde_json::from_str::<DesktopSessionFile>(&tokio::fs::read_to_string(&session_path).await?)
-            else {
+            let Some(session_file) = self.session_file(&session_path).await? else {
                 continue;
             };
             if session_file.is_archived {
@@ -88,6 +92,22 @@ impl SessionRepository for DesktopSessionRepository {
 }
 
 impl DesktopSessionRepository {
+    /// The session file at a path, parsed once per change on disk; `None` when it is not a session.
+    async fn session_file(&self, session_path: &Path) -> laravel::Result<Option<DesktopSessionFile>> {
+        let modified_at = tokio::fs::metadata(session_path).await?.modified()?;
+        if let Ok(parsed) = self.parsed.lock()
+            && let Some((parsed_at, session_file)) = parsed.get(session_path)
+            && *parsed_at == modified_at
+        {
+            return Ok(session_file.clone());
+        }
+        let session_file = serde_json::from_slice::<DesktopSessionFile>(&tokio::fs::read(session_path).await?).ok();
+        if let Ok(mut parsed) = self.parsed.lock() {
+            parsed.insert(session_path.to_path_buf(), (modified_at, session_file.clone()));
+        }
+        Ok(session_file)
+    }
+
     /// The project a session's folder lies in, and its working copy when it lies in `.worktrees`.
     fn place_of(&self, folder: &Path) -> (Option<String>, Option<String>) {
         let Ok(relative) = folder.strip_prefix(&self.sites_path) else {

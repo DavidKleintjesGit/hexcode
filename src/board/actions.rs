@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use laravel::time::Timestamp;
 
 use crate::board::entities::{
@@ -8,6 +10,7 @@ use crate::board::policies::{
     CardColumnEnum, CardColumnFactsObject, CardColumnPolicy, CardStateFactsObject, CardStatePolicy, CopyFactsObject,
     LocalBranchFactsObject, ReviewFactsObject, TicketProjectEnum, TicketProjectFactsObject, TicketProjectPolicy,
 };
+use crate::board::repositories::BoardSnapshotRepository;
 use crate::pull_request::entities::{PullRequestEntity, PullRequestEntityCollection, PullRequestStateEnum};
 use crate::pull_request::repositories::PullRequestRepository;
 use crate::session::entities::{SessionEntity, SessionEntityCollection};
@@ -22,6 +25,48 @@ use crate::worktree::repositories::WorktreeRepository;
 
 /// How far back a merged pull request still shows in the done column.
 const MERGED_DAYS: i64 = 14;
+
+/// How long a built board is shown again before it is built anew; shorter than one fetch round.
+const SNAPSHOT_SECONDS: i64 = 5;
+
+/// The stores the board is built from.
+#[derive(Clone, Copy)]
+pub struct BoardSourcesObject<'a> {
+    pub snapshot_repository: &'a dyn BoardSnapshotRepository,
+    pub ticket_repository: &'a dyn TicketRepository,
+    pub pull_request_repository: &'a dyn PullRequestRepository,
+    pub worktree_repository: &'a dyn WorktreeRepository,
+    pub session_repository: &'a dyn SessionRepository,
+}
+
+/// Shows the board: the one built in the last few seconds, or a new build.
+pub struct ShowBoardAction {
+    pub now: Timestamp,
+}
+
+impl ShowBoardAction {
+    /// # Errors
+    ///
+    /// Returns an error when the board cannot be built.
+    pub async fn handle(self, sources: BoardSourcesObject<'_>) -> laravel::Result<Arc<BoardEntity>> {
+        let fresh_since = Timestamp::from_second(self.now.as_second() - SNAPSHOT_SECONDS)?;
+        if let Some(board_entity) = sources.snapshot_repository.latest_since(fresh_since) {
+            return Ok(board_entity);
+        }
+        let board_entity = Arc::new(
+            BuildBoardAction { now: self.now }
+                .handle(
+                    sources.ticket_repository,
+                    sources.pull_request_repository,
+                    sources.worktree_repository,
+                    sources.session_repository,
+                )
+                .await?,
+        );
+        sources.snapshot_repository.keep(Arc::clone(&board_entity), self.now);
+        Ok(board_entity)
+    }
+}
 
 /// Builds the board from the user's open tickets and pull requests, and finds by ticket key the working
 /// copy, local branch and Claude session of each. Working copies that belong to no card are listed apart.
@@ -284,7 +329,15 @@ fn card(
 
     let title = ticket
         .map(|ticket_entity| ticket_entity.summary.clone())
-        .or_else(|| pull_request.map(|pull_request_entity| pull_request_entity.title.clone()))
+        .or_else(|| {
+            pull_request.map(|pull_request_entity| {
+                let title = pull_request_entity.title.trim();
+                title
+                    .strip_prefix(key.0.as_str())
+                    .map_or(title, |rest| rest.trim_start_matches([' ', '-', ':', '\u{2013}']))
+                    .to_owned()
+            })
+        })
         .unwrap_or_else(|| key.0.clone());
 
     let branch = working_copy

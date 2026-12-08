@@ -41,6 +41,12 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
         typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('kaart'),
     );
     const [summons, setSummons] = useState<Record<string, Summoning>>({});
+
+    useEffect(() => {
+        const openChosen = (event: Event) => setOpenKey((event as CustomEvent<string>).detail);
+        window.addEventListener('hexcode:open-card', openChosen);
+        return () => window.removeEventListener('hexcode:open-card', openChosen);
+    }, []);
     const [onlyMine, setOnlyMine] = useState(false);
     const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
 
@@ -342,6 +348,33 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
     );
 }
 
+/** A ticket's description, folded to a few lines when it is long. */
+function TicketText({ text }: { text: string }) {
+    const [unfolded, setUnfolded] = useState(false);
+    const long = text.length > 420;
+    if (text === '') {
+        return <p className="text-[13.5px] text-muted">Geen beschrijving</p>;
+    }
+    return (
+        <div className="flex flex-col gap-1.5">
+            <p
+                className={`relative text-[13.5px] leading-relaxed whitespace-pre-line text-muted ${long && !unfolded ? 'max-h-[11.5em] overflow-hidden [mask-image:linear-gradient(to_bottom,black_60%,transparent)]' : ''}`}
+            >
+                {text}
+            </p>
+            {long && (
+                <button
+                    type="button"
+                    onClick={() => setUnfolded((current) => !current)}
+                    className="self-start text-[13px] font-medium text-accent-ink"
+                >
+                    {unfolded ? 'Minder tonen' : 'Alles tonen'}
+                </button>
+            )}
+        </div>
+    );
+}
+
 /** A quiet, half-faded sigil where a column has nothing to show. */
 function EmptyColumn({ label }: { label: string }) {
     return (
@@ -496,7 +529,7 @@ function BoardCard({
             data-card-key={card.key}
             onKeyDown={(event) => event.target === event.currentTarget && event.key === 'Enter' && onOpen()}
             style={{ '--tone': tone.colour } as React.CSSProperties}
-            className={`fx-glow flex cursor-pointer flex-col gap-2 rounded-xl border bg-card px-3.5 py-3 text-left outline-none hover:border-accent-line focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-column ${summonRunning ? 'fx-shimmer fx-summoning border-magic-line shadow-[var(--glow)]' : summonFailed ? 'fx-curse border-red' : magic ? 'fx-shimmer border-magic-line shadow-[var(--glow)]' : cursed ? 'fx-curse border-red' : 'border-line shadow-[var(--card-shadow)]'} ${dimmed ? 'opacity-30 saturate-50' : settled ? 'opacity-60' : ''}`}
+            className={`group/card fx-glow flex cursor-pointer flex-col gap-2 rounded-xl border bg-card px-3.5 py-3 text-left outline-none hover:border-accent-line focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-column ${summonRunning ? 'fx-shimmer fx-summoning border-magic-line shadow-[var(--glow)]' : summonFailed ? 'fx-curse border-red' : magic ? 'fx-shimmer border-magic-line shadow-[var(--glow)]' : cursed ? 'fx-curse border-red' : 'border-line shadow-[var(--card-shadow)]'} ${dimmed ? 'opacity-30 saturate-50' : settled ? 'opacity-60' : ''}`}
         >
             {tone.lit && !settled && (
                 <span aria-hidden="true" className={`fx-aura ${charged ? 'fx-aura-charged' : ''}`} />
@@ -538,6 +571,7 @@ function BoardCard({
                         <button
                             type="button"
                             title="Werkkopie oproepen"
+                            data-reveal
                             onClick={(event) => {
                                 event.stopPropagation();
                                 onSummon();
@@ -587,7 +621,7 @@ function CardDrawer({
                 className={`fx-slide fx-edge flex w-full max-w-[760px] overflow-hidden border-l bg-bg ${tone.lit ? 'fx-drawer-lit' : 'border-line'} ${card.tone === 'conflict' ? 'fx-drawer-cursed' : ''}`}
             >
                 <div className="flex min-w-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable]">
-                    <header className="fx-drawer-head relative flex flex-col gap-3 overflow-hidden border-b border-line px-4 pt-6 pb-5 sm:px-7">
+                    <header className="fx-drawer-head relative flex shrink-0 flex-col gap-3 overflow-hidden border-b border-line px-4 pt-6 pb-5 sm:px-7">
                         <div className="flex items-center gap-2 text-[13px] text-muted">
                             <span className="font-mono font-medium text-accent-ink">{card.key}</span>
                             <span>·</span>
@@ -729,16 +763,27 @@ function CardDrawer({
                                     >
                                         <Rune tone={check.tone} />
                                         <span className="flex-1">{check.label}</span>
-                                        {check.action !== '' && (
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    toast(`${check.action}: nog niet gekoppeld in dit concept`)
-                                                }
-                                                className="h-[34px] rounded-[9px] border border-line px-3 text-[13px] font-medium"
+                                        {check.href !== null ? (
+                                            <a
+                                                href={check.href}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="grid h-[34px] place-items-center rounded-[9px] border border-line px-3 text-[13px] font-medium"
                                             >
                                                 {check.action}
-                                            </button>
+                                            </a>
+                                        ) : (
+                                            check.action !== '' && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        toast(`${check.action}: nog niet gekoppeld in dit concept`)
+                                                    }
+                                                    className="h-[34px] rounded-[9px] border border-line px-3 text-[13px] font-medium"
+                                                >
+                                                    {check.action}
+                                                </button>
+                                            )
                                         )}
                                     </div>
                                 ))}
@@ -748,9 +793,7 @@ function CardDrawer({
                         <div className="grid gap-4 sm:grid-cols-2">
                             <section className="flex flex-col gap-2 rounded-2xl border border-line bg-panel px-5 py-[18px]">
                                 <h3 className="text-[15px] font-semibold">Ticket</h3>
-                                <p className="text-[13.5px] leading-relaxed whitespace-pre-line text-muted">
-                                    {card.description || 'Geen beschrijving'}
-                                </p>
+                                <TicketText text={card.description} />
                                 {card.ticketUrl && (
                                     <a
                                         href={card.ticketUrl}

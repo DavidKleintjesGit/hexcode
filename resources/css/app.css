@@ -920,3 +920,42 @@ button:hover > .fx-scry:not(.fx-scry-running) .fx-scry-ring {
         background-position: 200% 0;
     }
 }
+
+/* The rune circle turns quicker while the spell is fetching or opening what was chosen. */
+.fx-spell-busy .fx-turn {
+    animation-duration: 3s;
+}
+
+.fx-spell-busy .fx-turn-back {
+    animation-duration: 2s;
+}
+
+/* A line of light that runs along the top of the spell while it works. */
+.fx-spell-loading {
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    background-size: 40% 100%;
+    background-repeat: no-repeat;
+    animation: fx-summon-run 1.1s linear infinite;
+}
+
+.fx-spell-dot {
+    width: 9px;
+    height: 9px;
+    flex-shrink: 0;
+    transform: rotate(45deg);
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+    animation: fx-breathe 1.2s ease-in-out infinite;
+}
+
+/* Quiet buttons on a card appear when the card is hovered or focused, on screens with a pointer that hovers. */
+@media (hover: hover) {
+    .group\/card [data-reveal] {
+        opacity: 0;
+        transition: opacity 0.15s ease;
+    }
+
+    .group\/card:is(:hover, :focus-within, :focus) [data-reveal] {
+        opacity: 1;
+    }
+}

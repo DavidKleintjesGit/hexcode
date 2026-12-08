@@ -105,9 +105,9 @@ export default function Index({ sessions }: { sessions: Session[] }) {
                                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                                     <b className="truncate text-sm font-semibold">{session.name}</b>
                                     <small className="truncate font-mono text-xs text-muted">
-                                        {session.project === ''
-                                            ? 'geen project'
-                                            : `${session.project} · ${session.branch}`}
+                                        {[session.project || 'geen project', session.branch]
+                                            .filter(Boolean)
+                                            .join(' · ')}
                                     </small>
                                     <small className="truncate text-xs text-muted sm:hidden">
                                         {session.running ? 'Draait nu' : 'Stil'} · {session.turns} beurten ·{' '}
