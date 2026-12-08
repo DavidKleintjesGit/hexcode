@@ -5,12 +5,21 @@ import Icon from '@/components/Icon';
 import { toneClasses } from '@/components/tone';
 import AppLayout from '@/layouts/AppLayout';
 import { toast } from '@/toast';
-import type { Card, Column } from '@/types/concept';
+import type { Card, Column, Next } from '@/types/concept';
+
+const nextClasses: Record<string, string> = {
+    red: 'border-red/45 bg-red/10 text-red',
+    gold: 'border-gold/45 bg-gold-soft text-gold',
+    blue: 'border-blue/40 bg-blue/10 text-blue',
+    green: 'border-green/40 bg-green-soft text-green',
+    magic: 'fx-call border-accent/50 bg-soft text-accent-ink',
+};
 
 export default function Index({ columns }: { columns: Column[] }) {
     const [search, setSearch] = useState('');
     const [project, setProject] = useState('');
     const [openKey, setOpenKey] = useState<string | null>(null);
+    const [onlyMine, setOnlyMine] = useState(false);
 
     const projects = useMemo(
         () => [...new Set(columns.flatMap((column) => column.cards.map((card) => card.project)))].sort(),
@@ -28,6 +37,7 @@ export default function Index({ columns }: { columns: Column[] }) {
                     )),
         ),
     }));
+    const mineCount = columns.flatMap((column) => column.cards).filter((card) => card.next?.mine).length;
     const openCard = columns.flatMap((column) => column.cards).find((card) => card.key === openKey) ?? null;
 
     return (
@@ -59,6 +69,17 @@ export default function Index({ columns }: { columns: Column[] }) {
                             </option>
                         ))}
                     </select>
+                    <button
+                        type="button"
+                        aria-pressed={onlyMine}
+                        onClick={() => setOnlyMine((current) => !current)}
+                        className={`flex h-10 items-center gap-2 rounded-[10px] border px-3.5 text-sm font-medium ${onlyMine ? 'border-gold bg-gold-soft text-gold' : 'border-line bg-panel text-ink'}`}
+                    >
+                        <span className="grid h-5 min-w-5 place-items-center rounded-full bg-gold px-1 text-xs font-bold text-on-accent">
+                            {mineCount}
+                        </span>
+                        Wacht op jou
+                    </button>
                     <span className="text-[13px] text-muted">Bijgewerkt 1 min geleden</span>
                 </div>
 
@@ -78,7 +99,12 @@ export default function Index({ columns }: { columns: Column[] }) {
                                     </span>
                                 </div>
                                 {column.cards.map((card) => (
-                                    <BoardCard key={card.key} card={card} onOpen={() => setOpenKey(card.key)} />
+                                    <BoardCard
+                                        key={card.key}
+                                        card={card}
+                                        dimmed={onlyMine && !card.next?.mine}
+                                        onOpen={() => setOpenKey(card.key)}
+                                    />
                                 ))}
                                 {column.cards.length === 0 && (
                                     <p className="px-2 py-3 text-[13px] text-muted">Niets hier.</p>
@@ -94,7 +120,32 @@ export default function Index({ columns }: { columns: Column[] }) {
     );
 }
 
-function BoardCard({ card, onOpen }: { card: Card; onOpen: () => void }) {
+function NextStep({ next, onAct }: { next: Next; onAct: () => void }) {
+    if (!next.mine) {
+        return (
+            <span className="flex items-center gap-2 border-t border-line pt-2 text-[12.5px] text-muted">
+                <span className="size-[7px] shrink-0 rounded-full border border-muted" />
+                {next.label}
+            </span>
+        );
+    }
+    return (
+        <button
+            type="button"
+            onClick={(event) => {
+                event.stopPropagation();
+                onAct();
+            }}
+            className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[12.5px] font-semibold hover:brightness-125 ${nextClasses[next.tone] ?? nextClasses.gold}`}
+        >
+            <span className="min-w-0 flex-1">{next.label}</span>
+            <span aria-hidden="true">→</span>
+        </button>
+    );
+}
+
+function BoardCard({ card, dimmed, onOpen }: { card: Card; dimmed: boolean; onOpen: () => void }) {
+    const settled = card.next === null && card.tone === 'green';
     const tone = toneClasses(card.tone);
     const magic = card.tone === 'magic';
     const cursed = card.tone === 'conflict';
@@ -105,7 +156,7 @@ function BoardCard({ card, onOpen }: { card: Card; onOpen: () => void }) {
             tabIndex={0}
             onClick={onOpen}
             onKeyDown={(event) => event.key === 'Enter' && onOpen()}
-            className={`fx-glow flex cursor-pointer flex-col gap-2 rounded-xl border bg-card px-3.5 py-3 text-left hover:border-accent-line ${magic ? 'fx-shimmer border-magic-line shadow-[var(--glow)]' : cursed ? 'fx-curse border-red' : 'border-line shadow-[var(--card-shadow)]'}`}
+            className={`fx-glow flex cursor-pointer flex-col gap-2 rounded-xl border bg-card px-3.5 py-3 text-left hover:border-accent-line ${magic ? 'fx-shimmer border-magic-line shadow-[var(--glow)]' : cursed ? 'fx-curse border-red' : 'border-line shadow-[var(--card-shadow)]'} ${dimmed ? 'opacity-30 saturate-50' : settled ? 'opacity-60' : ''}`}
         >
             <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
                 <span className="font-mono font-medium text-accent-ink">{card.key}</span>
@@ -145,6 +196,12 @@ function BoardCard({ card, onOpen }: { card: Card; onOpen: () => void }) {
                     </span>
                 )}
             </span>
+            {card.next && (
+                <NextStep
+                    next={card.next}
+                    onAct={() => toast(`${card.next?.label}: nog niet gekoppeld in dit concept`)}
+                />
+            )}
         </div>
     );
 }
@@ -185,6 +242,17 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                     </header>
 
                     <div className="flex flex-1 flex-col gap-4 bg-work px-7 pt-5 pb-7">
+                        {card.next && (
+                            <div className="flex flex-col gap-1.5">
+                                <span className="text-xs font-semibold tracking-wider text-muted uppercase">
+                                    Volgende stap
+                                </span>
+                                <NextStep
+                                    next={card.next}
+                                    onAct={() => toast(`${card.next?.label}: nog niet gekoppeld in dit concept`)}
+                                />
+                            </div>
+                        )}
                         {card.copy ? (
                             <>
                                 <section className="fx-shimmer fx-shimmer-panel relative flex flex-col gap-3.5 rounded-2xl border border-magic-line bg-panel px-5 py-[18px] shadow-[var(--glow)]">

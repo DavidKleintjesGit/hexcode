@@ -15,6 +15,12 @@ export interface Check {
     action: string;
 }
 
+export interface Next {
+    label: string;
+    tone: Tone;
+    mine: boolean;
+}
+
 export interface Card {
     key: string;
     project: string;
@@ -27,6 +33,7 @@ export interface Card {
     copy: Copy | null;
     checks: Check[];
     description: string;
+    next: Next | null;
 }
 
 export interface Column {

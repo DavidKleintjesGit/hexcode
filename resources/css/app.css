@@ -256,6 +256,21 @@ body {
     --bracket: var(--red);
 }
 
+/* A call for the user's attention: Claude is waiting for an answer. */
+.fx-call {
+    animation: fx-call 1.8s ease-in-out infinite;
+}
+
+@keyframes fx-call {
+    0%,
+    100% {
+        box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
+    }
+    50% {
+        box-shadow: 0 0 0 5px transparent;
+    }
+}
+
 .fx-enter {
     animation: fx-enter 0.22s ease-out both;
 }
