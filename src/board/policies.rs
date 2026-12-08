@@ -19,6 +19,16 @@ impl CardColumnEnum {
         }
     }
 
+    /// What an empty column says.
+    pub fn empty_label(self) -> &'static str {
+        match self {
+            Self::ToDo => "Niets te doen",
+            Self::Busy => "Niets onderhanden",
+            Self::PullRequest => "Geen open pull requests",
+            Self::Done => "Nog niets afgerond",
+        }
+    }
+
     pub fn tone(self) -> &'static str {
         match self {
             Self::ToDo => "quiet",

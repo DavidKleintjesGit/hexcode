@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import Icon, { type IconName } from '@/components/Icon';
 import FetchStatus from '@/components/FetchStatus';
 import MagicLayer from '@/components/MagicLayer';
+import SearchSpell from '@/components/SearchSpell';
 import type { Fetch } from '@/types/concept';
 import { type Family, families, lightLevels, themeVariables, updatePreferences, useTheme } from '@/theme';
 
@@ -38,13 +39,20 @@ export default function AppLayout({
         const root = document.documentElement;
         Object.entries(theme.variables).forEach(([name, value]) => root.style.setProperty(name, value));
         root.classList.toggle('fx-off', !theme.preferences.effects);
+    }, [theme.variables, theme.preferences.effects]);
 
-        const ink = `hsl(${families[theme.preferences.family].base} 75% 52%)`;
-        const sigil = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="2.5 1.5 19 21"><g fill="none" stroke="${ink}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l8.2 4.75v9.5L12 21.5l-8.2-4.75v-9.5z"/><path d="M12 7.5v9M8.1 9.75l7.8 4.5M15.9 9.75l-7.8 4.5"/></g></svg>`;
+    // The tab icon turns gold with a dot while work waits on the user, so a background tab shows it too.
+    const waiting = props.waitingOnYou > 0;
+    useEffect(() => {
+        const ink = waiting ? 'hsl(43 92% 58%)' : `hsl(${families[theme.preferences.family].base} 75% 52%)`;
+        const dot = waiting
+            ? '<circle cx="18.6" cy="5" r="3.4" fill="hsl(43 92% 58%)" stroke="hsl(230 30% 10%)" stroke-width="1.4"/>'
+            : '';
+        const sigil = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="2.5 1.5 19 21"><g fill="none" stroke="${ink}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l8.2 4.75v9.5L12 21.5l-8.2-4.75v-9.5z"/><path d="M12 7.5v9M8.1 9.75l7.8 4.5M15.9 9.75l-7.8 4.5"/></g>${dot}</svg>`;
         document
             .querySelector('link[rel="icon"]')
             ?.setAttribute('href', `data:image/svg+xml,${encodeURIComponent(sigil)}`);
-    }, [theme.variables, theme.preferences.effects, theme.preferences.family]);
+    }, [waiting, theme.preferences.family]);
 
     useEffect(() => {
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -65,6 +73,7 @@ export default function AppLayout({
             <div className="fx-aurora" aria-hidden="true" />
             <div className="fx-stars" aria-hidden="true" />
             {theme.preferences.effects && <MagicLayer accent={theme.variables['--accent']} />}
+            <SearchSpell />
 
             <nav
                 className="side fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-line bg-panel/90 px-1 pt-1.5 pb-[max(6px,env(safe-area-inset-bottom))] whitespace-nowrap backdrop-blur-md md:sticky md:inset-x-auto md:top-0 md:bottom-auto md:z-10 md:h-screen md:flex-col md:items-stretch md:justify-start md:gap-1.5 md:overflow-hidden md:border-t-0 md:border-r md:bg-transparent md:px-3 md:py-6 md:backdrop-blur-none"

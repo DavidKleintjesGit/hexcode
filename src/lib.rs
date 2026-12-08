@@ -11,6 +11,7 @@ pub mod listeners;
 pub mod models;
 pub mod pull_request;
 pub mod routes;
+pub mod search;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
 pub mod session;

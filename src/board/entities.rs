@@ -40,6 +40,7 @@ pub struct BoardEntity {
 pub struct ColumnView {
     pub name: &'static str,
     pub tone: &'static str,
+    pub empty: &'static str,
     pub cards: Vec<CardView>,
 }
 
@@ -60,6 +61,7 @@ pub struct CardView {
     pub next: Option<NextView>,
     pub ticket_url: Option<String>,
     pub pull_request_url: Option<String>,
+    pub can_summon: bool,
 }
 
 #[derive(Serialize)]
@@ -89,6 +91,11 @@ pub struct NextView {
 }
 
 impl CardEntity {
+    /// Whether a working copy can be summoned: the card has none yet and its work is not merged.
+    pub fn can_summon(&self) -> bool {
+        self.copy.is_none() && self.column != CardColumnEnum::Done
+    }
+
     /// Whether the next step on this card is the user's.
     pub fn waits_on_me(&self) -> bool {
         self.state.next.is_some_and(|next_step| next_step.is_mine())
@@ -128,6 +135,7 @@ impl CardEntity {
             }),
             ticket_url: self.ticket_url.clone(),
             pull_request_url: self.pull_request_url.clone(),
+            can_summon: self.can_summon(),
         }
     }
 }
@@ -147,6 +155,7 @@ impl BoardEntity {
             .map(|column| ColumnView {
                 name: column.label(),
                 tone: column.tone(),
+                empty: column.empty_label(),
                 cards: self
                     .cards
                     .iter()

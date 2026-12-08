@@ -34,11 +34,13 @@ export interface Card {
     next: Next | null;
     ticketUrl: string | null;
     pullRequestUrl: string | null;
+    canSummon: boolean;
 }
 
 export interface Column {
     name: string;
     tone: Tone;
+    empty: string;
     cards: Card[];
 }
 
@@ -92,4 +94,32 @@ export interface Fetch {
     updated: string;
     everySeconds: number;
     sources: Source[];
+}
+
+export interface FoundCard {
+    key: string;
+    title: string;
+    project: string;
+    status: string;
+    tone: Tone;
+}
+
+export interface FoundSession {
+    id: string;
+    name: string;
+    project: string;
+    age: string;
+}
+
+export interface FoundSpell {
+    name: string;
+    path: string;
+    scope: string;
+    kind: string;
+}
+
+export interface SearchIndex {
+    cards: FoundCard[];
+    sessions: FoundSession[];
+    spells: FoundSpell[];
 }

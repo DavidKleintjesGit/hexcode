@@ -11,8 +11,14 @@ const withoutKey = (record: Record<string, string>, key: string): Record<string,
 
 export default function Index({ scopes }: { scopes: Scope[] }) {
     const firstSpell = scopes[0]?.rules[0] ?? scopes[0]?.skills[0];
-    const [spellPath, setSpellPath] = useState(firstSpell?.path ?? '');
-    const [openScopes, setOpenScopes] = useState<string[]>(scopes[0] ? [scopes[0].name] : []);
+    const askedPath = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('spreuk');
+    const askedScope = scopes.find((scope) =>
+        [...scope.rules, ...scope.skills].some((candidate) => candidate.path === askedPath),
+    );
+    const [spellPath, setSpellPath] = useState(askedScope ? (askedPath ?? '') : (firstSpell?.path ?? ''));
+    const [openScopes, setOpenScopes] = useState<string[]>(
+        askedScope ? [askedScope.name] : scopes[0] ? [scopes[0].name] : [],
+    );
     const [search, setSearch] = useState('');
     const [saved, setSaved] = useState<Record<string, string>>({});
     const [drafts, setDrafts] = useState<Record<string, string>>({});

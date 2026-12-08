@@ -873,3 +873,50 @@ button:hover > .fx-scry:not(.fx-scry-running) .fx-scry-ring {
         transition-delay: 0s;
     }
 }
+
+/* The rune circle the search spell appears in: it opens out of a point, then keeps turning slowly. */
+.fx-spell-ring {
+    filter: drop-shadow(0 0 6px var(--accent));
+    animation: fx-spell-ring 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.fx-spell-ring .fx-turn {
+    animation-duration: 60s;
+}
+
+.fx-spell-ring .fx-turn-back {
+    animation-duration: 40s;
+}
+
+@keyframes fx-spell-ring {
+    from {
+        opacity: 0;
+        transform: scale(0.2) rotate(-40deg);
+    }
+}
+
+/* The quiet sigil of an empty column. */
+.fx-empty-sigil {
+    opacity: 0.28;
+}
+
+/* A card that is being summoned: a thin line of light runs along its foot. */
+.fx-summoning::after {
+    content: '';
+    position: absolute;
+    inset: auto 12px 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    background-size: 50% 100%;
+    background-repeat: no-repeat;
+    animation: fx-summon-run 1.4s linear infinite;
+}
+
+@keyframes fx-summon-run {
+    from {
+        background-position: -100% 0;
+    }
+    to {
+        background-position: 200% 0;
+    }
+}

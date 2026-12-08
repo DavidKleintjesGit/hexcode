@@ -1,5 +1,5 @@
 import { Link, router } from '@inertiajs/react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import Icon from '@/components/Icon';
@@ -19,10 +19,28 @@ const nextClasses: Record<string, string> = {
     magic: 'fx-call border-accent/50 bg-soft text-accent-ink',
 };
 
+/** The steps of summoning a working copy, as the card shows them while it runs. */
+const summonSteps = [
+    'Branch maken',
+    'Packages installeren',
+    'Database kopiëren',
+    'Site koppelen',
+    'Regels & skills meegeven',
+];
+
+/** How far a summoning on a card has come, and where it failed. */
+interface Summoning {
+    step: number;
+    failure: string | null;
+}
+
 export default function Index({ columns }: { columns: Column[] }) {
     const [search, setSearch] = useState('');
     const [project, setProject] = useState('');
-    const [openKey, setOpenKey] = useState<string | null>(null);
+    const [openKey, setOpenKey] = useState<string | null>(() =>
+        typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('kaart'),
+    );
+    const [summons, setSummons] = useState<Record<string, Summoning>>({});
     const [onlyMine, setOnlyMine] = useState(false);
     const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
 
@@ -34,6 +52,44 @@ export default function Index({ columns }: { columns: Column[] }) {
             confirmLabel: 'Opruimen',
             onConfirm: () => router.visit(`/opruimen/${card.key}`),
         });
+
+    const closeCard = () => {
+        const closedKey = openKey;
+        setOpenKey(null);
+        if (window.location.search.includes('kaart=')) {
+            window.history.replaceState(window.history.state, '', window.location.pathname);
+        }
+        requestAnimationFrame(() =>
+            document.querySelector<HTMLElement>(`[data-card-key="${CSS.escape(closedKey ?? '')}"]`)?.focus(),
+        );
+    };
+
+    // Stand-in for the summon action: walks the steps; a card without a project fails at the first one.
+    const summon = (card: Card) => setSummons((current) => ({ ...current, [card.key]: { step: 0, failure: null } }));
+    const forgetSummon = (key: string) =>
+        setSummons((current) => Object.fromEntries(Object.entries(current).filter(([candidate]) => candidate !== key)));
+    useEffect(() => {
+        const running = Object.entries(summons).filter(
+            ([, summoning]) => summoning.failure === null && summoning.step < summonSteps.length,
+        );
+        if (running.length === 0) {
+            return;
+        }
+        const timer = setTimeout(() => {
+            setSummons((current) => {
+                const next = { ...current };
+                running.forEach(([key, summoning]) => {
+                    const card = columns.flatMap((column) => column.cards).find((candidate) => candidate.key === key);
+                    next[key] =
+                        summoning.step === 0 && card?.project === ''
+                            ? { ...summoning, failure: 'Geen project gevonden voor dit ticket' }
+                            : { ...summoning, step: summoning.step + 1 };
+                });
+                return next;
+            });
+        }, 1100);
+        return () => clearTimeout(timer);
+    }, [summons, columns]);
 
     const act = (card: Card) => {
         if (card.next?.href?.startsWith('/opruimen/')) {
@@ -71,6 +127,62 @@ export default function Index({ columns }: { columns: Column[] }) {
     }));
     const mineCount = columns.flatMap((column) => column.cards).filter((card) => card.next?.mine).length;
     const openCard = columns.flatMap((column) => column.cards).find((card) => card.key === openKey) ?? null;
+    const filtered = needle !== '' || project !== '';
+
+    useEffect(() => {
+        const steer = (event: KeyboardEvent) => {
+            if (event.ctrlKey || event.metaKey || event.altKey || confirmation) {
+                return;
+            }
+            if (openKey !== null) {
+                if (event.key === 'Escape') {
+                    closeCard();
+                }
+                return;
+            }
+            if ((event.target as HTMLElement).closest('input, textarea, select, [role="dialog"], [role="listbox"]')) {
+                return;
+            }
+            if (event.key.toLowerCase() === 'w') {
+                setOnlyMine((current) => !current);
+                return;
+            }
+            if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
+                return;
+            }
+            event.preventDefault();
+            const grid = shown.map((column) => column.cards.map((card) => card.key));
+            const focusedKey = (document.activeElement as HTMLElement | null)?.dataset.cardKey ?? '';
+            let columnIndex = grid.findIndex((keys) => keys.includes(focusedKey));
+            let rowIndex = columnIndex === -1 ? 0 : grid[columnIndex].indexOf(focusedKey);
+            if (columnIndex === -1) {
+                columnIndex = grid.findIndex((keys) => keys.length > 0);
+            } else if (event.key === 'ArrowDown') {
+                rowIndex = Math.min(rowIndex + 1, grid[columnIndex].length - 1);
+            } else if (event.key === 'ArrowUp') {
+                rowIndex = Math.max(rowIndex - 1, 0);
+            } else {
+                const direction = event.key === 'ArrowRight' ? 1 : -1;
+                let candidate = columnIndex + direction;
+                while (candidate >= 0 && candidate < grid.length && grid[candidate].length === 0) {
+                    candidate += direction;
+                }
+                if (candidate >= 0 && candidate < grid.length) {
+                    columnIndex = candidate;
+                    rowIndex = Math.min(rowIndex, grid[candidate].length - 1);
+                }
+            }
+            const key = grid[columnIndex]?.[rowIndex];
+            if (key === undefined) {
+                return;
+            }
+            const element = document.querySelector<HTMLElement>(`[data-card-key="${CSS.escape(key)}"]`);
+            element?.focus({ preventScroll: true });
+            element?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        };
+        window.addEventListener('keydown', steer);
+        return () => window.removeEventListener('keydown', steer);
+    });
 
     return (
         <AppLayout title="Bord" width="wide">
@@ -136,17 +248,25 @@ export default function Index({ columns }: { columns: Column[] }) {
                                         {column.cards.length}
                                     </span>
                                 </div>
+                                {onlyMine &&
+                                    column.cards.length > 0 &&
+                                    !column.cards.some((card) => card.next?.mine) && (
+                                        <EmptyColumn label="Niets wacht op je" />
+                                    )}
                                 {column.cards.map((card) => (
                                     <BoardCard
                                         key={card.key}
                                         card={card}
                                         dimmed={onlyMine && !card.next?.mine}
+                                        summoning={summons[card.key] ?? null}
                                         onOpen={() => setOpenKey(card.key)}
                                         onAct={() => act(card)}
+                                        onSummon={() => summon(card)}
+                                        onForgetSummon={() => forgetSummon(card.key)}
                                     />
                                 ))}
                                 {column.cards.length === 0 && (
-                                    <p className="px-2 py-3 text-[13px] text-muted">Niets hier.</p>
+                                    <EmptyColumn label={filtered ? 'Niets gevonden' : column.empty} />
                                 )}
                             </section>
                         ))}
@@ -157,13 +277,114 @@ export default function Index({ columns }: { columns: Column[] }) {
             {openCard && (
                 <CardDrawer
                     card={openCard}
-                    onClose={() => setOpenKey(null)}
+                    onClose={closeCard}
                     onAct={() => act(openCard)}
                     onCleanUp={() => cleanUp(openCard)}
+                    onSummon={() => {
+                        summon(openCard);
+                        closeCard();
+                    }}
                 />
             )}
             {confirmation && <ConfirmDialog confirmation={confirmation} onClose={() => setConfirmation(null)} />}
         </AppLayout>
+    );
+}
+
+/** A quiet, half-faded sigil where a column has nothing to show. */
+function EmptyColumn({ label }: { label: string }) {
+    return (
+        <div className="flex flex-col items-center gap-2.5 px-2 pt-8 pb-6 text-center">
+            <svg viewBox="0 0 48 48" aria-hidden="true" className="fx-empty-sigil size-12 text-accent">
+                <g className="fx-turn" fill="none" stroke="currentColor" strokeWidth="1">
+                    <circle cx="24" cy="24" r="22" strokeDasharray="1.5 4.5" />
+                </g>
+                <g fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round">
+                    <path d="M24 9l13 7.5v15L24 39l-13-7.5v-15z" />
+                    <path d="M24 17v14M18 20.5l12 7M30 20.5l-12 7" strokeOpacity="0.7" />
+                </g>
+            </svg>
+            <span className="text-[13px] text-muted">{label}</span>
+        </div>
+    );
+}
+
+/** The summoning of a working copy, small on its card: the step it is at, or where it failed. */
+function SummonProgress({
+    summoning,
+    onRetry,
+    onForget,
+}: {
+    summoning: Summoning;
+    onRetry: () => void;
+    onForget: () => void;
+}) {
+    const appeared = summoning.step >= summonSteps.length;
+    const failed = summoning.failure !== null;
+    const stepName = summonSteps[Math.min(summoning.step, summonSteps.length - 1)];
+
+    return (
+        <span className="flex flex-col gap-2" onClick={(event) => event.stopPropagation()}>
+            <span className="flex items-center gap-2 text-[12.5px] font-medium">
+                <svg
+                    viewBox="0 0 20 20"
+                    aria-hidden="true"
+                    className={`size-[18px] shrink-0 ${failed ? 'text-red' : appeared ? 'text-green' : 'text-accent'}`}
+                >
+                    <g className={failed || appeared ? '' : 'fx-turn'} fill="none" stroke="currentColor">
+                        <circle cx="10" cy="10" r="8.5" strokeDasharray="2 2.5" strokeWidth="1.2" />
+                    </g>
+                    <path
+                        d="M10 4.5l4.8 2.75v5.5L10 15.5l-4.8-2.75v-5.5z"
+                        fill="currentColor"
+                        fillOpacity="0.25"
+                        stroke="currentColor"
+                        strokeWidth="1.2"
+                    />
+                </svg>
+                <span
+                    className={`min-w-0 flex-1 truncate ${failed ? 'text-red' : appeared ? 'text-green' : 'text-accent-ink'}`}
+                >
+                    {failed
+                        ? `Mislukt bij ${stepName.toLowerCase()}`
+                        : appeared
+                          ? 'Werkkopie verschenen'
+                          : `Oproepen · ${stepName}…`}
+                </span>
+                <span className="font-mono text-[11px] text-muted">
+                    {Math.min(summoning.step + 1, summonSteps.length)}/{summonSteps.length}
+                </span>
+            </span>
+            <span className="flex gap-1" aria-hidden="true">
+                {summonSteps.map((step, index) => (
+                    <span
+                        key={step}
+                        className={`h-[3px] flex-1 rounded-full ${index < summoning.step ? 'bg-green' : index === summoning.step ? (failed ? 'bg-red' : 'bg-accent fx-pulse') : 'bg-line'}`}
+                    />
+                ))}
+            </span>
+            {failed && (
+                <span className="flex flex-col gap-2 rounded-lg border border-red/40 bg-red/10 px-2.5 py-2 text-[12px]">
+                    <span>{summoning.failure}. Wat al gemaakt was, wordt weer opgeruimd.</span>
+                    <span className="flex gap-1.5">
+                        <button
+                            type="button"
+                            onClick={onRetry}
+                            className="h-7 rounded-md border border-red/50 px-2.5 font-semibold text-red hover:bg-red/15"
+                        >
+                            Opnieuw
+                        </button>
+                        <button
+                            type="button"
+                            onClick={onForget}
+                            className="h-7 rounded-md px-2.5 text-muted hover:text-ink"
+                        >
+                            Sluiten
+                        </button>
+                    </span>
+                </span>
+            )}
+        </span>
     );
 }
 
@@ -194,14 +415,22 @@ function NextStep({ next, onAct }: { next: Next; onAct: () => void }) {
 function BoardCard({
     card,
     dimmed,
+    summoning,
     onOpen,
     onAct,
+    onSummon,
+    onForgetSummon,
 }: {
     card: Card;
     dimmed: boolean;
+    summoning: Summoning | null;
     onOpen: () => void;
     onAct: () => void;
+    onSummon: () => void;
+    onForgetSummon: () => void;
 }) {
+    const summonFailed = summoning?.failure != null;
+    const summonRunning = summoning !== null && !summonFailed && summoning.step < summonSteps.length;
     const settled = card.next === null && card.tone === 'green';
     const tone = toneClasses(card.tone);
     const charged = card.next?.mine ?? false;
@@ -213,9 +442,10 @@ function BoardCard({
             role="button"
             tabIndex={0}
             onClick={onOpen}
-            onKeyDown={(event) => event.key === 'Enter' && onOpen()}
+            data-card-key={card.key}
+            onKeyDown={(event) => event.target === event.currentTarget && event.key === 'Enter' && onOpen()}
             style={{ '--tone': tone.colour } as React.CSSProperties}
-            className={`fx-glow flex cursor-pointer flex-col gap-2 rounded-xl border bg-card px-3.5 py-3 text-left hover:border-accent-line ${magic ? 'fx-shimmer border-magic-line shadow-[var(--glow)]' : cursed ? 'fx-curse border-red' : 'border-line shadow-[var(--card-shadow)]'} ${dimmed ? 'opacity-30 saturate-50' : settled ? 'opacity-60' : ''}`}
+            className={`fx-glow flex cursor-pointer flex-col gap-2 rounded-xl border bg-card px-3.5 py-3 text-left outline-none hover:border-accent-line focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-column ${summonRunning ? 'fx-shimmer fx-summoning border-magic-line shadow-[var(--glow)]' : summonFailed ? 'fx-curse border-red' : magic ? 'fx-shimmer border-magic-line shadow-[var(--glow)]' : cursed ? 'fx-curse border-red' : 'border-line shadow-[var(--card-shadow)]'} ${dimmed ? 'opacity-30 saturate-50' : settled ? 'opacity-60' : ''}`}
         >
             {tone.lit && !settled && (
                 <span aria-hidden="true" className={`fx-aura ${charged ? 'fx-aura-charged' : ''}`} />
@@ -227,28 +457,48 @@ function BoardCard({
                 {card.behind !== null && <span className="font-mono text-gold">↓{card.behind}</span>}
             </span>
             <span className="text-sm leading-snug font-semibold">{card.title}</span>
-            <span className="flex min-w-0 items-center gap-2 text-[12.5px]">
-                <Rune tone={card.tone} charged={charged} />
-                <span className={`min-w-0 flex-1 truncate font-medium ${tone.text} ${tone.lit ? 'fx-tone-text' : ''}`}>
-                    {card.status}
-                </span>
-                {card.copy?.session && (
-                    <span className="flex gap-1">
+            {summoning !== null ? (
+                <SummonProgress summoning={summoning} onRetry={onSummon} onForget={onForgetSummon} />
+            ) : (
+                <span className="flex min-w-0 items-center gap-2 text-[12.5px]">
+                    <Rune tone={card.tone} charged={charged} />
+                    <span
+                        className={`min-w-0 flex-1 truncate font-medium ${tone.text} ${tone.lit ? 'fx-tone-text' : ''}`}
+                    >
+                        {card.status}
+                    </span>
+                    {card.copy?.session && (
+                        <span className="flex gap-1">
+                            <button
+                                type="button"
+                                title="Open sessie in Claude Desktop"
+                                aria-label="Open sessie in Claude Desktop"
+                                onClick={(event) => {
+                                    event.stopPropagation();
+                                    toast(`Opent "${card.copy?.session}" in Claude Desktop`);
+                                }}
+                                className="grid size-[26px] place-items-center rounded-md bg-soft text-accent-ink hover:bg-accent hover:text-on-accent"
+                            >
+                                <Icon name="session" size={14} />
+                            </button>
+                        </span>
+                    )}
+                    {card.canSummon && (
                         <button
                             type="button"
-                            title="Open sessie in Claude Desktop"
-                            aria-label="Open sessie in Claude Desktop"
+                            title="Werkkopie oproepen"
                             onClick={(event) => {
                                 event.stopPropagation();
-                                toast(`Opent "${card.copy?.session}" in Claude Desktop`);
+                                onSummon();
                             }}
-                            className="grid size-[26px] place-items-center rounded-md bg-soft text-accent-ink hover:bg-accent hover:text-on-accent"
+                            className="flex h-[26px] shrink-0 items-center gap-1 rounded-md bg-soft px-2 text-[12px] font-semibold text-accent-ink hover:bg-accent hover:text-on-accent"
                         >
-                            <Icon name="session" size={14} />
+                            <Icon name="hex" size={13} />
+                            Oproepen
                         </button>
-                    </span>
-                )}
-            </span>
+                    )}
+                </span>
+            )}
             {card.next && <NextStep next={card.next} onAct={onAct} />}
         </div>
     );
@@ -259,11 +509,13 @@ function CardDrawer({
     onClose,
     onAct,
     onCleanUp,
+    onSummon,
 }: {
     card: Card;
     onClose: () => void;
     onAct: () => void;
     onCleanUp: () => void;
+    onSummon: () => void;
 }) {
     const copyInstruction = async () => {
         if (!card.copy) {
@@ -398,13 +650,14 @@ function CardDrawer({
                                         Roep er een op; daarna open je hem in de browser of in Claude.
                                     </span>
                                 </div>
-                                <Link
-                                    href={`/oproepen/${card.key}`}
+                                <button
+                                    type="button"
+                                    onClick={onSummon}
                                     className="fx-btn flex h-10 items-center gap-2 rounded-[10px] bg-accent px-4 text-sm font-semibold text-on-accent"
                                 >
                                     <Icon name="hex" size={15} />
                                     Werkkopie oproepen
-                                </Link>
+                                </button>
                             </section>
                         )}
 
