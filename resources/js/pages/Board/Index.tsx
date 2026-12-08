@@ -106,16 +106,6 @@ function BoardCard({ card, onOpen }: { card: Card; onOpen: () => void }) {
             onKeyDown={(event) => event.key === 'Enter' && onOpen()}
             className={`fx-glow flex cursor-pointer flex-col gap-2 rounded-xl border bg-card px-3.5 py-3 text-left hover:border-accent-line ${magic ? 'fx-shimmer border-magic-line shadow-[var(--glow)]' : 'border-line shadow-[var(--card-shadow)]'}`}
         >
-            {magic && (
-                <>
-                    <Icon name="star" size={14} className="fx-sparkle absolute -top-2 -right-1.5 fill-gold text-gold" />
-                    <Icon
-                        name="star"
-                        size={9}
-                        className="fx-sparkle absolute bottom-2.5 -left-1.5 fill-accent text-accent [animation-delay:1.1s]"
-                    />
-                </>
-            )}
             <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
                 <span className="font-mono font-medium text-accent-ink">{card.key}</span>
                 <span>·</span>
@@ -197,7 +187,7 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                         <>
                             <section className="fx-shimmer fx-shimmer-panel relative flex flex-col gap-3.5 rounded-2xl border border-magic-line bg-panel px-5 py-[18px] shadow-[var(--glow)]">
                                 <div className="flex items-center gap-2.5">
-                                    <Icon name="star" size={18} className="fx-sparkle fill-gold-soft text-gold" />
+                                    <Icon name="hex" size={18} className="text-accent" />
                                     <h3 className="flex-1 text-[15px] font-semibold">Werkkopie</h3>
                                     <span className="text-[13px] font-medium text-green">
                                         Verschenen · {card.copy.ready}
@@ -267,7 +257,7 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                                 href={`/oproepen/${card.key}`}
                                 className="fx-btn flex h-10 items-center gap-2 rounded-[10px] bg-accent px-4 text-sm font-semibold text-on-accent"
                             >
-                                <Icon name="star" size={15} />
+                                <Icon name="hex" size={15} />
                                 Werkkopie oproepen
                             </Link>
                         </section>

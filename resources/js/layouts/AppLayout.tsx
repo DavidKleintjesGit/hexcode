@@ -54,7 +54,7 @@ export default function AppLayout({ title, children }: { title: string; children
                 aria-label="Hoofdmenu"
             >
                 <Link href="/" className="flex items-center gap-2.5 px-2.5 pb-5">
-                    <Icon name="star" size={22} className="text-gold" />
+                    <Icon name="hex" size={22} className="text-accent" />
                     <span className="font-serif text-[22px] font-semibold">Hexcode</span>
                 </Link>
                 {menu.map((item) => {

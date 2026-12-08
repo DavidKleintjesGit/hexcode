@@ -57,18 +57,6 @@ body {
     }
 }
 
-@keyframes fx-twinkle {
-    0%,
-    100% {
-        opacity: 0.2;
-        transform: scale(0.7) rotate(0deg);
-    }
-    50% {
-        opacity: 1;
-        transform: scale(1) rotate(45deg);
-    }
-}
-
 @keyframes fx-conjure {
     0% {
         opacity: 0;
@@ -130,15 +118,6 @@ body {
     }
 }
 
-@keyframes fx-orbit {
-    from {
-        transform: rotate(0deg) translateX(46px) rotate(0deg);
-    }
-    to {
-        transform: rotate(360deg) translateX(46px) rotate(-360deg);
-    }
-}
-
 @keyframes fx-rise {
     from {
         opacity: 0;
@@ -183,9 +162,17 @@ body {
     border-color: transparent !important;
     background:
         linear-gradient(var(--card), var(--card)) padding-box,
-        conic-gradient(from var(--a), var(--gold), var(--line) 22%, var(--accent) 50%, var(--line) 78%, var(--gold))
-            border-box !important;
-    animation: fx-spin 5s linear infinite;
+        conic-gradient(
+                from var(--a),
+                transparent 0 62%,
+                var(--accent) 80%,
+                hsl(0 0% 100%) 84%,
+                var(--accent) 87%,
+                transparent 95%
+            )
+            border-box,
+        linear-gradient(var(--accent-line), var(--accent-line)) border-box !important;
+    animation: fx-spin 3.2s linear infinite;
 }
 
 .fx-conjure {
@@ -198,16 +185,27 @@ body {
     --card: var(--panel);
 }
 
-.fx-sparkle {
-    pointer-events: none;
-    animation: fx-twinkle 2.4s ease-in-out infinite;
+.fx-turn,
+.fx-turn-back {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: fx-turn 9s linear infinite;
 }
 
-.fx-orbit {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    animation: fx-orbit 6s linear infinite;
+.fx-turn-back {
+    animation-duration: 5s;
+    animation-direction: reverse;
+}
+
+.fx-sigil-done .fx-turn,
+.fx-sigil-done .fx-turn-back {
+    animation-duration: 40s;
+}
+
+@keyframes fx-turn {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 .fx-slide {

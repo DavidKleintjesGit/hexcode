@@ -31,19 +31,34 @@ export default function Create({ summon }: { summon: Summon }) {
                     className={`relative flex w-full max-w-[620px] flex-col gap-5 rounded-[20px] border border-magic-line bg-panel px-9 py-8 shadow-[var(--glow)] ${appeared ? 'fx-shimmer fx-conjure fx-shimmer-panel' : ''}`}
                 >
                     <div className="flex flex-col items-center gap-2 text-center">
-                        <div className="relative h-[72px] w-[110px]" aria-hidden="true">
-                            <Icon
-                                name="star"
-                                size={34}
-                                className="fx-sparkle absolute top-[18px] left-[38px] fill-gold-soft text-gold"
+                        <svg
+                            viewBox="0 0 120 120"
+                            aria-hidden="true"
+                            className={`size-[104px] text-accent drop-shadow-[0_0_12px_var(--accent)] ${appeared ? 'fx-sigil-done' : ''}`}
+                        >
+                            <g className="fx-turn" fill="none" stroke="currentColor" strokeWidth="1.2">
+                                <circle cx="60" cy="60" r="56" strokeOpacity="0.5" />
+                                <circle cx="60" cy="60" r="50" strokeDasharray="2 6" />
+                                {Array.from({ length: 12 }, (_, index) => (
+                                    <path
+                                        key={index}
+                                        d="M60 4v8"
+                                        transform={`rotate(${index * 30} 60 60)`}
+                                        strokeWidth={index % 3 === 0 ? 2.4 : 1.2}
+                                    />
+                                ))}
+                            </g>
+                            <g className="fx-turn-back" fill="none" stroke="currentColor" strokeWidth="1.8">
+                                <path d="M60 18l36.4 21v42L60 102l-36.4-21V39z" />
+                                <path d="M60 30l26 45H34z" strokeOpacity="0.6" />
+                            </g>
+                            <path
+                                d="M60 44v32M46.1 52l27.8 16M73.9 52l-27.8 16"
+                                stroke="var(--gold)"
+                                strokeWidth="2.4"
+                                strokeLinecap="round"
                             />
-                            {!appeared && (
-                                <>
-                                    <span className="fx-orbit -mt-1 -ml-1 size-2 rounded-full bg-accent shadow-[0_0_10px_var(--accent)]" />
-                                    <span className="fx-orbit -mt-[3px] -ml-[3px] size-1.5 rounded-full bg-gold shadow-[0_0_10px_var(--gold)] [animation-direction:reverse] [animation-duration:4s]" />
-                                </>
-                            )}
-                        </div>
+                        </svg>
                         <span className="font-mono text-[13px] text-accent-ink">
                             {summon.key} · {summon.project}
                         </span>
