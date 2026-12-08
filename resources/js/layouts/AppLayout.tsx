@@ -14,10 +14,26 @@ const menu: { href: string; label: string; icon: IconName }[] = [
     { href: '/instellingen', label: 'Instellingen', icon: 'settings' },
 ];
 
-export default function AppLayout({ title, children }: { title: string; children: ReactNode }) {
-    const { url, props } = usePage<{ fetch: Fetch }>();
+/** How wide a page may grow on a wide screen. */
+const widths = {
+    wide: 'max-w-[1680px]',
+    normal: 'max-w-[1320px]',
+    narrow: 'max-w-[1060px]',
+};
+
+export default function AppLayout({
+    title,
+    width = 'normal',
+    children,
+}: {
+    title: string;
+    width?: keyof typeof widths;
+    children: ReactNode;
+}) {
+    const { url, props } = usePage<{ fetch: Fetch; waitingOnYou: number }>();
     const theme = useTheme();
     const [message, setMessage] = useState<string | null>(null);
+    const [scans, setScans] = useState(0);
 
     useEffect(() => {
         const root = document.documentElement;
@@ -42,6 +58,12 @@ export default function AppLayout({ title, children }: { title: string; children
         return () => window.removeEventListener('hexcode:toast', show);
     }, []);
 
+    useEffect(() => {
+        const scan = () => setScans((count) => count + 1);
+        window.addEventListener('hexcode:fetched', scan);
+        return () => window.removeEventListener('hexcode:fetched', scan);
+    }, []);
+
     const path = url.split('?')[0];
 
     return (
@@ -51,11 +73,13 @@ export default function AppLayout({ title, children }: { title: string; children
             <div className="fx-stars" aria-hidden="true" />
             {theme.preferences.effects && <MagicLayer accent={theme.variables['--accent']} />}
 
+            {scans > 0 && <div key={scans} className="fx-scan" aria-hidden="true" />}
+
             <nav
-                className="side sticky top-0 z-10 flex h-screen flex-col gap-1.5 overflow-hidden border-r border-line px-3 py-6 whitespace-nowrap"
+                className="side fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-line bg-panel/90 px-1 pt-1.5 pb-[max(6px,env(safe-area-inset-bottom))] whitespace-nowrap backdrop-blur-md md:sticky md:inset-x-auto md:top-0 md:bottom-auto md:z-10 md:h-screen md:flex-col md:items-stretch md:justify-start md:gap-1.5 md:overflow-hidden md:border-t-0 md:border-r md:bg-transparent md:px-3 md:py-6 md:backdrop-blur-none"
                 aria-label="Hoofdmenu"
             >
-                <Link href="/" className="flex items-center gap-2.5 px-2.5 pb-5">
+                <Link href="/" className="hidden items-center gap-2.5 px-2.5 pb-5 md:flex">
                     <Icon name="hex" size={22} className="shrink-0 text-accent" />
                     <span className="side-label font-serif text-[22px] font-semibold">Hexcode</span>
                 </Link>
@@ -65,25 +89,36 @@ export default function AppLayout({ title, children }: { title: string; children
                         <Link
                             key={item.href}
                             href={item.href}
-                            className={`flex items-center gap-3 rounded-[10px] py-2.5 pr-3 pl-[10px] text-sm ${active ? 'bg-soft font-semibold text-accent-ink shadow-[inset_2px_0_0_var(--accent)]' : 'text-muted hover:bg-soft/40 hover:text-ink'}`}
+                            aria-current={active ? 'page' : undefined}
+                            className={`flex min-w-0 flex-1 flex-col items-center gap-1 rounded-[10px] px-0.5 py-1.5 text-[10.5px] tracking-tight md:flex-none md:tracking-normal md:flex-row md:gap-3 md:py-2.5 md:pr-3 md:pl-[10px] md:text-sm ${active ? 'bg-soft font-semibold text-accent-ink md:shadow-[inset_2px_0_0_var(--accent)]' : 'text-muted hover:bg-soft/40 hover:text-ink'}`}
                         >
-                            <Icon
-                                name={item.icon}
-                                size={20}
-                                className={`shrink-0 ${active ? 'drop-shadow-[0_0_6px_var(--accent)]' : ''}`}
-                            />
-                            <span className="side-label">{item.label}</span>
+                            <span className="relative shrink-0">
+                                <Icon
+                                    name={item.icon}
+                                    size={20}
+                                    className={active ? 'drop-shadow-[0_0_6px_var(--accent)]' : ''}
+                                />
+                                {item.href === '/' && props.waitingOnYou > 0 && (
+                                    <span
+                                        title={`${props.waitingOnYou} wachten op jou`}
+                                        className="absolute -top-1.5 -right-2 grid h-4 min-w-4 place-items-center rounded-full bg-gold px-1 font-mono text-[10px] leading-none font-bold text-on-accent shadow-[0_0_8px_var(--gold)]"
+                                    >
+                                        {props.waitingOnYou}
+                                    </span>
+                                )}
+                            </span>
+                            <span className="side-label max-w-full truncate">{item.label}</span>
                         </Link>
                     );
                 })}
 
                 <span
-                    className="side-mini absolute bottom-[92px] left-0 grid w-16 place-items-center text-gold"
+                    className="side-mini absolute bottom-[92px] left-0 hidden w-16 place-items-center text-gold md:grid"
                     title={`Licht: ${theme.lightName}`}
                 >
                     <Icon name={theme.altitude > 0 ? 'sun' : 'moon'} size={18} />
                 </span>
-                <div className="side-label mt-auto flex w-[208px] flex-col gap-2.5 rounded-xl border border-line p-3">
+                <div className="side-label mt-auto hidden w-[208px] flex-col gap-2.5 rounded-xl border border-line p-3 md:flex">
                     <span className="text-xs font-semibold tracking-wider text-muted uppercase">Kleur</span>
                     <div className="grid grid-cols-5 gap-1.5">
                         {(Object.keys(families) as Family[]).map((family) => {
@@ -126,17 +161,19 @@ export default function AppLayout({ title, children }: { title: string; children
                         Nu: {theme.lightName}
                     </span>
                 </div>
-                <div className="mt-3 border-t border-line pt-3">
+                <div className="shrink-0 md:mt-3 md:border-t md:border-line md:pt-3">
                     <FetchStatus fetch={props.fetch} />
                 </div>
             </nav>
 
-            <main className="fx-enter relative min-w-0 flex-1 px-8 py-7">{children}</main>
+            <main className="fx-enter relative min-w-0 flex-1 px-4 pt-5 pb-28 md:px-8 md:py-7">
+                <div className={`mx-auto w-full ${widths[width]}`}>{children}</div>
+            </main>
 
             {message && (
                 <div
                     role="status"
-                    className="fx-rise fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-magic-line bg-panel px-4 py-3 text-sm shadow-[var(--glow)]"
+                    className="fx-rise fixed bottom-24 left-1/2 max-w-[calc(100vw-32px)] md:bottom-6 z-50 -translate-x-1/2 rounded-xl border border-magic-line bg-panel px-4 py-3 text-sm shadow-[var(--glow)]"
                 >
                     {message}
                 </div>

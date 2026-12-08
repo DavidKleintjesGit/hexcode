@@ -84,16 +84,16 @@ export default function Index({ scopes }: { scopes: Scope[] }) {
 
     return (
         <AppLayout title="Spreukenboek">
-            <div className="flex h-[calc(100vh-56px)] flex-col gap-5">
+            <div className="flex flex-col gap-5 md:h-[calc(100vh-56px)]">
                 <div className="flex flex-col gap-1">
                     <h1 className="font-serif text-3xl font-semibold">Spreukenboek</h1>
                     <span className="text-sm text-muted">Regels en skills, globaal en per project</span>
                 </div>
 
-                <div className="grid min-h-0 flex-1 grid-cols-[minmax(260px,320px)_minmax(0,1fr)] gap-4">
+                <div className="grid min-h-0 flex-1 gap-4 md:grid-cols-[minmax(260px,320px)_minmax(0,1fr)]">
                     <section
                         aria-label="Bestanden"
-                        className="flex min-h-0 flex-col rounded-2xl border border-line bg-panel"
+                        className="flex max-h-[45vh] min-h-0 flex-col rounded-2xl border border-line bg-panel md:max-h-none"
                     >
                         <label className="m-2 flex h-9 items-center gap-2 rounded-[9px] border border-line bg-work px-3 text-muted">
                             <Icon name="search" size={14} />
@@ -228,7 +228,7 @@ export default function Index({ scopes }: { scopes: Scope[] }) {
                                 onChange={(event) =>
                                     setDrafts((current) => ({ ...current, [spell.path]: event.target.value }))
                                 }
-                                className="min-h-0 flex-1 resize-none bg-work px-5 py-[18px] font-mono text-[13.5px] leading-[1.7] text-ink outline-none"
+                                className="min-h-[55vh] flex-1 resize-none bg-work md:min-h-0 px-5 py-[18px] font-mono text-[13.5px] leading-[1.7] text-ink outline-none"
                             />
                         </section>
                     )}

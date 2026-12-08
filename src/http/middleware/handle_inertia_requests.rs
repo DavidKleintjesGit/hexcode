@@ -10,6 +10,7 @@ impl inertia::Middleware for HandleInertiaRequests {
         Ok(props! {
             name => laravel::config().app.name.clone(),
             fetch => concept::fetch(),
+            waitingOnYou => concept::waiting_on_you(),
             status => request.session().ok().and_then(|session| session.get::<String>("status")),
         })
     }

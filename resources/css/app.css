@@ -365,7 +365,7 @@ body {
 }
 
 .fx-enter {
-    animation: fx-enter 0.22s ease-out both;
+    animation: fx-enter 0.22s ease-out backwards;
 }
 
 @keyframes fx-enter {
@@ -543,6 +543,206 @@ body {
     }
 }
 
+/* A rune in the colour of a card's tone (--tone); a charged rune pulses because the next step is the user's. */
+.fx-rune {
+    display: inline-block;
+    border-radius: 1.5px;
+    background: var(--tone);
+    transform: rotate(45deg);
+}
+
+.fx-rune-lit {
+    box-shadow: 0 0 7px var(--tone);
+}
+
+.fx-rune-charged {
+    animation: fx-rune-charge 1.6s ease-in-out infinite;
+}
+
+@keyframes fx-rune-charge {
+    0%,
+    100% {
+        box-shadow:
+            0 0 6px var(--tone),
+            0 0 0 0 color-mix(in srgb, var(--tone) 60%, transparent);
+    }
+    50% {
+        box-shadow:
+            0 0 12px var(--tone),
+            0 0 0 5px transparent;
+    }
+}
+
+.fx-tone-text {
+    text-shadow: 0 0 14px color-mix(in srgb, var(--tone) 55%, transparent);
+}
+
+/* The aura of a card: a wash of its tone from the left edge and a charged line along that edge. */
+.fx-aura {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(100deg, color-mix(in srgb, var(--tone) 13%, transparent), transparent 45%);
+}
+
+.fx-aura::before {
+    content: '';
+    position: absolute;
+    top: 10px;
+    bottom: 10px;
+    left: -1px;
+    width: 2.5px;
+    border-radius: 2px;
+    background: linear-gradient(transparent, var(--tone) 25%, var(--tone) 75%, transparent);
+    box-shadow: 0 0 10px var(--tone);
+}
+
+.fx-aura-charged::after {
+    content: '';
+    position: absolute;
+    left: -2px;
+    top: 10px;
+    width: 4.5px;
+    height: 18px;
+    border-radius: 3px;
+    background: linear-gradient(transparent, hsl(0 0% 100%), transparent);
+    box-shadow: 0 0 12px var(--tone);
+    animation: fx-aura-run 2.4s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+}
+
+@keyframes fx-aura-run {
+    0% {
+        top: 10px;
+        opacity: 0;
+    }
+    15%,
+    70% {
+        opacity: 1;
+    }
+    100% {
+        top: calc(100% - 28px);
+        opacity: 0;
+    }
+}
+
+/* An open card keeps its magic: the drawer burns at its edge in the card's tone. */
+.fx-drawer-lit {
+    border-left-color: color-mix(in srgb, var(--tone) 60%, transparent);
+    box-shadow: -24px 0 70px -34px var(--tone);
+}
+
+.fx-drawer-lit.fx-edge::after {
+    background: linear-gradient(transparent, var(--tone), hsl(0 0% 100%), var(--tone), transparent);
+    box-shadow: 0 0 14px var(--tone);
+    animation:
+        fx-edge 0.9s ease-out both,
+        fx-edge-run 4.2s ease-in-out 0.9s infinite;
+}
+
+@keyframes fx-edge-run {
+    0% {
+        transform: translateY(-100%);
+        opacity: 0;
+    }
+    20% {
+        opacity: 1;
+    }
+    80% {
+        opacity: 1;
+    }
+    100% {
+        transform: translateY(260%);
+        opacity: 0;
+    }
+}
+
+.fx-drawer-cursed {
+    animation:
+        fx-slide 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both,
+        fx-drawer-smoulder 2.4s ease-in-out infinite;
+}
+
+@keyframes fx-drawer-smoulder {
+    0%,
+    100% {
+        box-shadow: -20px 0 60px -34px var(--red);
+    }
+    50% {
+        box-shadow: -28px 0 90px -26px var(--red);
+    }
+}
+
+.fx-drawer-head::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(80% 140% at 0% 0%, color-mix(in srgb, var(--tone) 18%, transparent), transparent 70%);
+}
+
+.fx-drawer-head::after {
+    content: '';
+    position: absolute;
+    top: -90px;
+    right: -90px;
+    z-index: -1;
+    width: 260px;
+    height: 260px;
+    border: 1.5px dashed color-mix(in srgb, var(--tone) 30%, transparent);
+    border-radius: 50%;
+    box-shadow:
+        inset 0 0 0 26px transparent,
+        inset 0 0 0 27.5px color-mix(in srgb, var(--tone) 14%, transparent);
+    pointer-events: none;
+    animation: fx-turn 60s linear infinite;
+}
+
+.fx-drawer-head {
+    isolation: isolate;
+}
+
+.fx-sigil-glow {
+    filter: drop-shadow(0 0 9px currentColor);
+}
+
+/* A line of light that sweeps the screen once the sources have answered. */
+.fx-scan {
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    pointer-events: none;
+    background: linear-gradient(
+        180deg,
+        transparent 0,
+        color-mix(in srgb, var(--accent) 7%, transparent) 46%,
+        color-mix(in srgb, var(--accent) 35%, transparent) 50%,
+        transparent 50.4%
+    );
+    background-size: 100% 220%;
+    animation: fx-scan 1.3s cubic-bezier(0.4, 0, 0.3, 1) both;
+}
+
+@keyframes fx-scan {
+    from {
+        background-position: 0 100%;
+        opacity: 1;
+    }
+    85% {
+        opacity: 1;
+    }
+    to {
+        background-position: 0 -10%;
+        opacity: 0;
+    }
+}
+
+.fx-off .fx-scan {
+    display: none;
+}
+
 /* The scrying sigil that fetches every source: a slow ring at rest, a sweeping beam while it asks. */
 .fx-scry .fx-scry-ring,
 .fx-scry .fx-scry-beam,
@@ -576,6 +776,13 @@ body {
     transform-origin: center;
     filter: drop-shadow(0 0 3px var(--accent));
     animation: fx-scry-light 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.fx-scry .fx-scry-charge {
+    transition:
+        stroke-dashoffset 1s linear,
+        opacity 0.3s ease;
+    filter: drop-shadow(0 0 3px var(--gold));
 }
 
 .fx-scry .fx-scry-shock {
@@ -646,36 +853,39 @@ button:hover > .fx-scry:not(.fx-scry-running) .fx-scry-ring {
     }
 }
 
-/* A narrow rail of icons that opens to the full menu while the pointer or focus is on it. */
-.shell {
-    display: grid;
-    grid-template-columns: 64px minmax(0, 1fr);
-    transition: grid-template-columns 0.32s cubic-bezier(0.4, 0, 0.2, 1) 0.06s;
-}
+/* A narrow rail of icons that opens to the full menu while the pointer or focus is on it; a bar at the
+   bottom of a phone. */
+@media (min-width: 768px) {
+    .shell {
+        display: grid;
+        grid-template-columns: 64px minmax(0, 1fr);
+        transition: grid-template-columns 0.22s cubic-bezier(0.4, 0, 0.2, 1) 0.04s;
+    }
 
-.shell:has(> .side:hover, > .side:focus-within) {
-    grid-template-columns: 240px minmax(0, 1fr);
-    transition-delay: 0.18s;
-}
+    .shell:has(> .side:hover, > .side:focus-within) {
+        grid-template-columns: 240px minmax(0, 1fr);
+        transition-delay: 0.06s;
+    }
 
-.side .side-label {
-    transition: opacity 0.16s ease;
-}
+    .side .side-label {
+        transition: opacity 0.12s ease;
+    }
 
-.side:is(:hover, :focus-within) .side-label {
-    transition: opacity 0.24s ease 0.3s;
-}
+    .side:is(:hover, :focus-within) .side-label {
+        transition: opacity 0.18s ease 0.14s;
+    }
 
-.side:not(:hover):not(:focus-within) .side-label {
-    opacity: 0;
-    pointer-events: none;
-}
+    .side:not(:hover):not(:focus-within) .side-label {
+        opacity: 0;
+        pointer-events: none;
+    }
 
-.side .side-mini {
-    transition: opacity 0.16s ease 0.2s;
-}
+    .side .side-mini {
+        transition: opacity 0.12s ease 0.12s;
+    }
 
-.side:is(:hover, :focus-within) .side-mini {
-    opacity: 0;
-    transition-delay: 0s;
+    .side:is(:hover, :focus-within) .side-mini {
+        opacity: 0;
+        transition-delay: 0s;
+    }
 }

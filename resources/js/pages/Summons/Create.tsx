@@ -20,7 +20,7 @@ export default function Create({ summon }: { summon: Summon }) {
 
     return (
         <AppLayout title={`${summon.key} oproepen`}>
-            <div className="relative flex min-h-[calc(100vh-56px)] items-center justify-center">
+            <div className="relative flex min-h-[calc(100vh-160px)] md:min-h-[calc(100vh-56px)] items-center justify-center">
                 <div
                     aria-hidden="true"
                     className="pointer-events-none absolute top-1/2 left-1/2 size-[900px] -translate-x-1/2 -translate-y-1/2 rounded-full"
@@ -28,7 +28,7 @@ export default function Create({ summon }: { summon: Summon }) {
                 />
                 <section
                     aria-label={`Werkkopie oproepen voor ${summon.key}`}
-                    className={`relative flex w-full max-w-[620px] flex-col gap-5 rounded-[20px] border border-magic-line bg-panel px-9 py-8 shadow-[var(--glow)] ${appeared ? 'fx-shimmer fx-conjure fx-shimmer-panel' : ''}`}
+                    className={`relative flex w-full max-w-[620px] flex-col gap-5 rounded-[20px] border border-magic-line bg-panel px-5 py-7 sm:px-9 sm:py-8 shadow-[var(--glow)] ${appeared ? 'fx-shimmer fx-conjure fx-shimmer-panel' : ''}`}
                 >
                     <div className="flex flex-col items-center gap-2 text-center">
                         <svg

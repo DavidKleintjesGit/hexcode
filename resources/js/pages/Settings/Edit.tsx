@@ -16,7 +16,7 @@ export default function Edit() {
     const hour = preferences.previewHour ?? new Date().getHours() + new Date().getMinutes() / 60;
 
     return (
-        <AppLayout title="Instellingen">
+        <AppLayout title="Instellingen" width="narrow">
             <div className="grid gap-6 xl:grid-cols-2">
                 <div className="flex flex-col gap-1 xl:col-span-2">
                     <h1 className="font-serif text-3xl font-semibold">Instellingen</h1>
@@ -25,7 +25,7 @@ export default function Edit() {
 
                 <section className="flex flex-col gap-4 rounded-2xl border border-line bg-panel p-5 xl:col-span-2">
                     <h2 className="text-[15px] font-semibold">Kleur</h2>
-                    <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-3">
+                    <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-3">
                         {(Object.keys(families) as Family[]).map((family) => {
                             const sample = themeVariables(family, theme.light);
                             const active = preferences.family === family;

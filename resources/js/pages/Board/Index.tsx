@@ -1,7 +1,9 @@
 import { Link, router } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import Icon from '@/components/Icon';
+import Rune from '@/components/Rune';
 import Select from '@/components/Select';
 import { toneClasses } from '@/components/tone';
 import ConfirmDialog, { type Confirmation } from '@/components/ConfirmDialog';
@@ -75,11 +77,11 @@ export default function Index({ columns }: { columns: Column[] }) {
     const openCard = columns.flatMap((column) => column.cards).find((card) => card.key === openKey) ?? null;
 
     return (
-        <AppLayout title="Bord">
+        <AppLayout title="Bord" width="wide">
             <div className="flex flex-col gap-5">
                 <div className="flex flex-wrap items-center gap-3">
-                    <h1 className="flex-1 font-serif text-3xl font-semibold">Bord</h1>
-                    <label className="flex h-10 w-64 items-center gap-2 rounded-[10px] border border-line bg-panel px-3 text-muted">
+                    <h1 className="w-full font-serif text-3xl font-semibold sm:w-auto sm:flex-1">Bord</h1>
+                    <label className="flex h-10 w-full items-center gap-2 rounded-[10px] border border-line bg-panel px-3 text-muted sm:w-64">
                         <Icon name="search" size={15} />
                         <span className="sr-only">Zoeken</span>
                         <input
@@ -121,19 +123,18 @@ export default function Index({ columns }: { columns: Column[] }) {
                         </span>
                         Wacht op jou
                     </button>
-                    <span className="text-[13px] text-muted">Bijgewerkt 1 min geleden</span>
                 </div>
 
-                <div className="overflow-x-auto pb-2">
-                    <div className="grid min-w-[1000px] grid-cols-4 gap-4">
+                <div className="-mx-4 snap-x snap-mandatory overflow-x-auto px-4 pb-2 md:mx-0 md:snap-none md:px-0">
+                    <div className="grid auto-cols-[minmax(272px,86%)] grid-flow-col gap-4 md:min-w-[1000px] md:grid-flow-row md:grid-cols-4">
                         {shown.map((column) => (
                             <section
                                 key={column.name}
                                 aria-label={column.name}
-                                className="flex flex-col gap-2.5 rounded-2xl bg-column p-3"
+                                className="flex snap-start flex-col gap-2.5 self-start rounded-2xl bg-column p-3 md:self-stretch"
                             >
                                 <div className="flex items-center gap-2 px-1.5 py-1">
-                                    <span className={`size-2 rounded-full ${toneClasses(column.tone).dot}`} />
+                                    <Rune tone={column.tone} />
                                     <h2 className="flex-1 text-sm font-semibold">{column.name}</h2>
                                     <span className="grid h-[22px] min-w-[22px] place-items-center rounded-full bg-panel px-1.5 text-xs text-muted">
                                         {column.cards.length}
@@ -207,6 +208,7 @@ function BoardCard({
 }) {
     const settled = card.next === null && card.tone === 'green';
     const tone = toneClasses(card.tone);
+    const charged = card.next?.mine ?? false;
     const magic = card.tone === 'magic';
     const cursed = card.tone === 'conflict';
 
@@ -216,8 +218,12 @@ function BoardCard({
             tabIndex={0}
             onClick={onOpen}
             onKeyDown={(event) => event.key === 'Enter' && onOpen()}
+            style={{ '--tone': tone.colour } as React.CSSProperties}
             className={`fx-glow flex cursor-pointer flex-col gap-2 rounded-xl border bg-card px-3.5 py-3 text-left hover:border-accent-line ${magic ? 'fx-shimmer border-magic-line shadow-[var(--glow)]' : cursed ? 'fx-curse border-red' : 'border-line shadow-[var(--card-shadow)]'} ${dimmed ? 'opacity-30 saturate-50' : settled ? 'opacity-60' : ''}`}
         >
+            {tone.lit && !settled && (
+                <span aria-hidden="true" className={`fx-aura ${charged ? 'fx-aura-charged' : ''}`} />
+            )}
             <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
                 <span className="font-mono font-medium text-accent-ink">{card.key}</span>
                 <span>·</span>
@@ -226,8 +232,10 @@ function BoardCard({
             </span>
             <span className="text-sm leading-snug font-semibold">{card.title}</span>
             <span className="flex min-w-0 items-center gap-2 text-[12.5px]">
-                <span className={`size-[7px] shrink-0 rounded-full ${tone.dot}`} />
-                <span className={`min-w-0 flex-1 truncate ${tone.text}`}>{card.status}</span>
+                <Rune tone={card.tone} charged={charged} />
+                <span className={`min-w-0 flex-1 truncate font-medium ${tone.text} ${tone.lit ? 'fx-tone-text' : ''}`}>
+                    {card.status}
+                </span>
                 {card.copy && (
                     <span className="flex gap-1">
                         <a
@@ -280,15 +288,18 @@ function CardDrawer({
         toast('Opdracht voor Claude gekopieerd');
     };
 
-    return (
+    const tone = toneClasses(card.tone);
+
+    return createPortal(
         <div className="fixed inset-0 z-40 flex justify-end">
             <button type="button" aria-label="Kaart sluiten" onClick={onClose} className="fx-fade flex-1 bg-scrim" />
             <aside
                 aria-label={`Kaart ${card.key}`}
-                className="fx-slide fx-edge flex w-full max-w-[760px] overflow-hidden border-l border-line bg-bg"
+                style={{ '--tone': tone.colour } as React.CSSProperties}
+                className={`fx-slide fx-edge flex w-full max-w-[760px] overflow-hidden border-l bg-bg ${tone.lit ? 'fx-drawer-lit' : 'border-line'} ${card.tone === 'conflict' ? 'fx-drawer-cursed' : ''}`}
             >
                 <div className="flex min-w-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable]">
-                    <header className="flex flex-col gap-2.5 border-b border-line px-7 pt-6 pb-5">
+                    <header className="fx-drawer-head relative flex flex-col gap-3 overflow-hidden border-b border-line px-4 pt-6 pb-5 sm:px-7">
                         <div className="flex items-center gap-2 text-[13px] text-muted">
                             <span className="font-mono font-medium text-accent-ink">{card.key}</span>
                             <span>·</span>
@@ -303,10 +314,22 @@ function CardDrawer({
                                 <Icon name="close" />
                             </button>
                         </div>
-                        <h2 className="font-serif text-[26px] leading-tight font-semibold">{card.title}</h2>
+                        <div className="flex items-center gap-4">
+                            <ToneSigil tone={card.tone} charged={card.next?.mine ?? false} />
+                            <div className="flex min-w-0 flex-col gap-1.5">
+                                <h2 className="font-serif text-[22px] leading-tight font-semibold sm:text-[26px]">
+                                    {card.title}
+                                </h2>
+                                <span
+                                    className={`text-[13.5px] font-semibold ${tone.text} ${tone.lit ? 'fx-tone-text' : ''}`}
+                                >
+                                    {card.status}
+                                </span>
+                            </div>
+                        </div>
                     </header>
 
-                    <div className="flex flex-1 flex-col gap-4 bg-work px-7 pt-5 pb-7">
+                    <div className="flex flex-1 flex-col gap-4 bg-work px-4 pt-5 pb-7 sm:px-7">
                         {card.next && (
                             <div className="flex flex-col gap-1.5">
                                 <span className="text-xs font-semibold tracking-wider text-muted uppercase">
@@ -408,7 +431,7 @@ function CardDrawer({
                                         key={check.label}
                                         className="flex items-center gap-2.5 border-b border-line py-2.5 text-[13.5px] last:border-b-0"
                                     >
-                                        <span className={`size-[7px] rounded-full ${toneClasses(check.tone).dot}`} />
+                                        <Rune tone={check.tone} />
                                         <span className="flex-1">{check.label}</span>
                                         {check.action !== '' && (
                                             <button
@@ -426,7 +449,7 @@ function CardDrawer({
                             </div>
                         </section>
 
-                        <div className="grid grid-cols-2 gap-4">
+                        <div className="grid gap-4 sm:grid-cols-2">
                             <section className="flex flex-col gap-2 rounded-2xl border border-line bg-panel px-5 py-[18px]">
                                 <h3 className="text-[15px] font-semibold">Ticket</h3>
                                 <p className="text-[13.5px] leading-relaxed text-muted">{card.description}</p>
@@ -462,6 +485,36 @@ function CardDrawer({
                     </div>
                 </div>
             </aside>
-        </div>
+        </div>,
+        document.body,
+    );
+}
+
+/** The card's state as a turning sigil in its tone; it turns faster while the next step is the user's. */
+function ToneSigil({ tone, charged }: { tone: Card['tone']; charged: boolean }) {
+    const { colour, lit } = toneClasses(tone);
+    return (
+        <svg
+            viewBox="0 0 48 48"
+            aria-hidden="true"
+            className={`size-14 shrink-0 ${lit ? 'fx-sigil-glow' : ''} ${charged ? 'fx-sigil-fast' : ''}`}
+            style={{ color: colour }}
+        >
+            <g className="fx-turn" fill="none" stroke="currentColor" strokeWidth="1.2">
+                <circle cx="24" cy="24" r="22" strokeOpacity="0.45" strokeDasharray="2 4" />
+                {Array.from({ length: 6 }, (_, index) => (
+                    <path key={index} d="M24 1.5v4" transform={`rotate(${index * 60} 24 24)`} strokeWidth="2" />
+                ))}
+            </g>
+            <g className="fx-turn-back" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+                <path d="M24 9l13 7.5v15L24 39l-13-7.5v-15z" fill="currentColor" fillOpacity="0.12" />
+            </g>
+            <path
+                d="M24 17v14M17.9 20.5l12.2 7M30.1 20.5l-12.2 7"
+                stroke="var(--gold)"
+                strokeWidth="2"
+                strokeLinecap="round"
+            />
+        </svg>
     );
 }

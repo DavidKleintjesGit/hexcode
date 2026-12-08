@@ -1,21 +1,34 @@
 import { useEffect, useState } from 'react';
 
-import { toast } from '@/toast';
 import type { Fetch } from '@/types/concept';
 
 const askEvery = 650;
 
 /**
- * The scrying sigil at the foot of the menu: one rune per source on a circle. A click casts a round of
- * fetching, the beam sweeps past each source and lights it as it answers.
+ * The scrying sigil at the foot of the menu: one rune per source on a circle. An outer arc charges until
+ * the next round; then the beam sweeps past each source and lights it as it answers. A click casts a round
+ * at once. Every finished round is announced as the `hexcode:fetched` window event.
  */
 export default function FetchStatus({ fetch }: { fetch: Fetch }) {
     const [asked, setAsked] = useState<number | null>(null);
     const [updated, setUpdated] = useState(fetch.updated);
     const [rounds, setRounds] = useState(0);
+    const [secondsLeft, setSecondsLeft] = useState(fetch.everySeconds);
     const running = asked !== null;
     const total = fetch.sources.length;
     const connected = fetch.sources.filter((source) => source.connected).length;
+
+    useEffect(() => {
+        if (asked !== null) {
+            return;
+        }
+        if (secondsLeft <= 0) {
+            setAsked(0);
+            return;
+        }
+        const timer = setTimeout(() => setSecondsLeft((seconds) => seconds - 1), 1000);
+        return () => clearTimeout(timer);
+    }, [asked, secondsLeft]);
 
     useEffect(() => {
         if (asked === null) {
@@ -29,18 +42,22 @@ export default function FetchStatus({ fetch }: { fetch: Fetch }) {
             setAsked(null);
             setUpdated('zojuist');
             setRounds((count) => count + 1);
-            toast('Bord bijgewerkt (alleen in dit concept)');
+            setSecondsLeft(fetch.everySeconds);
+            window.dispatchEvent(new CustomEvent('hexcode:fetched'));
         }, askEvery);
         return () => clearTimeout(timer);
-    }, [asked, total]);
+    }, [asked, total, fetch.everySeconds]);
+
+    const charge = running ? 1 : 1 - secondsLeft / fetch.everySeconds;
 
     return (
         <button
             type="button"
             disabled={running}
             onClick={() => setAsked(0)}
-            title={running ? 'Bezig met ophalen' : 'Nu ophalen'}
-            className={`group flex w-full items-center gap-2.5 rounded-[10px] py-1 pr-3 pl-[2px] text-left ${running ? 'cursor-wait' : 'hover:bg-soft/40'}`}
+            title={running ? 'Bezig met ophalen' : `Nu ophalen · vanzelf over ${secondsLeft} s`}
+            aria-label={running ? 'Bezig met ophalen' : `Bijgewerkt ${updated}. Nu ophalen`}
+            className={`group flex items-center gap-2.5 rounded-[10px] text-left p-1 md:w-full md:py-1 md:pr-3 md:pl-[2px] ${running ? 'cursor-wait' : 'hover:bg-soft/40'}`}
         >
             <svg
                 viewBox="0 0 40 40"
@@ -66,6 +83,21 @@ export default function FetchStatus({ fetch }: { fetch: Fetch }) {
                         stroke="currentColor"
                     />
                 )}
+                <circle
+                    className="fx-scry-charge"
+                    cx="20"
+                    cy="20"
+                    r="21"
+                    fill="none"
+                    stroke="var(--gold)"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    transform="rotate(-90 20 20)"
+                    pathLength={100}
+                    strokeDasharray="100 100"
+                    strokeDashoffset={100 - charge * 100}
+                    opacity={running ? 0 : 0.85}
+                />
                 <g className="fx-scry-ring">
                     <circle
                         cx="20"
@@ -109,12 +141,14 @@ export default function FetchStatus({ fetch }: { fetch: Fetch }) {
                     <path d="M20 16.5v7M17 18.25l6 3.5M23 18.25l-6 3.5" stroke="var(--gold)" strokeWidth="1.5" />
                 </g>
             </svg>
-            <span className="side-label flex min-w-0 flex-1 flex-col leading-tight">
+            <span className="side-label hidden min-w-0 flex-1 flex-col leading-tight md:flex">
                 <span className="truncate text-[13px] font-semibold">
                     {asked !== null ? `${fetch.sources[asked].name} raadplegen…` : `Bijgewerkt ${updated}`}
                 </span>
-                <span className="truncate text-[12px] text-muted">
-                    {asked !== null ? `${asked} van ${total} bronnen` : `${connected} van ${total} bronnen`}
+                <span className="truncate font-mono text-[11.5px] text-muted">
+                    {asked !== null
+                        ? `${asked} van ${total} bronnen`
+                        : `${connected}/${total} bronnen · over ${secondsLeft}s`}
                 </span>
             </span>
         </button>

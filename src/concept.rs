@@ -112,6 +112,7 @@ pub struct SummonView {
 #[serde(rename_all = "camelCase")]
 pub struct FetchView {
     pub updated: &'static str,
+    pub every_seconds: u32,
     pub sources: Vec<SourceView>,
 }
 
@@ -569,6 +570,7 @@ pub fn fetch() -> FetchView {
     let source = |name, connected| SourceView { name, connected };
     FetchView {
         updated: "16:28",
+        every_seconds: 15,
         sources: vec![
             source("Jira", true),
             source("Bitbucket", true),
@@ -576,4 +578,13 @@ pub fn fetch() -> FetchView {
             source("Sessies", true),
         ],
     }
+}
+
+/// The number of cards on the board where the next step is the user's.
+pub fn waiting_on_you() -> usize {
+    board()
+        .iter()
+        .flat_map(|column_view| &column_view.cards)
+        .filter(|card_view| card_view.next.as_ref().is_some_and(|next_view| next_view.mine))
+        .count()
 }

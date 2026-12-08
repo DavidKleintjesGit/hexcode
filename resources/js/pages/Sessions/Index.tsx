@@ -39,16 +39,16 @@ export default function Index({ sessions }: { sessions: Session[] }) {
     };
 
     return (
-        <AppLayout title="Sessies">
+        <AppLayout title="Sessies" width="narrow">
             <div className="flex flex-col gap-5 pb-24">
                 <div className="flex flex-wrap items-center gap-3">
-                    <div className="flex flex-1 flex-col gap-1">
+                    <div className="flex w-full flex-col gap-1 sm:w-auto sm:flex-1">
                         <h1 className="font-serif text-3xl font-semibold">Sessies</h1>
                         <span className="text-sm text-muted">
                             {rows.length} sessies · {running} draaien nu
                         </span>
                     </div>
-                    <label className="flex h-10 w-[300px] items-center gap-2 rounded-[10px] border border-line bg-panel px-3 text-muted">
+                    <label className="flex h-10 w-full items-center gap-2 rounded-[10px] border border-line bg-panel px-3 text-muted">
                         <Icon name="search" size={15} />
                         <span className="sr-only">Zoeken</span>
                         <input
@@ -80,7 +80,7 @@ export default function Index({ sessions }: { sessions: Session[] }) {
                         return (
                             <div
                                 key={session.name}
-                                className={`flex items-center gap-3.5 border-b border-line px-[18px] py-3 last:border-b-0 ${isPicked ? 'bg-soft' : ''}`}
+                                className={`flex items-center gap-3 border-b border-line px-3.5 py-3 last:border-b-0 sm:gap-3.5 sm:px-[18px] ${isPicked ? 'bg-soft' : ''}`}
                             >
                                 {session.running ? (
                                     <span
@@ -109,16 +109,22 @@ export default function Index({ sessions }: { sessions: Session[] }) {
                                             ? 'geen project'
                                             : `${session.project} · ${session.branch}`}
                                     </small>
+                                    <small className="truncate text-xs text-muted sm:hidden">
+                                        {session.running ? 'Draait nu' : 'Stil'} · {session.messages} berichten ·{' '}
+                                        {session.age}
+                                    </small>
                                 </span>
                                 <span
-                                    className={`w-[110px] text-[13px] ${session.running ? 'text-green' : 'text-muted'}`}
+                                    className={`hidden w-[110px] text-[13px] sm:block ${session.running ? 'text-green' : 'text-muted'}`}
                                 >
                                     {session.running ? 'Draait nu' : 'Stil'}
                                 </span>
-                                <span className="w-[100px] text-right text-[13px] text-muted">
+                                <span className="hidden w-[100px] text-right text-[13px] text-muted sm:block">
                                     {session.messages} berichten
                                 </span>
-                                <span className="w-[90px] text-right text-[13px] text-muted">{session.age}</span>
+                                <span className="hidden w-[90px] text-right text-[13px] text-muted sm:block">
+                                    {session.age}
+                                </span>
                                 <button
                                     type="button"
                                     title="Open in Claude Desktop"
@@ -136,7 +142,7 @@ export default function Index({ sessions }: { sessions: Session[] }) {
             </div>
 
             {picked.length > 0 && (
-                <div className="fx-rise fixed right-8 bottom-6 left-[96px] z-20 flex items-center gap-3 rounded-[14px] border border-line bg-panel px-4 py-3 shadow-[0_10px_30px_rgb(0_0_0/0.25)]">
+                <div className="fx-rise fixed right-4 bottom-24 left-4 z-20 md:right-8 md:bottom-6 md:left-[96px] flex items-center gap-3 rounded-[14px] border border-line bg-panel px-4 py-3 shadow-[0_10px_30px_rgb(0_0_0/0.25)]">
                     <span className="flex-1 text-sm font-semibold">
                         {picked.length} {picked.length === 1 ? 'sessie' : 'sessies'} gekozen
                     </span>

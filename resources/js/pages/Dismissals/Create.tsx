@@ -27,7 +27,7 @@ export default function Create({ dismissal }: { dismissal: Dismissal }) {
 
     return (
         <AppLayout title={`${dismissal.key} opruimen`}>
-            <div className="relative flex min-h-[calc(100vh-56px)] items-center justify-center">
+            <div className="relative flex min-h-[calc(100vh-160px)] md:min-h-[calc(100vh-56px)] items-center justify-center">
                 <div
                     aria-hidden="true"
                     className="pointer-events-none absolute top-1/2 left-1/2 size-[900px] -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity duration-1000"
@@ -39,7 +39,7 @@ export default function Create({ dismissal }: { dismissal: Dismissal }) {
                 />
                 <section
                     aria-label={`Werkkopie opruimen voor ${dismissal.key}`}
-                    className="relative flex w-full max-w-[620px] flex-col gap-5 rounded-[20px] border border-line bg-panel px-9 py-8 shadow-[0_0_40px_-12px_var(--red)]"
+                    className="relative flex w-full max-w-[620px] flex-col gap-5 rounded-[20px] border border-line bg-panel px-5 py-7 sm:px-9 sm:py-8 shadow-[0_0_40px_-12px_var(--red)]"
                 >
                     <div className="flex flex-col items-center gap-2 text-center">
                         <div className="relative grid size-[120px] place-items-center" aria-hidden="true">

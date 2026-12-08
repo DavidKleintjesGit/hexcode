@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 
 export interface Confirmation {
     title: string;
@@ -19,8 +20,8 @@ export default function ConfirmDialog({ confirmation, onClose }: { confirmation:
         return () => window.removeEventListener('keydown', escape);
     }, [onClose]);
 
-    return (
-        <div className="fixed inset-0 z-50 grid place-items-center p-6">
+    return createPortal(
+        <div className="fixed inset-0 z-50 grid place-items-center p-4 sm:p-6">
             <button
                 type="button"
                 aria-label="Annuleren"
@@ -100,6 +101,7 @@ export default function ConfirmDialog({ confirmation, onClose }: { confirmation:
                     </button>
                 </div>
             </section>
-        </div>
+        </div>,
+        document.body,
     );
 }

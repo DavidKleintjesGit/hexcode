@@ -90,5 +90,6 @@ export interface Source {
 
 export interface Fetch {
     updated: string;
+    everySeconds: number;
     sources: Source[];
 }
