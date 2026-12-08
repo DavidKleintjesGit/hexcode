@@ -2,7 +2,9 @@ import { Link, router } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
 
 import Icon from '@/components/Icon';
+import Select from '@/components/Select';
 import { toneClasses } from '@/components/tone';
+import ConfirmDialog, { type Confirmation } from '@/components/ConfirmDialog';
 import AppLayout from '@/layouts/AppLayout';
 import { toast } from '@/toast';
 import type { Card, Column, Next } from '@/types/concept';
@@ -20,6 +22,38 @@ export default function Index({ columns }: { columns: Column[] }) {
     const [project, setProject] = useState('');
     const [openKey, setOpenKey] = useState<string | null>(null);
     const [onlyMine, setOnlyMine] = useState(false);
+    const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+
+    const cleanUp = (card: Card) =>
+        setConfirmation({
+            title: `Werkkopie van ${card.key} opruimen?`,
+            body: 'Alles hieronder verdwijnt van je schijf. Wat gepusht is, blijft op origin staan.',
+            items: [
+                card.copy?.folder ?? '',
+                `Site ${card.copy?.site ?? ''} en zijn database`,
+                `Lokale branch ${card.branch}`,
+            ],
+            confirmLabel: 'Opruimen',
+            onConfirm: () => router.visit(`/opruimen/${card.key}`),
+        });
+
+    const act = (card: Card) => {
+        if (card.next?.href?.startsWith('/opruimen/')) {
+            cleanUp(card);
+        } else if (card.next?.label.startsWith('Force push')) {
+            setConfirmation({
+                title: 'Force push naar origin?',
+                body: 'De branch op origin wordt overschreven met je lokale versie van na de rebase.',
+                items: [`origin/${card.branch}`],
+                confirmLabel: 'Overschrijven',
+                onConfirm: () => toast('Force push: nog niet gekoppeld in dit concept'),
+            });
+        } else if (card.next?.href) {
+            router.visit(card.next.href);
+        } else {
+            toast(`${card.next?.label}: nog niet gekoppeld in dit concept`);
+        }
+    };
 
     const projects = useMemo(
         () => [...new Set(columns.flatMap((column) => column.cards.map((card) => card.project)))].sort(),
@@ -56,19 +90,26 @@ export default function Index({ columns }: { columns: Column[] }) {
                             className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted"
                         />
                     </label>
-                    <select
+                    <Select
+                        label="Project"
                         value={project}
-                        onChange={(event) => setProject(event.target.value)}
-                        aria-label="Project"
-                        className="h-10 rounded-[10px] border border-line bg-panel px-3 text-sm text-ink"
-                    >
-                        <option value="">Alle projecten</option>
-                        {projects.map((name) => (
-                            <option key={name} value={name}>
-                                {name}
-                            </option>
-                        ))}
-                    </select>
+                        onChange={setProject}
+                        options={[
+                            {
+                                value: '',
+                                label: 'Alle projecten',
+                                hint: String(columns.flatMap((column) => column.cards).length),
+                            },
+                            ...projects.map((name) => ({
+                                value: name,
+                                label: name,
+                                hint: String(
+                                    columns.flatMap((column) => column.cards).filter((entry) => entry.project === name)
+                                        .length,
+                                ),
+                            })),
+                        ]}
+                    />
                     <button
                         type="button"
                         aria-pressed={onlyMine}
@@ -104,6 +145,7 @@ export default function Index({ columns }: { columns: Column[] }) {
                                         card={card}
                                         dimmed={onlyMine && !card.next?.mine}
                                         onOpen={() => setOpenKey(card.key)}
+                                        onAct={() => act(card)}
                                     />
                                 ))}
                                 {column.cards.length === 0 && (
@@ -115,17 +157,17 @@ export default function Index({ columns }: { columns: Column[] }) {
                 </div>
             </div>
 
-            {openCard && <CardDrawer card={openCard} onClose={() => setOpenKey(null)} />}
+            {openCard && (
+                <CardDrawer
+                    card={openCard}
+                    onClose={() => setOpenKey(null)}
+                    onAct={() => act(openCard)}
+                    onCleanUp={() => cleanUp(openCard)}
+                />
+            )}
+            {confirmation && <ConfirmDialog confirmation={confirmation} onClose={() => setConfirmation(null)} />}
         </AppLayout>
     );
-}
-
-function act(card: Card): void {
-    if (card.next?.href) {
-        router.visit(card.next.href);
-        return;
-    }
-    toast(`${card.next?.label}: nog niet gekoppeld in dit concept`);
 }
 
 function NextStep({ next, onAct }: { next: Next; onAct: () => void }) {
@@ -152,7 +194,17 @@ function NextStep({ next, onAct }: { next: Next; onAct: () => void }) {
     );
 }
 
-function BoardCard({ card, dimmed, onOpen }: { card: Card; dimmed: boolean; onOpen: () => void }) {
+function BoardCard({
+    card,
+    dimmed,
+    onOpen,
+    onAct,
+}: {
+    card: Card;
+    dimmed: boolean;
+    onOpen: () => void;
+    onAct: () => void;
+}) {
     const settled = card.next === null && card.tone === 'green';
     const tone = toneClasses(card.tone);
     const magic = card.tone === 'magic';
@@ -204,12 +256,22 @@ function BoardCard({ card, dimmed, onOpen }: { card: Card; dimmed: boolean; onOp
                     </span>
                 )}
             </span>
-            {card.next && <NextStep next={card.next} onAct={() => act(card)} />}
+            {card.next && <NextStep next={card.next} onAct={onAct} />}
         </div>
     );
 }
 
-function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
+function CardDrawer({
+    card,
+    onClose,
+    onAct,
+    onCleanUp,
+}: {
+    card: Card;
+    onClose: () => void;
+    onAct: () => void;
+    onCleanUp: () => void;
+}) {
     const copyInstruction = async () => {
         if (!card.copy) {
             return;
@@ -250,7 +312,7 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                                 <span className="text-xs font-semibold tracking-wider text-muted uppercase">
                                     Volgende stap
                                 </span>
-                                <NextStep next={card.next} onAct={() => act(card)} />
+                                <NextStep next={card.next} onAct={onAct} />
                             </div>
                         )}
                         {card.copy ? (
@@ -387,13 +449,14 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
 
                         {card.copy && (
                             <div className="mt-auto flex justify-end">
-                                <Link
-                                    href={`/opruimen/${card.key}`}
+                                <button
+                                    type="button"
+                                    onClick={onCleanUp}
                                     className="flex h-9 items-center gap-1.5 rounded-[9px] px-3 text-[13px] font-medium text-red hover:bg-red/10"
                                 >
                                     <Icon name="flame" size={15} />
                                     Werkkopie opruimen
-                                </Link>
+                                </button>
                             </div>
                         )}
                     </div>

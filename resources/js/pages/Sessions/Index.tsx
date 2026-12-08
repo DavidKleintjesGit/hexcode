@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 
+import ConfirmDialog, { type Confirmation } from '@/components/ConfirmDialog';
 import Icon from '@/components/Icon';
+import Select from '@/components/Select';
 import AppLayout from '@/layouts/AppLayout';
 import { toast } from '@/toast';
 import type { Session } from '@/types/concept';
@@ -10,6 +12,7 @@ export default function Index({ sessions }: { sessions: Session[] }) {
     const [search, setSearch] = useState('');
     const [project, setProject] = useState('');
     const [picked, setPicked] = useState<string[]>([]);
+    const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
 
     const projects = useMemo(
         () => [...new Set(sessions.map((session) => session.project).filter(Boolean))].sort(),
@@ -56,19 +59,19 @@ export default function Index({ sessions }: { sessions: Session[] }) {
                             className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted"
                         />
                     </label>
-                    <select
+                    <Select
+                        label="Project"
                         value={project}
-                        onChange={(event) => setProject(event.target.value)}
-                        aria-label="Project"
-                        className="h-10 rounded-[10px] border border-line bg-panel px-3 text-sm text-ink"
-                    >
-                        <option value="">Alle projecten</option>
-                        {projects.map((name) => (
-                            <option key={name} value={name}>
-                                {name}
-                            </option>
-                        ))}
-                    </select>
+                        onChange={setProject}
+                        options={[
+                            { value: '', label: 'Alle projecten', hint: String(sessions.length) },
+                            ...projects.map((name) => ({
+                                value: name,
+                                label: name,
+                                hint: String(sessions.filter((entry) => entry.project === name).length),
+                            })),
+                        ]}
+                    />
                 </div>
 
                 <section aria-label="Sessies" className="overflow-hidden rounded-2xl border border-line bg-panel">
@@ -146,13 +149,22 @@ export default function Index({ sessions }: { sessions: Session[] }) {
                     </button>
                     <button
                         type="button"
-                        onClick={remove}
+                        onClick={() =>
+                            setConfirmation({
+                                title: `${picked.length} ${picked.length === 1 ? 'sessie' : 'sessies'} verwijderen?`,
+                                body: 'De gesprekken verdwijnen uit Claude Desktop, met alles wat erin besproken is.',
+                                items: picked,
+                                confirmLabel: 'Verwijderen',
+                                onConfirm: remove,
+                            })
+                        }
                         className="h-9 rounded-[9px] border border-red px-3.5 text-[13px] font-semibold text-red"
                     >
                         Verwijderen
                     </button>
                 </div>
             )}
+            {confirmation && <ConfirmDialog confirmation={confirmation} onClose={() => setConfirmation(null)} />}
         </AppLayout>
     );
 }

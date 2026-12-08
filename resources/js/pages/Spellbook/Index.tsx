@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import ConfirmDialog, { type Confirmation } from '@/components/ConfirmDialog';
 import Icon from '@/components/Icon';
 import AppLayout from '@/layouts/AppLayout';
 import { toast } from '@/toast';
@@ -15,6 +16,7 @@ export default function Index({ scopes }: { scopes: Scope[] }) {
     const [search, setSearch] = useState('');
     const [saved, setSaved] = useState<Record<string, string>>({});
     const [drafts, setDrafts] = useState<Record<string, string>>({});
+    const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
 
     const needle = search.trim().toLowerCase();
     const matches = (spell: Spell) => needle === '' || spell.name.toLowerCase().includes(needle);
@@ -197,7 +199,15 @@ export default function Index({ scopes }: { scopes: Scope[] }) {
                                 <button
                                     type="button"
                                     disabled={!isEdited(spell)}
-                                    onClick={() => setDrafts((current) => withoutKey(current, spell.path))}
+                                    onClick={() =>
+                                        setConfirmation({
+                                            title: 'Wijzigingen weggooien?',
+                                            body: 'Het bestand gaat terug naar de laatst opgeslagen versie.',
+                                            items: [spell.path],
+                                            confirmLabel: 'Weggooien',
+                                            onConfirm: () => setDrafts((current) => withoutKey(current, spell.path)),
+                                        })
+                                    }
                                     className="h-9 rounded-[9px] border border-line px-3 text-[13px] font-medium disabled:opacity-50"
                                 >
                                     Terugzetten
@@ -224,6 +234,7 @@ export default function Index({ scopes }: { scopes: Scope[] }) {
                     )}
                 </div>
             </div>
+            {confirmation && <ConfirmDialog confirmation={confirmation} onClose={() => setConfirmation(null)} />}
         </AppLayout>
     );
 }
