@@ -49,6 +49,8 @@ export interface Card {
     key: string;
     /** The card's place when the board is sorted by colour; lower is more pressing. */
     urgency: number;
+    /** The project's own folder, where the branch is checked out when the card has no working copy. */
+    projectFolder: string | null;
     project: string;
     title: string;
     status: string;
@@ -86,7 +88,7 @@ export interface LooseCopy {
     folder: string;
     status: string;
     tone: Tone;
-    cleanUp: ClaudeLaunch;
+    cleanUpUrl: string;
 }
 
 export interface Column {
@@ -157,6 +159,9 @@ export interface Dismissal {
     }[];
     sessionId: string | null;
     session: string | null;
+    found: string;
+    nothingFound: string;
+    looseCopy: string | null;
 }
 
 export interface Source {

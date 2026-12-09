@@ -3,8 +3,10 @@ use std::path::Path;
 use laravel::time::Timestamp;
 
 use crate::board::actions::{BoardSourcesObject, ShowBoardAction};
-use crate::board::entities::{CardEntity, CardKey, CleanUpPageView, SummonPageView};
-use crate::desktop::objects::{ClaudeStartObject, CleanUpObject, LooseCopyCleanUpObject, SummonObject};
+use crate::board::entities::{CardEntity, CardKey, CleanUpPageView, LooseCopyEntity, SummonPageView};
+use crate::desktop::objects::{
+    ClaudeStartObject, CleanUpObject, LooseCopyCleanUpObject, LooseCopyObject, SummonObject,
+};
 use crate::desktop::repositories::DesktopRepository;
 use crate::session::entities::SessionId;
 use crate::session::repositories::SessionRepository;
@@ -90,7 +92,24 @@ impl StartClaudeAction {
     }
 }
 
-/// Starts a new Claude Desktop session that cleans up a loose working copy, with its prompt unsent.
+/// Builds the clean-up page of a loose working copy.
+pub struct ShowLooseCopyCleanUpPageAction {
+    pub loose_copy_object: LooseCopyObject,
+    pub now: Timestamp,
+}
+
+impl ShowLooseCopyCleanUpPageAction {
+    /// # Errors
+    ///
+    /// Returns a 404 when the board has no such loose copy, and an error when the board cannot be built.
+    pub async fn handle(self, board_sources: BoardSourcesObject<'_>) -> laravel::Result<CleanUpPageView> {
+        let board_entity = ShowBoardAction { now: self.now }.handle(board_sources).await?;
+        Ok(find_loose_copy(&board_entity.loose_copies, &self.loose_copy_object)?.clean_up_page_view())
+    }
+}
+
+/// Starts a new Claude Desktop session that removes what was chosen of a loose working copy, with its prompt
+/// unsent.
 pub struct StartLooseCopyCleanUpAction {
     pub loose_copy_clean_up_object: LooseCopyCleanUpObject,
     pub now: Timestamp,
@@ -107,18 +126,29 @@ impl StartLooseCopyCleanUpAction {
         desktop_repository: &dyn DesktopRepository,
     ) -> laravel::Result<()> {
         let board_entity = ShowBoardAction { now: self.now }.handle(board_sources).await?;
-        let loose_copy_entity = board_entity
-            .loose_copies
-            .iter()
-            .find(|loose_copy_entity| {
-                loose_copy_entity.project == self.loose_copy_clean_up_object.project
-                    && loose_copy_entity.name == self.loose_copy_clean_up_object.name
-            })
-            .ok_or_else(|| laravel::abort(404))?;
+        let loose_copy_entity =
+            find_loose_copy(&board_entity.loose_copies, &self.loose_copy_clean_up_object.loose_copy)?;
         desktop_repository
-            .open_claude_link(&loose_copy_entity.clean_up_view().url)
+            .open_claude_link(
+                &loose_copy_entity
+                    .clean_up_launch_view(&self.loose_copy_clean_up_object.items)
+                    .url,
+            )
             .await
     }
+}
+
+/// Finds a loose working copy on the board by its project and folder name.
+fn find_loose_copy<'a>(
+    loose_copy_entities: &'a [LooseCopyEntity],
+    loose_copy_object: &LooseCopyObject,
+) -> laravel::Result<&'a LooseCopyEntity> {
+    loose_copy_entities
+        .iter()
+        .find(|loose_copy_entity| {
+            loose_copy_entity.project == loose_copy_object.project && loose_copy_entity.name == loose_copy_object.name
+        })
+        .ok_or_else(|| laravel::abort(404))
 }
 
 /// Opens a Code session in Claude Desktop.

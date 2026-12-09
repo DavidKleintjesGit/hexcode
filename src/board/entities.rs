@@ -65,6 +65,8 @@ pub struct LooseCopyEntity {
     pub folder: String,
     /// The project's own folder.
     pub project_folder: Option<String>,
+    /// The address Herd serves the working copy at, when it has a site.
+    pub site_url: Option<String>,
     pub state: CardStateDecisionObject,
 }
 
@@ -82,7 +84,8 @@ pub struct LooseCopyView {
     pub folder: String,
     pub status: String,
     pub tone: &'static str,
-    pub clean_up: ClaudeLaunchView,
+    /// The clean-up page of this working copy.
+    pub clean_up_url: String,
 }
 
 #[derive(Serialize)]
@@ -104,6 +107,8 @@ pub struct CardView {
     pub tone: &'static str,
     /// The card's place when the board is sorted by colour; lower is more pressing.
     pub urgency: u8,
+    /// The project's own folder, where the branch is checked out when the card has no working copy.
+    pub project_folder: Option<String>,
     pub branch: String,
     pub target: String,
     pub copy: Option<CopyView>,
@@ -410,6 +415,7 @@ impl CardEntity {
             }),
             branch: self.branch.clone(),
             target: self.target.clone(),
+            project_folder: self.project_folder.clone(),
             copy: self.copy.as_ref().map(|copy_entity| CopyView {
                 folder: copy_entity.folder.clone(),
                 is_main: copy_entity.is_main,
@@ -465,16 +471,64 @@ impl CardEntity {
 }
 
 impl LooseCopyEntity {
-    /// The prompt and Claude Desktop link that clean this working copy up, from the project's folder.
-    pub fn clean_up_view(&self) -> ClaudeLaunchView {
-        ClaudeLaunchView::new(
-            format!(
-                "Ruim de werkkopie {} op ({}, branch {}), en de lokale branch als die gemerged is. Controleer eerst dat er niets ongecommit of ongepusht is.",
-                self.folder, self.project, self.branch
-            ),
-            self.project_folder.as_deref(),
-            None,
+    /// Everything of this working copy a clean-up can remove, each with what removing it would cost.
+    fn clean_up_items(&self) -> Vec<CleanUpItemView> {
+        clean_up_item_views(
+            &self.state.checks,
+            Some((self.folder.as_str(), self.site_url.as_deref())),
+            &self.branch,
+            true,
+            true,
         )
+    }
+
+    fn clean_up_heading(&self) -> String {
+        format!(
+            "Ruim van de losse werkkopie {} ({}) precies dit op, en niets anders:",
+            self.name, self.project
+        )
+    }
+
+    fn context(&self) -> Vec<String> {
+        vec![
+            format!("Werkkopie: {}", self.folder),
+            format!("Branch: {}", self.branch),
+        ]
+    }
+
+    pub fn clean_up_page_view(&self) -> CleanUpPageView {
+        CleanUpPageView {
+            key: self.name.clone(),
+            project: self.project.clone(),
+            title: self.branch.clone(),
+            heading: self.clean_up_heading(),
+            closing: CardEntity::clean_up_closing(),
+            context: self.context(),
+            items: self.clean_up_items(),
+            session_id: None,
+            session: None,
+            found: "Gevonden voor deze werkkopie",
+            nothing_found: "Er staat niets van deze werkkopie op je schijf of op Bitbucket.",
+            loose_copy: Some(self.name.clone()),
+        }
+    }
+
+    /// The Claude session that removes the chosen things of this working copy, in the project's folder.
+    pub fn clean_up_launch_view(&self, items: &[CleanUpItemEnum]) -> ClaudeLaunchView {
+        let chosen: Vec<String> = self
+            .clean_up_items()
+            .into_iter()
+            .filter(|item_view| items.contains(&item_view.item))
+            .map(|item_view| format!("- {}", item_view.instruction))
+            .collect();
+        let prompt = format!(
+            "{}\n{}\n\n{}\n\n{}",
+            self.clean_up_heading(),
+            chosen.join("\n"),
+            CardEntity::clean_up_closing(),
+            self.context().join("\n")
+        );
+        ClaudeLaunchView::new(prompt, self.project_folder.as_deref(), None)
     }
 }
 
@@ -497,7 +551,11 @@ impl BoardEntity {
                 folder: loose_copy_entity.folder.clone(),
                 status: loose_copy_entity.state.status.label(),
                 tone: loose_copy_entity.state.status.tone(),
-                clean_up: loose_copy_entity.clean_up_view(),
+                clean_up_url: format!(
+                    "/opgeruimde-kopieen/create?project={}&name={}",
+                    urlencoding::encode(&loose_copy_entity.project),
+                    urlencoding::encode(&loose_copy_entity.name)
+                ),
             })
             .collect()
     }
@@ -624,6 +682,11 @@ pub struct CleanUpPageView {
     /// The ticket's most recent Claude session, which gets the prompt when there is one.
     pub session_id: Option<String>,
     pub session: Option<String>,
+    /// The heading above what was found, and the line shown when nothing was.
+    pub found: &'static str,
+    pub nothing_found: &'static str,
+    /// The folder name of the loose working copy this page is for; `None` on a card's page.
+    pub loose_copy: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -636,6 +699,101 @@ pub struct CleanUpItemView {
     pub tone: &'static str,
     pub chosen: bool,
     pub instruction: String,
+}
+
+/// Everything a clean-up can remove of one piece of work, each with what removing it would cost: the working copy
+/// (its folder and site address) when there is one, the branch on disk, and the branch on origin when it can be
+/// there.
+fn clean_up_item_views(
+    checks: &[CardCheckEnum],
+    copy: Option<(&str, Option<&str>)>,
+    branch: &str,
+    branch_on_disk: bool,
+    branch_can_be_on_remote: bool,
+) -> Vec<CleanUpItemView> {
+    let count = |pick: fn(&CardCheckEnum) -> Option<u32>| checks.iter().find_map(pick).unwrap_or(0);
+    let changed_files = count(|check| match check {
+        CardCheckEnum::Changed(files) => Some(*files),
+        _ => None,
+    });
+    let unpushed = count(|check| match check {
+        CardCheckEnum::Unpushed(commits) => Some(*commits),
+        _ => None,
+    });
+    let merged_into = checks.iter().find_map(|check| match check {
+        CardCheckEnum::Merged { target } => Some(target.clone()),
+        _ => None,
+    });
+    let pull_request_open = checks
+        .iter()
+        .any(|check| matches!(check, CardCheckEnum::PullRequestOpen { .. }));
+    let never_pushed = checks.contains(&CardCheckEnum::NeverPushed);
+    let checked_out_in_project = checks.contains(&CardCheckEnum::CheckedOutInProject);
+
+    let mut found: Vec<(CleanUpItemEnum, &'static str, String, String)> = Vec::new();
+    if let Some((folder, site_url)) = copy {
+        found.push((
+            CleanUpItemEnum::Copy,
+            "Werkkopie",
+            folder.to_owned(),
+            format!("de werkkopie {folder} (git worktree remove)"),
+        ));
+        if let Some(site_url) = site_url {
+            let host = site_url
+                .split("://")
+                .nth(1)
+                .unwrap_or(site_url)
+                .trim_end_matches('/')
+                .to_owned();
+            let name = host.trim_end_matches(".test").to_owned();
+            found.push((
+                CleanUpItemEnum::Site,
+                "Herd-site",
+                host,
+                format!("de Herd-site {name} (herd unlink {name})"),
+            ));
+        }
+    }
+    if branch_on_disk {
+        found.push((
+            CleanUpItemEnum::LocalBranch,
+            "Lokale branch",
+            branch.to_owned(),
+            format!("de lokale branch {branch}"),
+        ));
+    }
+    if branch_can_be_on_remote && !never_pushed {
+        found.push((
+            CleanUpItemEnum::RemoteBranch,
+            "Branch op Bitbucket",
+            format!("origin/{branch}"),
+            format!("de branch {branch} op origin"),
+        ));
+    }
+
+    found
+        .into_iter()
+        .map(|(item, label, name, instruction)| {
+            let decision: CleanUpItemDecisionEnum = CleanUpItemPolicy.decide(CleanUpItemFactsObject {
+                item,
+                changed_files,
+                unpushed,
+                never_pushed,
+                checked_out_in_project,
+                pull_request_open,
+                merged_into: merged_into.clone(),
+            });
+            CleanUpItemView {
+                item,
+                label,
+                name,
+                warning: decision.label(),
+                tone: decision.tone(),
+                chosen: decision.chosen(),
+                instruction,
+            }
+        })
+        .collect()
 }
 
 impl CardEntity {
@@ -726,94 +884,15 @@ impl CardEntity {
 
     /// Everything of the card's work a clean-up can remove, each with what removing it would cost.
     fn clean_up_items(&self) -> Vec<CleanUpItemView> {
-        let checks = &self.state.checks;
-        let count = |pick: fn(&CardCheckEnum) -> Option<u32>| checks.iter().find_map(pick).unwrap_or(0);
-        let changed_files = count(|check| match check {
-            CardCheckEnum::Changed(files) => Some(*files),
-            _ => None,
-        });
-        let unpushed = count(|check| match check {
-            CardCheckEnum::Unpushed(commits) => Some(*commits),
-            _ => None,
-        });
-        let merged_into = checks.iter().find_map(|check| match check {
-            CardCheckEnum::Merged { target } => Some(target.clone()),
-            _ => None,
-        });
-        let pull_request_open = checks
-            .iter()
-            .any(|check| matches!(check, CardCheckEnum::PullRequestOpen { .. }));
-        let never_pushed = checks.contains(&CardCheckEnum::NeverPushed);
-        let checked_out_in_project = checks.contains(&CardCheckEnum::CheckedOutInProject);
-        let branch_on_disk = self.copy.is_some() || checks.contains(&CardCheckEnum::LocalBranch);
-        let branch_on_remote = !never_pushed && (self.pull_request_url.is_some() || branch_on_disk);
+        let branch_on_disk = self.copy.is_some() || self.state.checks.contains(&CardCheckEnum::LocalBranch);
         let copy = self.copy.as_ref().filter(|copy_entity| !copy_entity.is_main);
-        let branch = &self.branch;
-
-        let mut found: Vec<(CleanUpItemEnum, &'static str, String, String)> = Vec::new();
-        if let Some(copy_entity) = copy {
-            found.push((
-                CleanUpItemEnum::Copy,
-                "Werkkopie",
-                copy_entity.folder.clone(),
-                format!("de werkkopie {} (git worktree remove)", copy_entity.folder),
-            ));
-            if let Some(site_url) = &copy_entity.site_url {
-                let host = site_url
-                    .split("://")
-                    .nth(1)
-                    .unwrap_or(site_url)
-                    .trim_end_matches('/')
-                    .to_owned();
-                let name = host.trim_end_matches(".test").to_owned();
-                found.push((
-                    CleanUpItemEnum::Site,
-                    "Herd-site",
-                    host,
-                    format!("de Herd-site {name} (herd unlink {name})"),
-                ));
-            }
-        }
-        if branch_on_disk {
-            found.push((
-                CleanUpItemEnum::LocalBranch,
-                "Lokale branch",
-                branch.clone(),
-                format!("de lokale branch {branch}"),
-            ));
-        }
-        if branch_on_remote {
-            found.push((
-                CleanUpItemEnum::RemoteBranch,
-                "Branch op Bitbucket",
-                format!("origin/{branch}"),
-                format!("de branch {branch} op origin"),
-            ));
-        }
-
-        found
-            .into_iter()
-            .map(|(item, label, name, instruction)| {
-                let decision: CleanUpItemDecisionEnum = CleanUpItemPolicy.decide(CleanUpItemFactsObject {
-                    item,
-                    changed_files,
-                    unpushed,
-                    never_pushed,
-                    checked_out_in_project,
-                    pull_request_open,
-                    merged_into: merged_into.clone(),
-                });
-                CleanUpItemView {
-                    item,
-                    label,
-                    name,
-                    warning: decision.label(),
-                    tone: decision.tone(),
-                    chosen: decision.chosen(),
-                    instruction,
-                }
-            })
-            .collect()
+        clean_up_item_views(
+            &self.state.checks,
+            copy.map(|copy_entity| (copy_entity.folder.as_str(), copy_entity.site_url.as_deref())),
+            &self.branch,
+            branch_on_disk,
+            self.pull_request_url.is_some() || branch_on_disk,
+        )
     }
 
     fn clean_up_heading(&self) -> String {
@@ -835,6 +914,9 @@ impl CardEntity {
             items: self.clean_up_items(),
             session_id: self.session.as_ref().map(|session_entity| session_entity.id.0.clone()),
             session: self.session.as_ref().map(|session_entity| session_entity.title.clone()),
+            found: "Gevonden voor dit ticket",
+            nothing_found: "Er staat niets van dit ticket op je schijf of op Bitbucket.",
+            loose_copy: None,
         }
     }
 

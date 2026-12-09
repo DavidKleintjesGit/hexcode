@@ -7,15 +7,7 @@ import Rune from '@/components/Rune';
 import Select from '@/components/Select';
 import Sorter from '@/components/Sorter';
 import { toneClasses } from '@/components/tone';
-import {
-    cleanUpLooseCopy,
-    continueSession,
-    copyPrompt,
-    openCardFolder,
-    openSession,
-    startClaude,
-    openInGitKraken,
-} from '@/desktop';
+import { continueSession, copyPrompt, openCardFolder, openSession, startClaude, openInGitKraken } from '@/desktop';
 import { archiveCard, restoreCard } from '@/archive';
 import { legacyPreference, saveBoardPreference } from '@/preference';
 import AppLayout from '@/layouts/AppLayout';
@@ -375,15 +367,14 @@ export default function Index({
                                                 {looseCopy.branch} · {looseCopy.status}
                                             </span>
                                         </div>
-                                        <button
-                                            type="button"
-                                            onClick={() => cleanUpLooseCopy(looseCopy.project, looseCopy.name)}
-                                            title="Opruimen met Claude"
-                                            aria-label={`${looseCopy.name} opruimen met Claude`}
+                                        <Link
+                                            href={looseCopy.cleanUpUrl}
+                                            title="Opruimen"
+                                            aria-label={`${looseCopy.name} opruimen`}
                                             className="grid size-8 shrink-0 place-items-center rounded-lg text-red hover:bg-red/10"
                                         >
                                             <Icon name="flame" size={15} />
-                                        </button>
+                                        </Link>
                                     </div>
                                 ))}
                             </div>
@@ -832,6 +823,17 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                                         Claude roept er een op in de map van het project.
                                     </span>
                                 </div>
+                                {card.projectFolder && (
+                                    <button
+                                        type="button"
+                                        onClick={() => openInGitKraken(card.key)}
+                                        title={card.projectFolder}
+                                        className="flex h-10 items-center gap-2 rounded-[10px] border border-line px-3.5 text-sm font-medium"
+                                    >
+                                        <Icon name="board" size={15} />
+                                        Open in GitKraken
+                                    </button>
+                                )}
                                 {card.canSummon && (
                                     <Link
                                         href={`/oproepen/${encodeURIComponent(card.key)}`}

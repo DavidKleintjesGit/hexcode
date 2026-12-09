@@ -53,8 +53,10 @@ export default function Create({ dismissal }: { dismissal: Dismissal }) {
             return;
         }
         router.post(
-            '/opruimen',
-            { card: dismissal.key, items: chosen },
+            dismissal.looseCopy ? '/opgeruimde-kopieen' : '/opruimen',
+            dismissal.looseCopy
+                ? { project: dismissal.project, name: dismissal.looseCopy, items: chosen }
+                : { card: dismissal.key, items: chosen },
             {
                 preserveScroll: true,
                 preserveState: true,
@@ -96,12 +98,10 @@ export default function Create({ dismissal }: { dismissal: Dismissal }) {
 
                     <div className="flex flex-col">
                         <h2 className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">
-                            Gevonden voor dit ticket
+                            {dismissal.found}
                         </h2>
                         {dismissal.items.length === 0 && (
-                            <p className="text-[13.5px] text-muted">
-                                Er staat niets van dit ticket op je schijf of op Bitbucket.
-                            </p>
+                            <p className="text-[13.5px] text-muted">{dismissal.nothingFound}</p>
                         )}
                         {dismissal.items.map((item) => (
                             <RuneOption

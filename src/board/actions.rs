@@ -359,6 +359,9 @@ impl BuildBoardAction {
                 branch: working_copy_entity.branch.clone(),
                 folder: working_copy_entity.path.to_string_lossy().replace('/', "\\"),
                 project_folder: project_entities.folder_of(&working_copy_entity.project),
+                site_url: site_entities
+                    .for_folder(&working_copy_entity.path)
+                    .map(|site_entity| site_entity.url.clone()),
                 state: CardStatePolicy.decide(CardStateFactsObject {
                     column: CardColumnEnum::Busy,
                     ticket_status: None,

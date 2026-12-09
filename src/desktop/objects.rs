@@ -25,7 +25,29 @@ impl From<ClaudeStartInput> for ClaudeStartObject {
     }
 }
 
-/// A loose working copy to start a clean-up session for, as the board sends it.
+/// A loose working copy whose clean-up page is asked for.
+#[laravel::query]
+pub struct LooseCopyInput {
+    project: String,
+    name: String,
+}
+
+/// A loose working copy, by its project and folder name.
+pub struct LooseCopyObject {
+    pub project: String,
+    pub name: String,
+}
+
+impl From<LooseCopyInput> for LooseCopyObject {
+    fn from(input: LooseCopyInput) -> Self {
+        Self {
+            project: input.project,
+            name: input.name,
+        }
+    }
+}
+
+/// What to clean up of a loose working copy, as its clean-up page sends it.
 #[laravel::input]
 #[validate(anyone)]
 pub struct LooseCopyCleanUpInput {
@@ -33,19 +55,23 @@ pub struct LooseCopyCleanUpInput {
     project: String,
     #[validate(required)]
     name: String,
+    items: Vec<CleanUpItemEnum>,
 }
 
-/// A loose working copy to start a clean-up session for, by its project and folder name.
+/// What to clean up of a loose working copy.
 pub struct LooseCopyCleanUpObject {
-    pub project: String,
-    pub name: String,
+    pub loose_copy: LooseCopyObject,
+    pub items: Vec<CleanUpItemEnum>,
 }
 
 impl From<LooseCopyCleanUpInput> for LooseCopyCleanUpObject {
     fn from(input: LooseCopyCleanUpInput) -> Self {
         Self {
-            project: input.project,
-            name: input.name,
+            loose_copy: LooseCopyObject {
+                project: input.project,
+                name: input.name,
+            },
+            items: input.items,
         }
     }
 }

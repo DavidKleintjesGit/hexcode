@@ -50,20 +50,6 @@ export function startClaude(cardKey: string, task: string): void {
     );
 }
 
-/** Starts a new Claude Desktop session that cleans up a loose working copy. */
-export function cleanUpLooseCopy(project: string, name: string): void {
-    toast(`De opruimopdracht voor ${name} staat klaar in Claude: druk daar op Enter om te starten`);
-    router.post(
-        '/opgeruimde-kopieen',
-        { project, name },
-        {
-            preserveScroll: true,
-            preserveState: true,
-            onError: () => toast('Claude kon niet gestart worden'),
-        },
-    );
-}
-
 /** Opens the folder a card's work lies in, in GitKraken: its own tab, made when it has none. */
 export function openInGitKraken(cardKey: string): void {
     router.post(

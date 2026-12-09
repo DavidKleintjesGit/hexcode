@@ -19,6 +19,7 @@ pub fn routes(route: &mut Router) {
     route.post("/gestarte-sessies", claude_starts::store);
     route.post("/gearchiveerde-kaarten", archived_cards::store);
     route.post("/teruggezette-kaarten", restored_cards::store);
+    route.get("/opgeruimde-kopieen/create", loose_copy_clean_ups::create);
     route.post("/opgeruimde-kopieen", loose_copy_clean_ups::store);
     route.get("/zoeken", search::index);
     route.get("/spreukenboek", spellbook::index);
