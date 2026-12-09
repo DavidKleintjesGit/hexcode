@@ -60,4 +60,11 @@ pub trait WorktreeRepository: Send + Sync {
         target: &CommitHash,
         source: &CommitHash,
     ) -> laravel::Result<bool>;
+
+    /// Those of these names that exist as a file or folder directly in a project folder.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the folder cannot be read.
+    async fn present_entries(&self, project_path: &Path, names: &[&'static str]) -> laravel::Result<Vec<&'static str>>;
 }

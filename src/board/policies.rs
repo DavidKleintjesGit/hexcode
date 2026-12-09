@@ -760,30 +760,90 @@ impl SummonOptionEnum {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    /// The files and folders in the project folder the option copies or needs; empty when it needs none.
+    pub fn sources(self) -> &'static [&'static str] {
         match self {
-            Self::Env => ".env en .env.testing",
-            Self::AiRules => ".ai/ met de rules",
-            Self::LocalSettings => "CLAUDE.local.md en auth.json",
-            Self::Composer => "composer install",
-            Self::Npm => "npm ci en npm run build",
-            Self::StorageLink => "storage:link",
-            Self::HerdLink => "Site koppelen",
-            Self::HerdSettings => "PHP-versie en https uit herd.yml",
+            Self::Env => &[".env", ".env.testing"],
+            Self::AiRules => &[".ai"],
+            Self::LocalSettings => &["CLAUDE.local.md", "auth.json"],
+            Self::Composer => &["composer.json"],
+            Self::Npm => &["package.json"],
+            Self::StorageLink => &["artisan"],
+            Self::HerdLink => &[],
+            Self::HerdSettings => &["herd.yml"],
         }
     }
 
-    /// The line the option adds to the prompt; `site` is the name Herd serves the copy under.
-    pub fn instruction(self, site: &str) -> String {
+    /// The option's name on the summon page; `files` are the sources the project has.
+    pub fn label(self, files: &[&str]) -> String {
         match self {
-            Self::Env => "Kopieer .env en .env.testing uit de projectmap.".to_owned(),
+            Self::Env | Self::LocalSettings => files.join(" en "),
+            Self::AiRules => ".ai/ met de rules".to_owned(),
+            Self::Composer => "composer install".to_owned(),
+            Self::Npm => "npm ci en npm run build".to_owned(),
+            Self::StorageLink => "storage:link".to_owned(),
+            Self::HerdLink => "Site koppelen".to_owned(),
+            Self::HerdSettings => "PHP-versie en https uit herd.yml".to_owned(),
+        }
+    }
+
+    /// The line the option adds to the prompt; `site` is the name Herd serves the copy under, `files` are
+    /// the sources the project has.
+    pub fn instruction(self, site: &str, files: &[&str]) -> String {
+        match self {
+            Self::Env | Self::LocalSettings => format!("Kopieer {} uit de projectmap.", files.join(" en ")),
             Self::AiRules => "Kopieer de map .ai/ met de rules.".to_owned(),
-            Self::LocalSettings => "Kopieer CLAUDE.local.md en auth.json.".to_owned(),
             Self::Composer => "Draai composer install.".to_owned(),
             Self::Npm => "Draai npm ci en npm run build.".to_owned(),
             Self::StorageLink => "Draai php artisan storage:link.".to_owned(),
             Self::HerdLink => format!("Koppel de map in Herd als {site}."),
             Self::HerdSettings => "Zet de PHP-versie en https zoals herd.yml ze vraagt.".to_owned(),
+        }
+    }
+}
+
+/// What is known about one summon option in the card's project folder.
+pub struct SummonOptionFactsObject {
+    pub option: SummonOptionEnum,
+    /// Those of the option's sources that exist in the project folder; `None` when the folder was not
+    /// looked at.
+    pub present_sources: Option<Vec<&'static str>>,
+}
+
+/// Whether the summon page offers an option, and with which of its sources.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SummonOptionDecisionEnum {
+    /// The project has what the option needs; it names these sources.
+    Offered(Vec<&'static str>),
+    /// The project has none of the option's sources.
+    Absent,
+    /// The project folder was not looked at; the option names every source it can have.
+    Unchecked,
+}
+
+impl SummonOptionDecisionEnum {
+    /// The sources the option names when offered; `None` when it is not offered.
+    pub fn files(&self, option: SummonOptionEnum) -> Option<Vec<&'static str>> {
+        match self {
+            Self::Offered(files) => Some(files.clone()),
+            Self::Absent => None,
+            Self::Unchecked => Some(option.sources().to_vec()),
+        }
+    }
+}
+
+/// Decides whether a summon option fits the project: an option that needs sources is offered only when the
+/// project has at least one of them.
+pub struct SummonOptionPolicy;
+
+impl SummonOptionPolicy {
+    pub fn decide(&self, facts: SummonOptionFactsObject) -> SummonOptionDecisionEnum {
+        match facts.present_sources {
+            None => SummonOptionDecisionEnum::Unchecked,
+            Some(present_sources) if present_sources.is_empty() && !facts.option.sources().is_empty() => {
+                SummonOptionDecisionEnum::Absent
+            }
+            Some(present_sources) => SummonOptionDecisionEnum::Offered(present_sources),
         }
     }
 }

@@ -5,7 +5,7 @@ use crate::archive::entities::{CardArchiveEntityCollection, CardArchiveView};
 use crate::board::policies::{
     BuildOutcomeEnum, CardCheckEnum, CardColumnEnum, CardNextStepEnum, CardStateDecisionObject, CardStatusEnum,
     CardTaskEnum, CleanUpItemDecisionEnum, CleanUpItemEnum, CleanUpItemFactsObject, CleanUpItemPolicy, ReviewRoundEnum,
-    SummonKindEnum, SummonOptionEnum,
+    SummonKindEnum, SummonOptionDecisionEnum, SummonOptionEnum,
 };
 use crate::labels::age_label;
 use crate::pull_request::entities::PullRequestId;
@@ -664,7 +664,7 @@ pub struct SummonPageView {
 pub struct SummonOptionView {
     pub option: SummonOptionEnum,
     pub group: &'static str,
-    pub label: &'static str,
+    pub label: String,
     pub instruction: String,
 }
 
@@ -830,7 +830,10 @@ impl CardEntity {
         )
     }
 
-    pub fn summon_page_view(&self) -> SummonPageView {
+    pub fn summon_page_view(
+        &self,
+        option_decisions: &[(SummonOptionEnum, SummonOptionDecisionEnum)],
+    ) -> SummonPageView {
         let site = self.site_name();
         SummonPageView {
             key: self.key.0.clone(),
@@ -842,13 +845,16 @@ impl CardEntity {
             copy_heading: self.copy_heading(),
             branch_prompt: self.branch_prompt(),
             context: self.context(),
-            options: SummonOptionEnum::ALL
+            options: option_decisions
                 .iter()
-                .map(|option| SummonOptionView {
-                    option: *option,
-                    group: option.group(),
-                    label: option.label(),
-                    instruction: option.instruction(&site),
+                .filter_map(|(option, option_decision)| {
+                    let files = option_decision.files(*option)?;
+                    Some(SummonOptionView {
+                        option: *option,
+                        group: option.group(),
+                        label: option.label(&files),
+                        instruction: option.instruction(&site, &files),
+                    })
                 })
                 .collect(),
             site,
@@ -858,17 +864,26 @@ impl CardEntity {
     }
 
     /// The Claude session that summons this card's work as chosen on the summon page, in the project's folder.
-    pub fn summon_launch_view(&self, kind: SummonKindEnum, options: &[SummonOptionEnum]) -> ClaudeLaunchView {
+    /// Options the project has no sources for stay out of the prompt.
+    pub fn summon_launch_view(
+        &self,
+        kind: SummonKindEnum,
+        options: &[SummonOptionEnum],
+        option_decisions: &[(SummonOptionEnum, SummonOptionDecisionEnum)],
+    ) -> ClaudeLaunchView {
         let context = self.context().join("\n");
         let prompt = match kind {
             SummonKindEnum::Branch => format!("{}\n\n{context}", self.branch_prompt()),
             SummonKindEnum::Copy => {
                 let site = self.site_name();
                 let lines = |chosen: bool| -> Vec<String> {
-                    SummonOptionEnum::ALL
+                    option_decisions
                         .iter()
-                        .filter(|option| options.contains(option) == chosen)
-                        .map(|option| format!("- {}", option.instruction(&site)))
+                        .filter(|(option, _)| options.contains(option) == chosen)
+                        .filter_map(|(option, option_decision)| {
+                            let files = option_decision.files(*option)?;
+                            Some(format!("- {}", option.instruction(&site, &files)))
+                        })
                         .collect()
                 };
                 let mut prompt = format!("{}\n\nDoe:\n{}", self.copy_heading(), lines(true).join("\n"));

@@ -33,6 +33,16 @@ async fn git_worktree_repository(sources: Section<Sources>) -> laravel::Result<G
 
 #[async_trait]
 impl WorktreeRepository for GitWorktreeRepository {
+    async fn present_entries(&self, project_path: &Path, names: &[&'static str]) -> laravel::Result<Vec<&'static str>> {
+        let mut present_names = Vec::new();
+        for name in names {
+            if tokio::fs::try_exists(project_path.join(name)).await? {
+                present_names.push(*name);
+            }
+        }
+        Ok(present_names)
+    }
+
     fn is_connected(&self) -> bool {
         self.sites_path.is_dir()
     }

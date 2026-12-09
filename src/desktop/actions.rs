@@ -1,3 +1,5 @@
+use crate::board::policies::{SummonOptionDecisionEnum, SummonOptionEnum, SummonOptionFactsObject, SummonOptionPolicy};
+use crate::worktree::repositories::WorktreeRepository;
 use std::path::Path;
 
 use laravel::time::Timestamp;
@@ -187,9 +189,11 @@ impl ShowSummonPageAction {
     ///
     /// Returns a 404 when the board has no such card, and an error when the board cannot be built.
     pub async fn handle(self, board_sources: BoardSourcesObject<'_>) -> laravel::Result<SummonPageView> {
+        let worktree_repository = board_sources.worktree_repository;
         let board_entity = ShowBoardAction { now: self.now }.handle(board_sources).await?;
         let card_entity = find_card(&board_entity.cards, &self.key)?;
-        Ok(card_entity.summon_page_view())
+        let option_decisions = summon_option_decisions(worktree_repository, card_entity).await?;
+        Ok(card_entity.summon_page_view(&option_decisions))
     }
 }
 
@@ -208,6 +212,45 @@ impl ShowCleanUpPageAction {
         let card_entity = find_card(&board_entity.cards, &self.key)?;
         Ok(card_entity.clean_up_page_view())
     }
+}
+
+/// Decides for every summon option whether the card's project has what it needs, looking in the project folder.
+async fn summon_option_decisions(
+    worktree_repository: &dyn WorktreeRepository,
+    card_entity: &CardEntity,
+) -> laravel::Result<Vec<(SummonOptionEnum, SummonOptionDecisionEnum)>> {
+    let all_sources: Vec<&'static str> = SummonOptionEnum::ALL
+        .iter()
+        .flat_map(|option| option.sources().iter().copied())
+        .collect();
+    let present_names = match card_entity.project_folder.as_deref() {
+        Some(project_folder) => Some(
+            worktree_repository
+                .present_entries(Path::new(project_folder), &all_sources)
+                .await?,
+        ),
+        None => None,
+    };
+    Ok(SummonOptionEnum::ALL
+        .iter()
+        .map(|option| {
+            let present_sources = present_names.as_ref().map(|names| {
+                option
+                    .sources()
+                    .iter()
+                    .copied()
+                    .filter(|source| names.contains(source))
+                    .collect()
+            });
+            (
+                *option,
+                SummonOptionPolicy.decide(SummonOptionFactsObject {
+                    option: *option,
+                    present_sources,
+                }),
+            )
+        })
+        .collect())
 }
 
 /// Finds a card among the board's cards by its key.
@@ -234,9 +277,12 @@ impl StartSummonAction {
         board_sources: BoardSourcesObject<'_>,
         desktop_repository: &dyn DesktopRepository,
     ) -> laravel::Result<()> {
+        let worktree_repository = board_sources.worktree_repository;
         let board_entity = ShowBoardAction { now: self.now }.handle(board_sources).await?;
         let card_entity = find_card(&board_entity.cards, &self.summon_object.key)?;
-        let launch_view = card_entity.summon_launch_view(self.summon_object.kind, &self.summon_object.options);
+        let option_decisions = summon_option_decisions(worktree_repository, card_entity).await?;
+        let launch_view =
+            card_entity.summon_launch_view(self.summon_object.kind, &self.summon_object.options, &option_decisions);
         desktop_repository.open_claude_link(&launch_view.url).await
     }
 }
