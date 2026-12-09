@@ -19,6 +19,7 @@ pub mod session;
 pub mod spellbook;
 pub mod testing;
 pub mod ticket;
+pub mod ticks;
 pub mod worktree;
 
 pub use app::{configure, create};

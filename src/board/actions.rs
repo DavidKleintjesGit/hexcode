@@ -26,9 +26,6 @@ use crate::worktree::repositories::WorktreeRepository;
 /// How far back a merged pull request still shows in the done column.
 const MERGED_DAYS: i64 = 14;
 
-/// How long a built board is shown again before it is built anew; shorter than one fetch round.
-const SNAPSHOT_SECONDS: i64 = 5;
-
 /// The stores the board is built from.
 #[derive(Clone, Copy)]
 pub struct BoardSourcesObject<'a> {
@@ -39,7 +36,7 @@ pub struct BoardSourcesObject<'a> {
     pub session_repository: &'a dyn SessionRepository,
 }
 
-/// Shows the board: the one built in the last few seconds, or a new build.
+/// Shows the board as it was last built in the background, or builds it when there is none yet.
 pub struct ShowBoardAction {
     pub now: Timestamp,
 }
@@ -49,10 +46,23 @@ impl ShowBoardAction {
     ///
     /// Returns an error when the board cannot be built.
     pub async fn handle(self, sources: BoardSourcesObject<'_>) -> laravel::Result<Arc<BoardEntity>> {
-        let fresh_since = Timestamp::from_second(self.now.as_second() - SNAPSHOT_SECONDS)?;
-        if let Some(board_entity) = sources.snapshot_repository.latest_since(fresh_since) {
+        if let Some(board_entity) = sources.snapshot_repository.latest() {
             return Ok(board_entity);
         }
+        RefreshBoardAction { now: self.now }.handle(sources).await
+    }
+}
+
+/// Builds the board anew from every source and keeps it as the latest.
+pub struct RefreshBoardAction {
+    pub now: Timestamp,
+}
+
+impl RefreshBoardAction {
+    /// # Errors
+    ///
+    /// Returns an error when the board cannot be built.
+    pub async fn handle(self, sources: BoardSourcesObject<'_>) -> laravel::Result<Arc<BoardEntity>> {
         let board_entity = Arc::new(
             BuildBoardAction { now: self.now }
                 .handle(
@@ -63,7 +73,7 @@ impl ShowBoardAction {
                 )
                 .await?,
         );
-        sources.snapshot_repository.keep(Arc::clone(&board_entity), self.now);
+        sources.snapshot_repository.keep(Arc::clone(&board_entity));
         Ok(board_entity)
     }
 }

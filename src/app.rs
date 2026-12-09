@@ -1,9 +1,11 @@
 use laravel::foundation::ApplicationBuilder;
+use laravel::prelude::*;
 use laravel::{Application, inertia, model};
 
 use crate::http::middleware::{HandleInertiaRequests, example_middleware};
 use crate::models::User;
 use crate::routes;
+use crate::ticks;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
@@ -20,6 +22,13 @@ pub fn configure() -> ApplicationBuilder {
                 .api(routes::api::routes)
                 .channels(routes::channels::routes)
                 .health("/up");
+        })
+        .with_ticks(|ticks, _| {
+            ticks
+                .every(10.seconds(), ticks::refresh_board)
+                .name("refresh-board")
+                .immediately()
+                .when(|host| host.is_server());
         })
         .with_middleware(|middleware, _| {
             middleware.web(|web| {
