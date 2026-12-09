@@ -10,6 +10,7 @@ pub mod http;
 pub mod labels;
 pub mod listeners;
 pub mod models;
+pub mod preference;
 pub mod pull_request;
 pub mod review;
 pub mod routes;

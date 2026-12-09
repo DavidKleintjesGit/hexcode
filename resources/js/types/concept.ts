@@ -207,3 +207,12 @@ export interface Signal {
     url: string | null;
     task: CardTask | null;
 }
+
+/** How the user last left the board: project filter, toggles, sort keys and narrow-screen column. */
+export interface BoardPreference {
+    project: string;
+    sort: string[];
+    onlyMine: boolean;
+    showArchived: boolean;
+    column: string;
+}

@@ -1,0 +1,1 @@
+pub mod storage_board_preference_repository;

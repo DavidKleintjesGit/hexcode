@@ -17,9 +17,18 @@ import {
     openInGitKraken,
 } from '@/desktop';
 import { archiveCard, restoreCard } from '@/archive';
+import { legacyPreference, saveBoardPreference } from '@/preference';
 import AppLayout from '@/layouts/AppLayout';
 import { toast } from '@/toast';
-import type { Card, ClaudeLaunch, Column, LooseCopy, Next, Signal as SignalType } from '@/types/concept';
+import type {
+    BoardPreference,
+    Card,
+    ClaudeLaunch,
+    Column,
+    LooseCopy,
+    Next,
+    Signal as SignalType,
+} from '@/types/concept';
 
 const orders: Record<string, (first: Card, second: Card) => number> = {
     kleur: (first, second) => first.urgency - second.urgency,
@@ -36,35 +45,28 @@ const nextClasses: Record<string, string> = {
     magic: 'fx-call border-accent/50 bg-soft text-accent-ink',
 };
 
-export default function Index({ columns, looseCopies }: { columns: Column[]; looseCopies: LooseCopy[] }) {
+export default function Index({
+    columns,
+    looseCopies,
+    preference,
+}: {
+    columns: Column[];
+    looseCopies: LooseCopy[];
+    preference: BoardPreference | null;
+}) {
     const [search, setSearch] = useState('');
-    const [project, setProject] = useState('');
-    const [order, setOrder] = useState<string[]>(() => {
-        if (typeof window === 'undefined') {
-            return ['kleur', 'prioriteit', 'ticket'];
-        }
-        try {
-            const stored: unknown = JSON.parse(localStorage.getItem('hexcode:board-sort') ?? 'null');
-            if (Array.isArray(stored)) {
-                return stored.filter((key): key is string => typeof key === 'string' && key in orders);
-            }
-        } catch {
-            // An unreadable stored order falls back to the default one.
-        }
-        const single = localStorage.getItem('hexcode:board-order');
-        return single === null ? ['kleur', 'prioriteit', 'ticket'] : [single].filter((key) => key in orders);
-    });
-    const chooseOrder = (chosen: string[]) => {
-        setOrder(chosen);
-        localStorage.setItem('hexcode:board-sort', JSON.stringify(chosen));
+    const [kept, setKept] = useState<BoardPreference>(() => preference ?? legacyPreference());
+    const keep = (change: Partial<BoardPreference>) => {
+        const next = { ...kept, ...change };
+        setKept(next);
+        saveBoardPreference(next);
     };
-    const [chosenColumn, setChosenColumn] = useState(() =>
-        typeof window === 'undefined' ? '' : (localStorage.getItem('hexcode:board-column') ?? ''),
-    );
-    const chooseColumn = (name: string) => {
-        setChosenColumn(name);
-        localStorage.setItem('hexcode:board-column', name);
-    };
+    const project = kept.project;
+    const setProject = (chosen: string) => keep({ project: chosen });
+    const order = kept.sort.filter((key) => key in orders);
+    const chooseOrder = (chosen: string[]) => keep({ sort: chosen });
+    const chosenColumn = kept.column;
+    const chooseColumn = (name: string) => keep({ column: name });
     const narrowColumn = columns.some((column) => column.name === chosenColumn) ? chosenColumn : columns[0]?.name;
     const [openKey, setOpenKey] = useState<string | null>(() =>
         typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('kaart'),
@@ -75,8 +77,12 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
         window.addEventListener('hexcode:open-card', openChosen);
         return () => window.removeEventListener('hexcode:open-card', openChosen);
     }, []);
-    const [onlyMine, setOnlyMine] = useState(false);
-    const [showArchived, setShowArchived] = useState(false);
+    const onlyMine = kept.onlyMine;
+    const setOnlyMine = (update: boolean | ((current: boolean) => boolean)) =>
+        keep({ onlyMine: typeof update === 'function' ? update(kept.onlyMine) : update });
+    const showArchived = kept.showArchived;
+    const setShowArchived = (update: boolean | ((current: boolean) => boolean)) =>
+        keep({ showArchived: typeof update === 'function' ? update(kept.showArchived) : update });
     const [looseOpen, setLooseOpen] = useState(false);
 
     const closeCard = () => {
