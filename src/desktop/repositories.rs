@@ -2,7 +2,7 @@ use std::path::Path;
 
 use async_trait::async_trait;
 
-use crate::session::entities::CliSessionId;
+use crate::session::entities::SessionId;
 
 #[async_trait]
 pub trait DesktopRepository: Send + Sync {
@@ -13,12 +13,12 @@ pub trait DesktopRepository: Send + Sync {
     /// Returns an error when Explorer cannot be started.
     async fn open_folder(&self, folder: &Path) -> laravel::Result<()>;
 
-    /// Opens a Code session in Claude Desktop through the Claude CLI.
+    /// Opens a Code session in Claude Desktop through its `claude://code/continue` link.
     ///
     /// # Errors
     ///
-    /// Returns an error when the Claude CLI cannot be started or exits with an error.
-    async fn open_session(&self, cli_session_id: &CliSessionId, folder: &Path) -> laravel::Result<()>;
+    /// Returns an error when Windows' link handler cannot be started.
+    async fn open_session(&self, session_id: &SessionId) -> laravel::Result<()>;
 
     /// Hands a `claude://` link to Windows, which opens it in Claude Desktop.
     ///

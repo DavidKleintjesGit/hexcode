@@ -276,9 +276,6 @@ impl BuildBoardAction {
             .into_iter()
             .map(|gathered_card| {
                 let session_entity = session_entities.0.iter().find(|session_entity| {
-                    if session_entity.cli_session_id.is_none() {
-                        return false;
-                    }
                     let in_copy = gathered_card.working_copy.is_some_and(|working_copy_entity| {
                         !working_copy_entity.is_main
                             && session_entity.project.as_deref() == Some(working_copy_entity.project.as_str())

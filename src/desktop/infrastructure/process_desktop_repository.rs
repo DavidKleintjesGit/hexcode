@@ -5,7 +5,7 @@ use laravel::container::singleton;
 use laravel::process::Process;
 
 use crate::desktop::repositories::DesktopRepository;
-use crate::session::entities::CliSessionId;
+use crate::session::entities::SessionId;
 
 /// Opens things on the desktop by starting Explorer and the Claude CLI.
 pub struct ProcessDesktopRepository;
@@ -24,23 +24,9 @@ impl DesktopRepository for ProcessDesktopRepository {
         Ok(())
     }
 
-    async fn open_session(&self, cli_session_id: &CliSessionId, folder: &Path) -> laravel::Result<()> {
-        // `claude --desktop` refuses to run with redirected output; `start` gives it a console of its own.
-        Process::new([
-            "cmd",
-            "/c",
-            "start",
-            "",
-            "/min",
-            "claude",
-            "--desktop",
-            "--resume",
-            cli_session_id.0.as_str(),
-        ])
-        .path(folder)
-        .run()
-        .await?;
-        Ok(())
+    async fn open_session(&self, session_id: &SessionId) -> laravel::Result<()> {
+        self.open_claude_link(&format!("claude://code/continue?session={}", session_id.0))
+            .await
     }
 
     async fn open_claude_link(&self, url: &str) -> laravel::Result<()> {

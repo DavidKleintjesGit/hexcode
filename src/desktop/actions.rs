@@ -115,12 +115,6 @@ impl OpenSessionAction {
             .iter()
             .find(|session_entity| session_entity.id == self.session_id)
             .ok_or_else(|| laravel::abort(404))?;
-        let cli_session_id = session_entity
-            .cli_session_id
-            .as_ref()
-            .ok_or_else(|| laravel::abort(404))?;
-        desktop_repository
-            .open_session(cli_session_id, &session_entity.folder)
-            .await
+        desktop_repository.open_session(&session_entity.id).await
     }
 }
