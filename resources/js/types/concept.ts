@@ -22,7 +22,8 @@ export type CardTask =
     | 'create_pull_request'
     | 'process_review'
     | 'merge'
-    | 'clean_up';
+    | 'clean_up'
+    | 'review';
 
 /** A prepared prompt for a new Claude Desktop session, and the card's work it is for. */
 export interface ClaudeLaunch {
@@ -57,6 +58,7 @@ export interface Card {
     claude: ClaudeLaunch;
     summon: ClaudeLaunch | null;
     cleanUp: ClaudeLaunch | null;
+    review: ClaudeLaunch | null;
     session: string | null;
     sessionId: string | null;
     sessionAge: string | null;

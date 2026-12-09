@@ -101,6 +101,7 @@ pub struct CardView {
     pub claude: ClaudeLaunchView,
     pub summon: Option<ClaudeLaunchView>,
     pub clean_up: Option<ClaudeLaunchView>,
+    pub review: Option<ClaudeLaunchView>,
     pub session: Option<String>,
     pub session_id: Option<String>,
     pub session_age: Option<String>,
@@ -162,6 +163,13 @@ impl CardEntity {
         self.copy.is_none() && self.column != CardColumnEnum::Done
     }
 
+    /// Whether the card has work to review: a working copy, a local branch or a pull request.
+    pub fn can_review(&self) -> bool {
+        self.copy.is_some()
+            || self.pull_request_url.is_some()
+            || self.state.checks.contains(&CardCheckEnum::LocalBranch)
+    }
+
     /// Whether the next step on this card is the user's.
     pub fn waits_on_me(&self) -> bool {
         self.state.next.is_some_and(|next_step| next_step.is_mine())
@@ -201,6 +209,12 @@ impl CardEntity {
             CardTaskEnum::CreatePullRequest => format!("Maak een pull request van {branch} naar {target}."),
             CardTaskEnum::ProcessReview => "Verwerk de review op de pull request.".to_owned(),
             CardTaskEnum::Merge => format!("Merge de pull request naar {target}."),
+            CardTaskEnum::Review => {
+                return format!(
+                    "/review-ronde Review {branch} tegen origin/{target}.\n\n{}",
+                    context.join("\n")
+                );
+            }
             CardTaskEnum::CleanUp => format!(
                 "Ruim de werkkopie {} op, en de lokale branch {branch} als die gemerged is. Controleer eerst dat er niets ongecommit of ongepusht is.",
                 self.copy
@@ -281,6 +295,7 @@ impl CardEntity {
             pull_request_url: self.pull_request_url.clone(),
             claude: self.launch_view(self.main_task()),
             summon: self.can_summon().then(|| self.launch_view(CardTaskEnum::Summon)),
+            review: self.can_review().then(|| self.launch_view(CardTaskEnum::Review)),
             clean_up: self
                 .copy
                 .as_ref()

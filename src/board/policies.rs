@@ -236,6 +236,7 @@ pub enum CardTaskEnum {
     ProcessReview,
     Merge,
     CleanUp,
+    Review,
 }
 
 impl CardTaskEnum {

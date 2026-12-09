@@ -606,6 +606,17 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                                     <Icon name="copy" size={15} />
                                     Kopieer opdracht
                                 </button>
+                                {card.review && (
+                                    <ClaudeLink
+                                        claude={card.review}
+                                        card={card}
+                                        title="Start Claude met een reviewronde op deze branch"
+                                        className="flex h-10 items-center gap-2 rounded-[10px] border border-accent-line bg-soft px-3.5 text-sm font-semibold text-accent-ink"
+                                    >
+                                        <Icon name="star" size={15} />
+                                        Reviewronde
+                                    </ClaudeLink>
+                                )}
                             </div>
                             <span className="text-[12.5px] text-muted">
                                 {card.sessionId
