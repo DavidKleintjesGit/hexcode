@@ -167,6 +167,8 @@ pub enum CardStatusEnum {
     NothingCommitted,
     Pushed,
     ChangesRequested,
+    BuildFailed,
+    OpenComments(u32),
     Approved,
     Reviewing { approvals: u32, reviewers: u32 },
     WithoutReviewers,
@@ -185,6 +187,10 @@ impl CardStatusEnum {
             Self::NothingCommitted => "Nog niets gecommit".to_owned(),
             Self::Pushed => "Gepusht · nog geen PR".to_owned(),
             Self::ChangesRequested => "Wijzigingen gevraagd".to_owned(),
+            Self::BuildFailed => "Build faalt".to_owned(),
+            Self::OpenComments(comments) => {
+                format!("{comments} open {}", plural(*comments, "opmerking", "opmerkingen"))
+            }
             Self::Approved => "Goedgekeurd".to_owned(),
             Self::Reviewing { approvals, reviewers } => format!("{approvals} van {reviewers} goedgekeurd"),
             Self::WithoutReviewers => "Nog geen reviewers".to_owned(),
@@ -196,7 +202,7 @@ impl CardStatusEnum {
         match self {
             Self::Ticket(_) | Self::NothingCommitted => "quiet",
             Self::ClaudeWorking => "magic",
-            Self::Changed(_) | Self::Behind { .. } => "gold",
+            Self::Changed(_) | Self::Behind { .. } | Self::BuildFailed | Self::OpenComments(_) => "gold",
             Self::Unpushed(_) | Self::Pushed | Self::Reviewing { .. } | Self::WithoutReviewers => "waiting",
             Self::ChangesRequested => "red",
             Self::Conflicted { .. } => "conflict",
@@ -211,7 +217,7 @@ impl CardStatusEnum {
         match self {
             Self::Conflicted { .. } => 0,
             Self::ChangesRequested => 1,
-            Self::Changed(_) | Self::Behind { .. } => 2,
+            Self::Changed(_) | Self::Behind { .. } | Self::BuildFailed | Self::OpenComments(_) => 2,
             Self::Approved => 3,
             Self::ClaudeWorking => 4,
             Self::Unpushed(_) | Self::Pushed | Self::Reviewing { .. } | Self::WithoutReviewers => 5,
@@ -229,6 +235,8 @@ pub enum CardNextStepEnum {
     Rebase,
     CreatePullRequest,
     ProcessReview,
+    FixBuild,
+    ResolveComments,
     Merge,
     WaitForReview,
     CleanUp,
@@ -242,6 +250,8 @@ impl CardNextStepEnum {
             Self::Rebase => format!("Rebase op {target}"),
             Self::CreatePullRequest => "Maak een pull request".to_owned(),
             Self::ProcessReview => "Verwerk de review".to_owned(),
+            Self::FixBuild => "Repareer de build".to_owned(),
+            Self::ResolveComments => "Loop de open opmerkingen na".to_owned(),
             Self::Merge => "Mergen".to_owned(),
             Self::WaitForReview => "Wacht op review".to_owned(),
             Self::CleanUp => "Ruim de werkkopie op".to_owned(),
@@ -250,7 +260,7 @@ impl CardNextStepEnum {
 
     pub fn tone(self) -> &'static str {
         match self {
-            Self::Commit | Self::Rebase | Self::CleanUp => "gold",
+            Self::Commit | Self::Rebase | Self::CleanUp | Self::FixBuild | Self::ResolveComments => "gold",
             Self::Push | Self::CreatePullRequest => "blue",
             Self::ProcessReview => "red",
             Self::Merge => "green",
@@ -271,6 +281,8 @@ impl CardNextStepEnum {
             Self::Rebase => Some(CardTaskEnum::Rebase),
             Self::CreatePullRequest => Some(CardTaskEnum::CreatePullRequest),
             Self::ProcessReview => Some(CardTaskEnum::ProcessReview),
+            Self::FixBuild => Some(CardTaskEnum::FixBuild),
+            Self::ResolveComments => Some(CardTaskEnum::ResolveComments),
             Self::Merge => Some(CardTaskEnum::Merge),
             Self::CleanUp => Some(CardTaskEnum::CleanUp),
             Self::WaitForReview => None,
@@ -292,6 +304,7 @@ pub enum CardTaskEnum {
     Merge,
     CleanUp,
     Review,
+    FixBuild,
     ResolveComments,
 }
 
@@ -437,6 +450,16 @@ impl CardStatePolicy {
                     )
                 } else if review.changes_requested {
                     (CardStatusEnum::ChangesRequested, Some(CardNextStepEnum::ProcessReview))
+                } else if matches!(
+                    BuildOutcomeEnum::of(review.build_states.as_deref()),
+                    Some(BuildOutcomeEnum::Failed { .. })
+                ) {
+                    (CardStatusEnum::BuildFailed, Some(CardNextStepEnum::FixBuild))
+                } else if let Some(comments) = review.open_comments.filter(|comments| *comments > 0) {
+                    (
+                        CardStatusEnum::OpenComments(comments),
+                        Some(CardNextStepEnum::ResolveComments),
+                    )
                 } else if review.reviewers == 0 {
                     (CardStatusEnum::WithoutReviewers, Some(CardNextStepEnum::WaitForReview))
                 } else if review.approvals >= review.reviewers {

@@ -23,7 +23,9 @@ export type CardTask =
     | 'process_review'
     | 'merge'
     | 'clean_up'
-    | 'review';
+    | 'review'
+    | 'fix_build'
+    | 'resolve_comments';
 
 /** A prepared prompt for a new Claude Desktop session, and the card's work it is for. */
 export interface ClaudeLaunch {

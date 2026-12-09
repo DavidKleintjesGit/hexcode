@@ -233,6 +233,12 @@ impl CardEntity {
                     context.join("\n")
                 );
             }
+            CardTaskEnum::FixBuild => format!(
+                "De CircleCI-build van {branch} faalt{}. Zoek uit welke stap faalt en waarom, los het op in de code en laat zien wat je hebt gedaan voordat je iets pusht.",
+                self.build_url
+                    .as_deref()
+                    .map_or_else(String::new, |build_url| format!(": {build_url}"))
+            ),
             CardTaskEnum::ResolveComments => match &self.pull_request_ref {
                 Some((repository, pull_request_id)) => {
                     let api = laravel::url::to("/api");
