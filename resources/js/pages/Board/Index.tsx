@@ -323,6 +323,13 @@ export default function Index({
                                         dimmed={onlyMine && !card.next?.mine}
                                         chosen={chosenKeys.includes(card.key)}
                                         onOpen={() => setOpenKey(card.key)}
+                                        onChoose={() =>
+                                            setChosenKeys((current) =>
+                                                current.includes(card.key)
+                                                    ? current.filter((key) => key !== card.key)
+                                                    : [...current, card.key],
+                                            )
+                                        }
                                     />
                                 ))}
                                 {column.cards.length === 0 && (
@@ -369,6 +376,7 @@ export default function Index({
                                 {looseCopies.map((looseCopy) => (
                                     <div
                                         key={looseCopy.folder}
+                                        data-loose-copy={looseCopy.cleanUpUrl}
                                         className="flex min-w-0 items-center gap-3 rounded-xl border border-line bg-card px-3.5 py-2.5"
                                     >
                                         <Rune tone={looseCopy.tone} />
@@ -596,11 +604,14 @@ function BoardCard({
     dimmed,
     chosen,
     onOpen,
+    onChoose,
 }: {
     card: Card;
     dimmed: boolean;
     chosen: boolean;
     onOpen: () => void;
+    /** Adds the card to the choice, or takes it out: a click with Ctrl held. */
+    onChoose: () => void;
 }) {
     const settled = card.next === null && card.tone === 'green';
     const tone = toneClasses(card.tone);
@@ -611,7 +622,7 @@ function BoardCard({
         <div
             role="button"
             tabIndex={0}
-            onClick={onOpen}
+            onClick={(event) => (event.ctrlKey || event.metaKey ? onChoose() : onOpen())}
             data-card-key={card.key}
             onKeyDown={(event) => event.target === event.currentTarget && event.key === 'Enter' && onOpen()}
             style={{ '--tone': tone.colour } as React.CSSProperties}

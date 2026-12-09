@@ -18,7 +18,6 @@ interface Rune {
     turn: number;
 }
 
-const clickable = 'button, a, [role="button"], input[type="checkbox"], select';
 const runeLife = 0.65;
 const white = 'hsl(0 0% 100%)';
 
@@ -34,7 +33,7 @@ function hexagon(context: CanvasRenderingContext2D, x: number, y: number, radius
 }
 
 /**
- * The layer of energy over the app: a click casts a rune circle with a shockwave and sparks.
+ * The layer of energy over the app: while the wand is held, a click casts a rune circle with a shockwave and sparks.
  * Cards with `fx-glow` get the pointer position as `--mx` and `--my`.
  */
 export default function MagicLayer({ accent }: { accent: string }) {
@@ -149,8 +148,8 @@ export default function MagicLayer({ accent }: { accent: string }) {
             }
         };
 
-        const cast = (event: PointerEvent) => {
-            if (!(event.target as Element | null)?.closest?.(clickable)) {
+        const cast = (event: MouseEvent) => {
+            if (!document.body.classList.contains('wand-on') || event.detail === 0) {
                 return;
             }
             runes.push({ x: event.clientX, y: event.clientY, age: 0, turn: Math.random() * Math.PI });
@@ -174,13 +173,13 @@ export default function MagicLayer({ accent }: { accent: string }) {
         resize();
         window.addEventListener('resize', resize);
         window.addEventListener('pointermove', move, { passive: true });
-        window.addEventListener('pointerdown', cast, { passive: true });
+        window.addEventListener('click', cast, { passive: true });
 
         return () => {
             cancelAnimationFrame(frame);
             window.removeEventListener('resize', resize);
             window.removeEventListener('pointermove', move);
-            window.removeEventListener('pointerdown', cast);
+            window.removeEventListener('click', cast);
         };
     }, []);
 

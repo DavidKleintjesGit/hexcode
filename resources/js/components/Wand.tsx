@@ -125,6 +125,8 @@ export default function Wand({
             if (event.altKey && event.code === 'KeyW') {
                 event.preventDefault();
                 latest.current.onActiveChange(!active);
+            } else if (!active && event.key === 'Escape') {
+                latest.current.onChosenChange([]);
             }
         };
         window.addEventListener('keydown', toggle);
@@ -392,7 +394,28 @@ export default function Wand({
                 router.reload();
                 return;
             }
-            const key = [points[0], points[Math.floor(points.length / 2)], end].map(cardAt).find(Boolean) ?? null;
+            const touched = [points[0], points[Math.floor(points.length / 2)], end];
+            const looseCopy = touched
+                .map(
+                    (point) =>
+                        (
+                            document
+                                .elementFromPoint(point.x, point.y)
+                                ?.closest('[data-loose-copy]') as HTMLElement | null
+                        )?.dataset.looseCopy,
+                )
+                .find(Boolean);
+            if (looseCopy) {
+                if (shape === 'left') {
+                    burst(end, spell?.colour ?? gold);
+                    router.visit(looseCopy);
+                } else {
+                    fizzle(end);
+                    toast('Op een losse werkkopie werkt alleen opruimen: een streep naar links');
+                }
+                return;
+            }
+            const key = touched.map(cardAt).find(Boolean) ?? null;
             const card = allCards.find((candidate) => candidate.key === key);
             if (card) {
                 const centre = cardCentre(card.key) ?? end;
