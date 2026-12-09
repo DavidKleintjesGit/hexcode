@@ -3,6 +3,7 @@ pub mod board;
 pub mod claude_starts;
 pub mod dismissals;
 pub mod folder_openings;
+pub mod linked_sites;
 pub mod loose_copy_clean_ups;
 pub mod open_comments;
 pub mod resolved_comments;

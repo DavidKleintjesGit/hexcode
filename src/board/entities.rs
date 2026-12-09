@@ -17,6 +17,8 @@ pub struct CardCopyEntity {
     pub folder: String,
     /// Whether the working copy is the project's own folder.
     pub is_main: bool,
+    /// The address Herd serves the working copy at.
+    pub site_url: Option<String>,
 }
 
 /// The Claude session that works on a card.
@@ -122,6 +124,7 @@ pub struct CardView {
 pub struct CopyView {
     pub folder: String,
     pub is_main: bool,
+    pub site_url: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -319,6 +322,7 @@ impl CardEntity {
             copy: self.copy.as_ref().map(|copy_entity| CopyView {
                 folder: copy_entity.folder.clone(),
                 is_main: copy_entity.is_main,
+                site_url: copy_entity.site_url.clone(),
             }),
             session: self.session.as_ref().map(|session_entity| session_entity.title.clone()),
             session_id: self.session.as_ref().map(|session_entity| session_entity.id.0.clone()),

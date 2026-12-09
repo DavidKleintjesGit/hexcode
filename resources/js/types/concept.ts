@@ -3,6 +3,8 @@ export type Tone = 'quiet' | 'gold' | 'blue' | 'green' | 'red' | 'magic' | 'wait
 export interface Copy {
     folder: string;
     isMain: boolean;
+    /** The address Herd serves the working copy at; null when it has no site yet. */
+    siteUrl: string | null;
 }
 
 export interface Check {

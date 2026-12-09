@@ -20,6 +20,8 @@ use crate::pull_request::entities::{
 use crate::pull_request::repositories::PullRequestRepository;
 use crate::session::entities::{SessionEntity, SessionEntityCollection};
 use crate::session::repositories::SessionRepository;
+use crate::site::entities::SiteEntityCollection;
+use crate::site::repositories::SiteRepository;
 use crate::ticket::entities::{TicketEntity, TicketEntityCollection, TicketKey};
 use crate::ticket::repositories::TicketRepository;
 use crate::worktree::entities::{
@@ -42,6 +44,7 @@ pub struct BoardSourcesObject<'a> {
     pub pull_request_repository: &'a dyn PullRequestRepository,
     pub worktree_repository: &'a dyn WorktreeRepository,
     pub session_repository: &'a dyn SessionRepository,
+    pub site_repository: &'a dyn SiteRepository,
 }
 
 /// Shows the board as it was last built in the background, or builds it when there is none yet.
@@ -116,6 +119,7 @@ impl RefreshBoardAction {
                     sources.pull_request_repository,
                     sources.worktree_repository,
                     sources.session_repository,
+                    sources.site_repository,
                 )
                 .await?,
         );
@@ -156,6 +160,7 @@ impl BuildBoardAction {
         pull_request_repository: &dyn PullRequestRepository,
         worktree_repository: &dyn WorktreeRepository,
         session_repository: &dyn SessionRepository,
+        site_repository: &dyn SiteRepository,
     ) -> laravel::Result<BoardEntity> {
         let merged_since = Timestamp::from_second(self.now.as_second() - MERGED_DAYS * 24 * 60 * 60)?;
 
@@ -164,13 +169,23 @@ impl BuildBoardAction {
             .await
             .unwrap_or_else(|error| skipped("projects", error, ProjectEntityCollection(Vec::new())));
         let repositories = project_entities.repositories();
-        let (working_copy_entities, local_branch_entities, pull_request_entities, ticket_entities, session_entities) = tokio::join!(
+        let (
+            working_copy_entities,
+            local_branch_entities,
+            pull_request_entities,
+            ticket_entities,
+            session_entities,
+            site_entities,
+        ) = tokio::join!(
             worktree_repository.working_copies(&project_entities),
             worktree_repository.branches(&project_entities),
             pull_request_repository.mine(&repositories, merged_since),
             ticket_repository.assigned_open(),
             session_repository.all_open(),
+            site_repository.all(),
         );
+        let site_entities =
+            site_entities.unwrap_or_else(|error| skipped("sites", error, SiteEntityCollection(Vec::new())));
         let working_copy_entities = working_copy_entities
             .unwrap_or_else(|error| skipped("working copies", error, WorkingCopyEntityCollection(Vec::new())));
         let local_branch_entities = local_branch_entities
@@ -358,7 +373,13 @@ impl BuildBoardAction {
                     });
                     in_copy || key_in(&[&session_entity.title]).as_ref() == Some(&gathered_card.key)
                 });
-                card(gathered_card, session_entity, &project_entities, &project_names)
+                card(
+                    gathered_card,
+                    session_entity,
+                    &project_entities,
+                    &project_names,
+                    &site_entities,
+                )
             })
             .collect();
 
@@ -390,6 +411,7 @@ fn card(
     session_entity: Option<&SessionEntity>,
     project_entities: &ProjectEntityCollection,
     project_names: &[String],
+    site_entities: &SiteEntityCollection,
 ) -> CardEntity {
     let Gathered {
         key,
@@ -495,6 +517,9 @@ fn card(
         copy: working_copy.map(|working_copy_entity| CardCopyEntity {
             folder: working_copy_entity.path.to_string_lossy().replace('/', "\\"),
             is_main: working_copy_entity.is_main,
+            site_url: site_entities
+                .for_folder(&working_copy_entity.path)
+                .map(|site_entity| site_entity.url.clone()),
         }),
         session: session_entity.map(|session_entity| CardSessionEntity {
             id: session_entity.id.clone(),

@@ -20,6 +20,10 @@ pub struct Sources {
     /// The folder where Claude Desktop keeps one file per Code session.
     #[env("HEXCODE_DESKTOP_SESSIONS_PATH")]
     pub desktop_sessions_path: Option<String>,
+
+    /// Herd's own folder, with its `bin` and `config\valet` folders.
+    #[env("HEXCODE_HERD_PATH")]
+    pub herd_path: Option<String>,
 }
 
 /// Jira Cloud, read with the Atlassian e-mail address and an API token.

@@ -8,6 +8,7 @@ import Select from '@/components/Select';
 import { toneClasses } from '@/components/tone';
 import { cleanUpLooseCopy, continueSession, copyPrompt, openCardFolder, openSession, startClaude } from '@/desktop';
 import { archiveCard, restoreCard } from '@/archive';
+import { makeSite } from '@/sites';
 import AppLayout from '@/layouts/AppLayout';
 import { toast } from '@/toast';
 import type { Card, ClaudeLaunch, Column, LooseCopy, Next } from '@/types/concept';
@@ -704,6 +705,14 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                                     <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13.5px]">
                                         <dt className="text-muted">Map</dt>
                                         <dd className="font-mono text-[12.5px] break-all">{card.copy.folder}</dd>
+                                        {card.copy.siteUrl && (
+                                            <>
+                                                <dt className="text-muted">Site</dt>
+                                                <dd className="font-mono text-[12.5px] break-all">
+                                                    {card.copy.siteUrl}
+                                                </dd>
+                                            </>
+                                        )}
                                     </dl>
                                     <div className="flex flex-wrap gap-2">
                                         <button
@@ -714,6 +723,27 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                                             <Icon name="folder" size={15} />
                                             Open map
                                         </button>
+                                        {card.copy.siteUrl ? (
+                                            <a
+                                                href={card.copy.siteUrl}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="flex h-10 items-center gap-2 rounded-[10px] border border-accent-line bg-soft px-3.5 text-sm font-semibold text-accent-ink"
+                                            >
+                                                <Icon name="globe" size={15} />
+                                                Open in browser
+                                            </a>
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                title="Laat Herd deze werkkopie serveren en open hem in de browser"
+                                                onClick={() => makeSite(card.key)}
+                                                className="flex h-10 items-center gap-2 rounded-[10px] border border-line px-3.5 text-sm font-medium"
+                                            >
+                                                <Icon name="globe" size={15} />
+                                                Maak site en open
+                                            </button>
+                                        )}
                                     </div>
                                 </section>
                             </>

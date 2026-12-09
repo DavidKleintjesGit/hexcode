@@ -17,6 +17,7 @@ pub mod search;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
 pub mod session;
+pub mod site;
 pub mod spellbook;
 pub mod testing;
 pub mod ticket;
