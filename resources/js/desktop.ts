@@ -19,7 +19,7 @@ export async function copyPrompt(prompt: string): Promise<void> {
 /** Opens a Code session in Claude Desktop with the prompt on the clipboard, ready to paste. */
 export async function continueSession(sessionId: string, name: string, prompt: string): Promise<void> {
     await copyPrompt(prompt);
-    openSession(sessionId, name, `Opdracht gekopieerd: plak hem in "${name}"`);
+    openSession(sessionId, name, `Opdracht gekopieerd: plak hem met Ctrl+V in "${name}" en druk op Enter`);
 }
 
 /** Opens a Code session in Claude Desktop. */
@@ -38,7 +38,7 @@ export function openSession(sessionId: string, name: string, message = `Opent "$
 
 /** Starts a new Claude Desktop session for a card's work, with its prompt filled in. */
 export function startClaude(cardKey: string, task: string): void {
-    toast(`Claude opent met de opdracht voor ${cardKey}…`);
+    toast(`De opdracht voor ${cardKey} staat klaar in Claude: druk daar op Enter om te starten`);
     router.post(
         '/gestarte-sessies',
         { card: cardKey, task },
@@ -52,7 +52,7 @@ export function startClaude(cardKey: string, task: string): void {
 
 /** Starts a new Claude Desktop session that cleans up a loose working copy. */
 export function cleanUpLooseCopy(project: string, name: string): void {
-    toast(`Claude opent om ${name} op te ruimen…`);
+    toast(`De opruimopdracht voor ${name} staat klaar in Claude: druk daar op Enter om te starten`);
     router.post(
         '/opgeruimde-kopieen',
         { project, name },
