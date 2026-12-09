@@ -72,6 +72,8 @@ export interface Card {
     build: { label: string; tone: string; url: string | null } | null;
     /** The number of comments on the open pull request nobody resolved yet. */
     openComments: number | null;
+    /** Whether the open pull request had a review round; null without an open pull request. */
+    reviewRound: { label: string; tone: string } | null;
 }
 
 export interface LooseCopy {

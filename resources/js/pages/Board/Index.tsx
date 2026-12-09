@@ -519,6 +519,15 @@ function BoardCard({ card, dimmed, onOpen }: { card: Card; dimmed: boolean; onOp
                         {card.archive.changed ? 'Gewijzigd' : 'Archief'}
                     </span>
                 )}
+                {card.reviewRound && card.reviewRound.tone !== 'green' && (
+                    <span
+                        title={card.reviewRound.label}
+                        className={`flex items-center gap-1 rounded-full px-1.5 text-[10.5px] font-semibold ${card.reviewRound.tone === 'gold' ? 'bg-gold-soft text-gold' : 'border border-dashed border-line text-muted'}`}
+                    >
+                        <Icon name="star" size={11} />
+                        {card.reviewRound.tone === 'gold' ? 'Review oud' : 'Geen review'}
+                    </span>
+                )}
                 {card.openComments !== null && (
                     <span
                         title={`${card.openComments} open ${card.openComments === 1 ? 'opmerking' : 'opmerkingen'}`}

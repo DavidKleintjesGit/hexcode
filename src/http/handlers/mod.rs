@@ -8,6 +8,7 @@ pub mod loose_copy_clean_ups;
 pub mod open_comments;
 pub mod resolved_comments;
 pub mod restored_cards;
+pub mod review_rounds;
 pub mod search;
 pub mod session_openings;
 pub mod sessions;

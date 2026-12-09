@@ -11,13 +11,16 @@ use crate::board::entities::{
 };
 use crate::board::policies::{
     CardColumnEnum, CardColumnFactsObject, CardColumnPolicy, CardStateFactsObject, CardStatePolicy, CopyFactsObject,
-    LocalBranchFactsObject, ReviewFactsObject, TicketProjectEnum, TicketProjectFactsObject, TicketProjectPolicy,
+    LocalBranchFactsObject, ReviewFactsObject, ReviewRoundFactsObject, TicketProjectEnum, TicketProjectFactsObject,
+    TicketProjectPolicy,
 };
 use crate::board::repositories::BoardSnapshotRepository;
 use crate::pull_request::entities::{
     BuildStatusEntityCollection, PullRequestEntity, PullRequestEntityCollection, PullRequestStateEnum,
 };
 use crate::pull_request::repositories::PullRequestRepository;
+use crate::review::entities::ReviewRoundEntityCollection;
+use crate::review::repositories::ReviewRoundRepository;
 use crate::session::entities::{SessionEntity, SessionEntityCollection};
 use crate::session::repositories::SessionRepository;
 use crate::site::entities::SiteEntityCollection;
@@ -45,6 +48,7 @@ pub struct BoardSourcesObject<'a> {
     pub worktree_repository: &'a dyn WorktreeRepository,
     pub session_repository: &'a dyn SessionRepository,
     pub site_repository: &'a dyn SiteRepository,
+    pub review_round_repository: &'a dyn ReviewRoundRepository,
 }
 
 /// Shows the board as it was last built in the background, or builds it when there is none yet.
@@ -120,6 +124,7 @@ impl RefreshBoardAction {
                     sources.worktree_repository,
                     sources.session_repository,
                     sources.site_repository,
+                    sources.review_round_repository,
                 )
                 .await?,
         );
@@ -161,6 +166,7 @@ impl BuildBoardAction {
         worktree_repository: &dyn WorktreeRepository,
         session_repository: &dyn SessionRepository,
         site_repository: &dyn SiteRepository,
+        review_round_repository: &dyn ReviewRoundRepository,
     ) -> laravel::Result<BoardEntity> {
         let merged_since = Timestamp::from_second(self.now.as_second() - MERGED_DAYS * 24 * 60 * 60)?;
 
@@ -176,6 +182,7 @@ impl BuildBoardAction {
             ticket_entities,
             session_entities,
             site_entities,
+            review_round_entities,
         ) = tokio::join!(
             worktree_repository.working_copies(&project_entities),
             worktree_repository.branches(&project_entities),
@@ -183,7 +190,10 @@ impl BuildBoardAction {
             ticket_repository.assigned_open(),
             session_repository.all_open(),
             site_repository.all(),
+            review_round_repository.all(),
         );
+        let review_round_entities = review_round_entities
+            .unwrap_or_else(|error| skipped("review rounds", error, ReviewRoundEntityCollection(Vec::new())));
         let site_entities =
             site_entities.unwrap_or_else(|error| skipped("sites", error, SiteEntityCollection(Vec::new())));
         let working_copy_entities = working_copy_entities
@@ -379,6 +389,7 @@ impl BuildBoardAction {
                     &project_entities,
                     &project_names,
                     &site_entities,
+                    &review_round_entities,
                 )
             })
             .collect();
@@ -412,6 +423,7 @@ fn card(
     project_entities: &ProjectEntityCollection,
     project_names: &[String],
     site_entities: &SiteEntityCollection,
+    review_round_entities: &ReviewRoundEntityCollection,
 ) -> CardEntity {
     let Gathered {
         key,
@@ -451,6 +463,16 @@ fn card(
                 has_conflicts,
                 build_states: builds.as_ref().map(BuildStatusEntityCollection::states),
                 open_comments,
+                review_round: review_round_entities
+                    .for_branch(&pull_request_entity.repository, &pull_request_entity.source_branch)
+                    .map(|review_round_entity| ReviewRoundFactsObject {
+                        reviewed_commit: review_round_entity.commit.0.clone(),
+                        findings: review_round_entity.findings,
+                    }),
+                source_commit: pull_request_entity
+                    .source_commit
+                    .as_ref()
+                    .map(|commit_hash| commit_hash.0.clone()),
             }),
         copy: working_copy.map(copy_facts),
         local_branch: local_branch.map(|local_branch_entity| LocalBranchFactsObject {

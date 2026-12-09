@@ -117,6 +117,7 @@ pub struct CardView {
     pub archive: Option<CardArchiveView>,
     pub build: Option<BuildView>,
     pub open_comments: Option<u32>,
+    pub review_round: Option<ReviewRoundView>,
 }
 
 #[derive(Serialize)]
@@ -135,6 +136,13 @@ pub struct CheckView {
     pub action: &'static str,
     pub href: Option<String>,
     pub claude: Option<ClaudeLaunchView>,
+}
+
+/// Whether a card's pull request had a review round, as the card shows it.
+#[derive(Serialize)]
+pub struct ReviewRoundView {
+    pub label: String,
+    pub tone: &'static str,
 }
 
 /// How the builds of a card's pull request show on the card.
@@ -308,6 +316,13 @@ impl CardEntity {
                     label: outcome.label(),
                     tone: outcome.tone(),
                     url: self.build_url.clone(),
+                }),
+                _ => None,
+            }),
+            review_round: self.state.checks.iter().find_map(|check| match check {
+                CardCheckEnum::ReviewRound(review_round) => Some(ReviewRoundView {
+                    label: review_round.label(),
+                    tone: review_round.tone(),
                 }),
                 _ => None,
             }),

@@ -12,6 +12,7 @@ pub mod labels;
 pub mod listeners;
 pub mod models;
 pub mod pull_request;
+pub mod review;
 pub mod routes;
 pub mod search;
 #[path = "../database/seeders/mod.rs"]

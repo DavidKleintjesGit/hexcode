@@ -78,6 +78,66 @@ pub struct ReviewFactsObject {
     pub build_states: Option<Vec<BuildStateEnum>>,
     /// The number of comments nobody resolved yet; `None` when not looked at.
     pub open_comments: Option<u32>,
+    /// The last review round of the branch; `None` when it had none.
+    pub review_round: Option<ReviewRoundFactsObject>,
+    /// The last commit of the pull request's branch Bitbucket knows of.
+    pub source_commit: Option<String>,
+}
+
+/// The last review round of a branch.
+pub struct ReviewRoundFactsObject {
+    pub reviewed_commit: String,
+    pub findings: u32,
+}
+
+/// Whether a pull request had a review round, and whether it still covers the branch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReviewRoundEnum {
+    Never,
+    Current { findings: u32 },
+    Outdated { findings: u32 },
+}
+
+impl ReviewRoundEnum {
+    /// Compares the reviewed commit with the branch's last commit; Bitbucket gives a shortened hash, so one
+    /// hash only has to start with the other.
+    fn of(review: &ReviewFactsObject) -> Self {
+        let Some(review_round) = &review.review_round else {
+            return Self::Never;
+        };
+        let findings = review_round.findings;
+        match &review.source_commit {
+            Some(source_commit)
+                if !source_commit.is_empty()
+                    && (review_round.reviewed_commit.starts_with(source_commit.as_str())
+                        || source_commit.starts_with(review_round.reviewed_commit.as_str())) =>
+            {
+                Self::Current { findings }
+            }
+            _ => Self::Outdated { findings },
+        }
+    }
+
+    pub fn label(self) -> String {
+        match self {
+            Self::Never => "Nog geen reviewronde".to_owned(),
+            Self::Current { findings } => {
+                format!(
+                    "Reviewronde gehad · {findings} {}",
+                    plural(findings, "bevinding", "bevindingen")
+                )
+            }
+            Self::Outdated { .. } => "Nieuwe commits sinds de reviewronde".to_owned(),
+        }
+    }
+
+    pub fn tone(self) -> &'static str {
+        match self {
+            Self::Never => "quiet",
+            Self::Current { .. } => "green",
+            Self::Outdated { .. } => "gold",
+        }
+    }
 }
 
 /// Where the builds on a pull request's last commit stand together.
@@ -330,6 +390,7 @@ pub enum CardCheckEnum {
     NoMergeConflicts,
     Build(BuildOutcomeEnum),
     OpenComments(u32),
+    ReviewRound(ReviewRoundEnum),
     NoPullRequest,
     Merged { target: String },
     CheckedOutInProject,
@@ -355,6 +416,7 @@ impl CardCheckEnum {
             Self::OpenComments(comments) => {
                 format!("{comments} open {}", plural(*comments, "opmerking", "opmerkingen"))
             }
+            Self::ReviewRound(review_round) => review_round.label(),
             Self::NoPullRequest => "Nog geen pull request".to_owned(),
             Self::Merged { target } => format!("Gemerged in {target}"),
             Self::CheckedOutInProject => "Uitgecheckt in de projectmap".to_owned(),
@@ -370,6 +432,7 @@ impl CardCheckEnum {
             Self::Conflicted { .. } => "red",
             Self::Build(outcome) => outcome.tone(),
             Self::OpenComments(_) => "gold",
+            Self::ReviewRound(review_round) => review_round.tone(),
             Self::AllPushed | Self::UpToDate { .. } | Self::Merged { .. } | Self::NoMergeConflicts => "green",
             Self::NeverPushed | Self::NoPullRequest | Self::ConflictsUnchecked => "quiet",
         }
@@ -384,6 +447,8 @@ impl CardCheckEnum {
             Self::Build(BuildOutcomeEnum::Unchecked) => "",
             Self::Build(_) => "Open in CircleCI",
             Self::OpenComments(_) => "Nalopen en resolven",
+            Self::ReviewRound(ReviewRoundEnum::Current { .. }) => "",
+            Self::ReviewRound(_) => "Start reviewronde",
             Self::NoPullRequest => "Maak pull request",
             Self::AllPushed
             | Self::UpToDate { .. }
@@ -403,6 +468,8 @@ impl CardCheckEnum {
             Self::Behind { .. } | Self::Conflicted { .. } => Some(CardTaskEnum::Rebase),
             Self::NoPullRequest => Some(CardTaskEnum::CreatePullRequest),
             Self::OpenComments(_) => Some(CardTaskEnum::ResolveComments),
+            Self::ReviewRound(ReviewRoundEnum::Current { .. }) => None,
+            Self::ReviewRound(_) => Some(CardTaskEnum::Review),
             Self::LocalBranch => Some(CardTaskEnum::Summon),
             Self::PullRequestOpen { .. }
             | Self::Build(_)
@@ -562,6 +629,7 @@ fn checks(facts: &CardStateFactsObject) -> Vec<CardCheckEnum> {
             if let Some(comments) = review.open_comments.filter(|comments| *comments > 0) {
                 checks.push(CardCheckEnum::OpenComments(comments));
             }
+            checks.push(CardCheckEnum::ReviewRound(ReviewRoundEnum::of(review)));
         }
         _ if facts.copy.is_some() => checks.push(CardCheckEnum::NoPullRequest),
         _ => {}
