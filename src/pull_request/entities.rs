@@ -29,3 +29,41 @@ pub struct PullRequestEntity {
 }
 
 pub struct PullRequestEntityCollection(pub Vec<PullRequestEntity>);
+
+/// Where a build on a commit stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuildStateEnum {
+    Running,
+    Passed,
+    Failed,
+}
+
+/// A build a CI service reported on a commit, such as `ci/circleci: tests`.
+pub struct BuildStatusEntity {
+    pub name: String,
+    pub state: BuildStateEnum,
+    pub url: String,
+}
+
+pub struct BuildStatusEntityCollection(pub Vec<BuildStatusEntity>);
+
+impl BuildStatusEntityCollection {
+    pub fn states(&self) -> Vec<BuildStateEnum> {
+        self.0
+            .iter()
+            .map(|build_status_entity| build_status_entity.state)
+            .collect()
+    }
+
+    /// The link to the first failed build, else to the first running one, else to the first build.
+    pub fn link(&self) -> Option<String> {
+        [Some(BuildStateEnum::Failed), Some(BuildStateEnum::Running), None]
+            .into_iter()
+            .find_map(|wanted_state| {
+                self.0
+                    .iter()
+                    .find(|build_status_entity| wanted_state.is_none_or(|state| build_status_entity.state == state))
+            })
+            .map(|build_status_entity| build_status_entity.url.clone())
+    }
+}

@@ -2,7 +2,7 @@ use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::archive::entities::{CardArchiveEntityCollection, CardArchiveView};
-use crate::board::policies::{CardCheckEnum, CardColumnEnum, CardStateDecisionObject, CardTaskEnum};
+use crate::board::policies::{BuildOutcomeEnum, CardCheckEnum, CardColumnEnum, CardStateDecisionObject, CardTaskEnum};
 use crate::labels::age_label;
 use crate::session::entities::SessionId;
 
@@ -41,6 +41,8 @@ pub struct CardEntity {
     pub session: Option<CardSessionEntity>,
     pub ticket_url: Option<String>,
     pub pull_request_url: Option<String>,
+    /// The CI page of the pull request's builds, a failed one first.
+    pub build_url: Option<String>,
 }
 
 /// A working copy in a `.worktrees` folder that belongs to no card on the board.
@@ -107,6 +109,7 @@ pub struct CardView {
     pub session_id: Option<String>,
     pub session_age: Option<String>,
     pub archive: Option<CardArchiveView>,
+    pub build: Option<BuildView>,
 }
 
 #[derive(Serialize)]
@@ -124,6 +127,14 @@ pub struct CheckView {
     pub action: &'static str,
     pub href: Option<String>,
     pub claude: Option<ClaudeLaunchView>,
+}
+
+/// How the builds of a card's pull request show on the card.
+#[derive(Serialize)]
+pub struct BuildView {
+    pub label: String,
+    pub tone: &'static str,
+    pub url: Option<String>,
 }
 
 /// A prepared prompt and the Claude Desktop link that opens a new session with it, unsent. Hexcode opens
@@ -253,6 +264,14 @@ impl CardEntity {
 
     pub fn to_view(&self, now: Timestamp, card_archive_entities: &CardArchiveEntityCollection) -> CardView {
         CardView {
+            build: self.state.checks.iter().find_map(|check| match check {
+                CardCheckEnum::Build(outcome) if *outcome != BuildOutcomeEnum::Unchecked => Some(BuildView {
+                    label: outcome.label(),
+                    tone: outcome.tone(),
+                    url: self.build_url.clone(),
+                }),
+                _ => None,
+            }),
             archive: card_archive_entities
                 .of(&self.key)
                 .map(|card_archive_entity| card_archive_entity.to_view()),
@@ -283,9 +302,13 @@ impl CardEntity {
                     label: check.label(),
                     tone: check.tone(),
                     action: check.action(),
-                    href: matches!(check, CardCheckEnum::PullRequestOpen { .. })
-                        .then(|| self.pull_request_url.clone())
-                        .flatten(),
+                    href: match check {
+                        CardCheckEnum::PullRequestOpen { .. } => self.pull_request_url.clone(),
+                        CardCheckEnum::Build(outcome) if *outcome != BuildOutcomeEnum::Unchecked => {
+                            self.build_url.clone()
+                        }
+                        _ => None,
+                    },
                     claude: check.task().map(|task| self.launch_view(task)),
                 })
                 .collect(),

@@ -473,6 +473,12 @@ function NextStep({ next, card }: { next: Next; card: Card }) {
     );
 }
 
+const buildClasses: Record<string, string> = {
+    red: 'bg-red/15 text-red',
+    gold: 'bg-gold-soft text-gold',
+    green: 'bg-green/15 text-green',
+};
+
 function BoardCard({ card, dimmed, onOpen }: { card: Card; dimmed: boolean; onOpen: () => void }) {
     const settled = card.next === null && card.tone === 'green';
     const tone = toneClasses(card.tone);
@@ -504,6 +510,23 @@ function BoardCard({ card, dimmed, onOpen }: { card: Card; dimmed: boolean; onOp
                     >
                         {card.archive.changed ? 'Gewijzigd' : 'Archief'}
                     </span>
+                )}
+                {card.build && (
+                    <a
+                        href={card.build.url ?? undefined}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={card.build.label}
+                        aria-label={card.build.label}
+                        onClick={(event) => event.stopPropagation()}
+                        className={`flex items-center gap-1 rounded-full px-1.5 font-mono text-[10.5px] font-semibold ${buildClasses[card.build.tone] ?? buildClasses.gold}`}
+                    >
+                        <span
+                            aria-hidden="true"
+                            className={`size-1.5 rounded-full bg-current ${card.build.tone === 'gold' ? 'animate-pulse' : ''}`}
+                        />
+                        CI
+                    </a>
                 )}
                 {card.behind !== null && <span className="font-mono text-gold">↓{card.behind}</span>}
             </span>

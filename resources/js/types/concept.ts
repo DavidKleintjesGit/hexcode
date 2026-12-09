@@ -64,6 +64,8 @@ export interface Card {
     sessionAge: string | null;
     /** Set when the card is archived; `changed` when its status moved since. */
     archive: { changed: boolean; label: string } | null;
+    /** The builds on the pull request's last commit; null when it has none. */
+    build: { label: string; tone: string; url: string | null } | null;
 }
 
 export interface LooseCopy {

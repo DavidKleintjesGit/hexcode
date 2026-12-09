@@ -1,3 +1,5 @@
+use crate::pull_request::entities::BuildStateEnum;
+
 /// The four columns of the board, left to right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CardColumnEnum {
@@ -72,6 +74,57 @@ pub struct ReviewFactsObject {
     pub changes_requested: bool,
     /// Whether merging would conflict with the target; `None` when not looked at.
     pub has_conflicts: Option<bool>,
+    /// The states of the builds on the last commit; `None` when not looked at.
+    pub build_states: Option<Vec<BuildStateEnum>>,
+}
+
+/// Where the builds on a pull request's last commit stand together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuildOutcomeEnum {
+    Failed { failed: u32, total: u32 },
+    Running,
+    Passed { total: u32 },
+    Unchecked,
+}
+
+impl BuildOutcomeEnum {
+    /// Combines the builds: one failure fails them all, one still running keeps them running; no builds give
+    /// no outcome.
+    fn of(build_states: Option<&[BuildStateEnum]>) -> Option<Self> {
+        let Some(build_states) = build_states else {
+            return Some(Self::Unchecked);
+        };
+        if build_states.is_empty() {
+            return None;
+        }
+        let count = |wanted: BuildStateEnum| {
+            u32::try_from(build_states.iter().filter(|state| **state == wanted).count()).unwrap_or(u32::MAX)
+        };
+        let total = u32::try_from(build_states.len()).unwrap_or(u32::MAX);
+        Some(match count(BuildStateEnum::Failed) {
+            0 if count(BuildStateEnum::Running) > 0 => Self::Running,
+            0 => Self::Passed { total },
+            failed => Self::Failed { failed, total },
+        })
+    }
+
+    pub fn label(self) -> String {
+        match self {
+            Self::Failed { failed, total } => format!("Build faalt · {failed} van {total}"),
+            Self::Running => "Build loopt".to_owned(),
+            Self::Passed { .. } => "Build geslaagd".to_owned(),
+            Self::Unchecked => "Build niet nagekeken".to_owned(),
+        }
+    }
+
+    pub fn tone(self) -> &'static str {
+        match self {
+            Self::Failed { .. } => "red",
+            Self::Running => "gold",
+            Self::Passed { .. } => "green",
+            Self::Unchecked => "quiet",
+        }
+    }
 }
 
 /// The git state of a card's working copy.
@@ -259,6 +312,7 @@ pub enum CardCheckEnum {
     Conflicted { target: String },
     ConflictsUnchecked,
     NoMergeConflicts,
+    Build(BuildOutcomeEnum),
     NoPullRequest,
     Merged { target: String },
     CheckedOutInProject,
@@ -280,6 +334,7 @@ impl CardCheckEnum {
             Self::Conflicted { target } => format!("Conflict met {target}"),
             Self::ConflictsUnchecked => "Conflicten niet nagekeken".to_owned(),
             Self::NoMergeConflicts => "Geen conflicten".to_owned(),
+            Self::Build(outcome) => outcome.label(),
             Self::NoPullRequest => "Nog geen pull request".to_owned(),
             Self::Merged { target } => format!("Gemerged in {target}"),
             Self::CheckedOutInProject => "Uitgecheckt in de projectmap".to_owned(),
@@ -293,6 +348,7 @@ impl CardCheckEnum {
             Self::Changed(_) | Self::Behind { .. } => "gold",
             Self::Unpushed(_) | Self::PullRequestOpen { .. } => "blue",
             Self::Conflicted { .. } => "red",
+            Self::Build(outcome) => outcome.tone(),
             Self::AllPushed | Self::UpToDate { .. } | Self::Merged { .. } | Self::NoMergeConflicts => "green",
             Self::NeverPushed | Self::NoPullRequest | Self::ConflictsUnchecked => "quiet",
         }
@@ -304,6 +360,8 @@ impl CardCheckEnum {
             Self::Unpushed(_) | Self::NeverPushed => "Push",
             Self::Behind { .. } | Self::Conflicted { .. } => "Rebase",
             Self::PullRequestOpen { .. } => "Open op Bitbucket",
+            Self::Build(BuildOutcomeEnum::Unchecked) => "",
+            Self::Build(_) => "Open in CircleCI",
             Self::NoPullRequest => "Maak pull request",
             Self::AllPushed
             | Self::UpToDate { .. }
@@ -324,6 +382,7 @@ impl CardCheckEnum {
             Self::NoPullRequest => Some(CardTaskEnum::CreatePullRequest),
             Self::LocalBranch => Some(CardTaskEnum::Summon),
             Self::PullRequestOpen { .. }
+            | Self::Build(_)
             | Self::ConflictsUnchecked
             | Self::NoMergeConflicts
             | Self::AllPushed
@@ -464,6 +523,9 @@ fn checks(facts: &CardStateFactsObject) -> Vec<CardCheckEnum> {
                 Some(false) => CardCheckEnum::NoMergeConflicts,
                 None => CardCheckEnum::ConflictsUnchecked,
             });
+            if let Some(outcome) = BuildOutcomeEnum::of(review.build_states.as_deref()) {
+                checks.push(CardCheckEnum::Build(outcome));
+            }
         }
         _ if facts.copy.is_some() => checks.push(CardCheckEnum::NoPullRequest),
         _ => {}

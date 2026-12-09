@@ -14,7 +14,9 @@ use crate::board::policies::{
     LocalBranchFactsObject, ReviewFactsObject, TicketProjectEnum, TicketProjectFactsObject, TicketProjectPolicy,
 };
 use crate::board::repositories::BoardSnapshotRepository;
-use crate::pull_request::entities::{PullRequestEntity, PullRequestEntityCollection, PullRequestStateEnum};
+use crate::pull_request::entities::{
+    BuildStatusEntityCollection, PullRequestEntity, PullRequestEntityCollection, PullRequestStateEnum,
+};
 use crate::pull_request::repositories::PullRequestRepository;
 use crate::session::entities::{SessionEntity, SessionEntityCollection};
 use crate::session::repositories::SessionRepository;
@@ -27,7 +29,7 @@ use crate::worktree::entities::{
 use crate::worktree::repositories::WorktreeRepository;
 
 /// How many pull requests are tried for conflicts at the same time.
-const CONFLICT_CHECKS_AT_ONCE: usize = 8;
+const PULL_REQUEST_CHECKS_AT_ONCE: usize = 8;
 
 /// How far back a merged pull request still shows in the done column.
 const MERGED_DAYS: i64 = 14;
@@ -138,6 +140,8 @@ struct Gathered<'a> {
     local_branch: Option<&'a LocalBranchEntity>,
     /// Whether the open pull request conflicts with its destination; `None` when not looked at.
     has_conflicts: Option<bool>,
+    /// The builds on the open pull request's last commit; `None` when not looked at.
+    builds: Option<BuildStatusEntityCollection>,
 }
 
 impl BuildBoardAction {
@@ -186,6 +190,7 @@ impl BuildBoardAction {
                 working_copy: None,
                 local_branch: None,
                 has_conflicts: None,
+                builds: None,
             })
             .collect();
 
@@ -203,6 +208,7 @@ impl BuildBoardAction {
                         working_copy: None,
                         local_branch: None,
                         has_conflicts: None,
+                        builds: None,
                     });
                     gathered.len() - 1
                 });
@@ -255,33 +261,45 @@ impl BuildBoardAction {
             .filter_map(|(position, gathered_card)| Some((position, gathered_card.pull_request?)))
             .filter(|(_, pull_request_entity)| pull_request_entity.state == PullRequestStateEnum::Open)
             .collect();
-        let conflict_answers = laravel::task::map(
+        let pull_request_answers = laravel::task::map(
             open_pull_requests,
-            CONFLICT_CHECKS_AT_ONCE,
+            PULL_REQUEST_CHECKS_AT_ONCE,
             async |(position, pull_request_entity)| {
                 let project_path = project_entities
                     .0
                     .iter()
                     .find(|project_entity| project_entity.repository.as_ref() == Some(&pull_request_entity.repository))
                     .map(|project_entity| project_entity.path.clone());
-                let has_conflicts = match (
-                    project_path,
-                    &pull_request_entity.destination_commit,
-                    &pull_request_entity.source_commit,
-                ) {
-                    (Some(project_path), Some(target), Some(source)) => worktree_repository
-                        .has_conflicts(&project_path, target, source)
-                        .await
-                        .map_err(|error| tracing::warn!(%error, "conflicts not checked"))
-                        .ok(),
-                    _ => None,
+                let conflicts = async {
+                    match (
+                        project_path,
+                        &pull_request_entity.destination_commit,
+                        &pull_request_entity.source_commit,
+                    ) {
+                        (Some(project_path), Some(target), Some(source)) => worktree_repository
+                            .has_conflicts(&project_path, target, source)
+                            .await
+                            .map_err(|error| tracing::warn!(%error, "conflicts not checked"))
+                            .ok(),
+                        _ => None,
+                    }
                 };
-                Ok::<_, laravel::Error>((position, has_conflicts))
+                let builds = async {
+                    let source = pull_request_entity.source_commit.as_ref()?;
+                    pull_request_repository
+                        .build_statuses(&pull_request_entity.repository, source)
+                        .await
+                        .map_err(|error| tracing::warn!(%error, "builds not checked"))
+                        .ok()
+                };
+                let (has_conflicts, builds) = tokio::join!(conflicts, builds);
+                Ok::<_, laravel::Error>((position, has_conflicts, builds))
             },
         )
         .await?;
-        for (position, has_conflicts) in conflict_answers {
+        for (position, has_conflicts, builds) in pull_request_answers {
             gathered[position].has_conflicts = has_conflicts;
+            gathered[position].builds = builds;
         }
 
         let loose_copies = working_copy_entities
@@ -364,6 +382,7 @@ fn card(
         working_copy,
         local_branch,
         has_conflicts,
+        builds,
     } = gathered_card;
 
     let column = CardColumnPolicy.decide(CardColumnFactsObject {
@@ -391,6 +410,7 @@ fn card(
                 approvals: pull_request_entity.approvals,
                 changes_requested: pull_request_entity.changes_requested,
                 has_conflicts,
+                build_states: builds.as_ref().map(BuildStatusEntityCollection::states),
             }),
         copy: working_copy.map(copy_facts),
         local_branch: local_branch.map(|local_branch_entity| LocalBranchFactsObject {
@@ -465,6 +485,7 @@ fn card(
         }),
         ticket_url: ticket.map(|ticket_entity| ticket_entity.url.clone()),
         pull_request_url: pull_request.map(|pull_request_entity| pull_request_entity.url.clone()),
+        build_url: builds.as_ref().and_then(BuildStatusEntityCollection::link),
         key,
     }
 }

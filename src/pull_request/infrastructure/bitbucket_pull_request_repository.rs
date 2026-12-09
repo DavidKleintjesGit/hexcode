@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::services::Bitbucket;
 use crate::pull_request::entities::{
-    PullRequestEntity, PullRequestEntityCollection, PullRequestId, PullRequestStateEnum,
+    BuildStateEnum, BuildStatusEntity, BuildStatusEntityCollection, PullRequestEntity, PullRequestEntityCollection,
+    PullRequestId, PullRequestStateEnum,
 };
 use crate::pull_request::repositories::PullRequestRepository;
 use crate::worktree::entities::{CommitHash, RepositorySlug};
@@ -57,6 +58,19 @@ struct RawPullRequest {
     #[serde(default)]
     participants: Vec<Participant>,
     links: Links,
+}
+
+#[derive(Serialize, Deserialize)]
+struct StatusPage {
+    #[serde(default)]
+    values: Vec<RawBuildStatus>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct RawBuildStatus {
+    name: String,
+    state: String,
+    url: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -142,6 +156,57 @@ impl PullRequestRepository for BitbucketPullRequestRepository {
             .collect();
 
         Ok(PullRequestEntityCollection(pull_request_entities))
+    }
+
+    async fn build_statuses(
+        &self,
+        repository: &RepositorySlug,
+        commit: &CommitHash,
+    ) -> laravel::Result<BuildStatusEntityCollection> {
+        let (Some(email), Some(token)) = (&self.email, &self.token) else {
+            return Ok(BuildStatusEntityCollection(Vec::new()));
+        };
+        let cache_key = format!(
+            "bitbucket-builds:{}:{}:{}",
+            repository.workspace, repository.slug, commit.0
+        );
+        let raw_build_statuses = match cache::get::<Vec<RawBuildStatus>>(&cache_key).await? {
+            Some(raw_build_statuses) => raw_build_statuses,
+            None => {
+                let status_page: StatusPage = client::get(format!(
+                    "https://api.bitbucket.org/2.0/repositories/{}/{}/commit/{}/statuses",
+                    repository.workspace, repository.slug, commit.0
+                ))
+                .basic_auth(email, token)
+                .query([("pagelen", "100")])
+                .await?
+                .ensure_successful()?
+                .json()?;
+                let still_moving = status_page.values.is_empty()
+                    || status_page
+                        .values
+                        .iter()
+                        .any(|raw_build_status| raw_build_status.state == "INPROGRESS");
+                let lifetime = if still_moving { 1.minute() } else { 15.minutes() };
+                cache::put(&cache_key, &status_page.values, lifetime).await?;
+                status_page.values
+            }
+        };
+
+        Ok(BuildStatusEntityCollection(
+            raw_build_statuses
+                .into_iter()
+                .map(|raw_build_status| BuildStatusEntity {
+                    state: match raw_build_status.state.as_str() {
+                        "INPROGRESS" => BuildStateEnum::Running,
+                        "SUCCESSFUL" => BuildStateEnum::Passed,
+                        _ => BuildStateEnum::Failed,
+                    },
+                    name: raw_build_status.name,
+                    url: raw_build_status.url,
+                })
+                .collect(),
+        ))
     }
 }
 
