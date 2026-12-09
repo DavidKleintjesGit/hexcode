@@ -2,8 +2,8 @@ use laravel::http::middleware::PreventRequestForgery;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    board, claude_starts, dismissals, folder_openings, loose_copy_clean_ups, search, session_openings, sessions,
-    settings, spellbook, summons,
+    archived_cards, board, claude_starts, dismissals, folder_openings, loose_copy_clean_ups, restored_cards, search,
+    session_openings, sessions, settings, spellbook, summons,
 };
 
 pub fn routes(route: &mut Router) {
@@ -14,6 +14,8 @@ pub fn routes(route: &mut Router) {
     route.post("/geopende-mappen/{key}", folder_openings::store);
     route.post("/geopende-sessies/{id}", session_openings::store);
     route.post("/gestarte-sessies", claude_starts::store);
+    route.post("/gearchiveerde-kaarten", archived_cards::store);
+    route.post("/teruggezette-kaarten", restored_cards::store);
     route.post("/opgeruimde-kopieen", loose_copy_clean_ups::store);
     route.get("/zoeken", search::index);
     route.get("/spreukenboek", spellbook::index);

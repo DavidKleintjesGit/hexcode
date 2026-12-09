@@ -1,7 +1,8 @@
 use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
 
-use crate::board::actions::{BoardSourcesObject, ListSourcesAction, ShowBoardAction};
+use crate::archive::repositories::ArchiveRepository;
+use crate::board::actions::{BoardSourcesObject, ListSourcesAction, ShowBoardPageAction};
 use crate::board::entities::FetchView;
 use crate::board::repositories::BoardSnapshotRepository;
 use crate::pull_request::repositories::PullRequestRepository;
@@ -21,6 +22,7 @@ impl inertia::Middleware for HandleInertiaRequests {
         let pull_request_repository = laravel::resolve::<dyn PullRequestRepository>().await?;
         let worktree_repository = laravel::resolve::<dyn WorktreeRepository>().await?;
         let session_repository = laravel::resolve::<dyn SessionRepository>().await?;
+        let archive_repository = laravel::resolve::<dyn ArchiveRepository>().await?;
         let now = laravel::now();
 
         let source_entities = ListSourcesAction.handle(
@@ -29,14 +31,17 @@ impl inertia::Middleware for HandleInertiaRequests {
             &*worktree_repository,
             &*session_repository,
         );
-        let board_entity = ShowBoardAction { now: now.timestamp() }
-            .handle(BoardSourcesObject {
-                snapshot_repository: &*snapshot_repository,
-                ticket_repository: &*ticket_repository,
-                pull_request_repository: &*pull_request_repository,
-                worktree_repository: &*worktree_repository,
-                session_repository: &*session_repository,
-            })
+        let (board_entity, card_archive_entities) = ShowBoardPageAction { now: now.timestamp() }
+            .handle(
+                BoardSourcesObject {
+                    snapshot_repository: &*snapshot_repository,
+                    ticket_repository: &*ticket_repository,
+                    pull_request_repository: &*pull_request_repository,
+                    worktree_repository: &*worktree_repository,
+                    session_repository: &*session_repository,
+                },
+                &*archive_repository,
+            )
             .await?;
 
         Ok(props! {
@@ -46,7 +51,7 @@ impl inertia::Middleware for HandleInertiaRequests {
                 every_seconds: FETCH_EVERY_SECONDS,
                 sources: source_entities.to_view(),
             },
-            waitingOnYou => board_entity.waiting_on_me(),
+            waitingOnYou => board_entity.waiting_on_me(&card_archive_entities),
             status => request.session().ok().and_then(|session| session.get::<String>("status")),
         })
     }

@@ -2,6 +2,9 @@ use std::sync::Arc;
 
 use laravel::time::Timestamp;
 
+use crate::archive::entities::{CardArchiveEntity, CardArchiveEntityCollection};
+use crate::archive::policies::{ArchivedCardFactsObject, ArchivedCardPolicy};
+use crate::archive::repositories::ArchiveRepository;
 use crate::board::entities::{
     BoardEntity, CardCopyEntity, CardEntity, CardKey, CardSessionEntity, LooseCopyEntity, SourceEntity,
     SourceEntityCollection, SourceEnum,
@@ -53,6 +56,44 @@ impl ShowBoardAction {
             return Ok(board_entity);
         }
         RefreshBoardAction { now: self.now }.handle(sources).await
+    }
+}
+
+/// Shows the board with its archived cards, each with whether it changed since it was archived.
+pub struct ShowBoardPageAction {
+    pub now: Timestamp,
+}
+
+impl ShowBoardPageAction {
+    /// # Errors
+    ///
+    /// Returns an error when the board cannot be built or the archive cannot be read.
+    pub async fn handle(
+        self,
+        sources: BoardSourcesObject<'_>,
+        archive_repository: &dyn ArchiveRepository,
+    ) -> laravel::Result<(Arc<BoardEntity>, CardArchiveEntityCollection)> {
+        let board_entity = ShowBoardAction { now: self.now }.handle(sources).await?;
+        let archive_record_entities = archive_repository.all().await?;
+        let card_archive_entities = archive_record_entities
+            .0
+            .into_iter()
+            .filter(|archive_record_entity| archive_record_entity.archived)
+            .filter_map(|archive_record_entity| {
+                let card_entity = board_entity
+                    .cards
+                    .iter()
+                    .find(|card_entity| card_entity.key == archive_record_entity.key)?;
+                Some(CardArchiveEntity {
+                    state: ArchivedCardPolicy.decide(ArchivedCardFactsObject {
+                        status_at_archiving: archive_record_entity.status_at_archiving,
+                        current_status: card_entity.state.status.label(),
+                    }),
+                    key: archive_record_entity.key,
+                })
+            })
+            .collect();
+        Ok((board_entity, CardArchiveEntityCollection(card_archive_entities)))
     }
 }
 

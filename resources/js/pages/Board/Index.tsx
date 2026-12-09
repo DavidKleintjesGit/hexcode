@@ -7,6 +7,7 @@ import Rune from '@/components/Rune';
 import Select from '@/components/Select';
 import { toneClasses } from '@/components/tone';
 import { cleanUpLooseCopy, continueSession, copyPrompt, openCardFolder, openSession, startClaude } from '@/desktop';
+import { archiveCard, restoreCard } from '@/archive';
 import AppLayout from '@/layouts/AppLayout';
 import { toast } from '@/toast';
 import type { Card, ClaudeLaunch, Column, LooseCopy, Next } from '@/types/concept';
@@ -53,6 +54,7 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
         return () => window.removeEventListener('hexcode:open-card', openChosen);
     }, []);
     const [onlyMine, setOnlyMine] = useState(false);
+    const [showArchived, setShowArchived] = useState(false);
     const [looseOpen, setLooseOpen] = useState(false);
 
     const closeCard = () => {
@@ -77,6 +79,7 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
         cards: column.cards
             .filter(
                 (card) =>
+                    (showArchived || card.archive === null) &&
                     (project === '' || card.project === project) &&
                     (needle === '' ||
                         [card.key, card.title, card.branch, card.project].some((text) =>
@@ -85,7 +88,11 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
             )
             .sort(orders[order] ?? (() => 0)),
     }));
-    const mineCount = columns.flatMap((column) => column.cards).filter((card) => card.next?.mine).length;
+    const mineCount = columns
+        .flatMap((column) => column.cards)
+        .filter((card) => card.next?.mine && card.archive === null).length;
+    const archivedCards = columns.flatMap((column) => column.cards).filter((card) => card.archive !== null);
+    const changedArchived = archivedCards.filter((card) => card.archive?.changed).length;
     const openCard = columns.flatMap((column) => column.cards).find((card) => card.key === openKey) ?? null;
     const filtered = needle !== '' || project !== '';
 
@@ -205,6 +212,27 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
                         </span>
                         Wacht op jou
                     </button>
+                    {archivedCards.length > 0 && (
+                        <button
+                            type="button"
+                            aria-pressed={showArchived}
+                            onClick={() => setShowArchived((current) => !current)}
+                            title={
+                                changedArchived > 0
+                                    ? `${changedArchived} gearchiveerd ${changedArchived === 1 ? 'ticket is' : 'tickets zijn'} gewijzigd`
+                                    : `${archivedCards.length} gearchiveerd`
+                            }
+                            className={`relative flex h-10 flex-1 items-center justify-center gap-2 rounded-[10px] border px-3.5 text-sm font-medium sm:flex-none ${showArchived ? 'border-accent bg-soft text-accent-ink' : 'border-line bg-panel text-ink'}`}
+                        >
+                            <Icon name="book" size={15} />
+                            Gearchiveerd
+                            <span
+                                className={`absolute -top-2 -right-2 grid h-5 min-w-5 place-items-center rounded-full px-1 font-mono text-[11px] font-bold ${changedArchived > 0 ? 'bg-red text-on-accent shadow-[0_0_8px_var(--red)]' : 'bg-column text-muted'}`}
+                            >
+                                {changedArchived > 0 ? changedArchived : archivedCards.length}
+                            </span>
+                        </button>
+                    )}
                 </div>
 
                 <div
@@ -469,6 +497,14 @@ function BoardCard({ card, dimmed, onOpen }: { card: Card; dimmed: boolean; onOp
                 <span className="font-mono font-medium text-accent-ink">{card.key}</span>
                 <span>·</span>
                 <span className="min-w-0 flex-1 truncate">{card.project}</span>
+                {card.archive && (
+                    <span
+                        title={card.archive.label}
+                        className={`rounded-full px-1.5 text-[10.5px] font-semibold ${card.archive.changed ? 'bg-red/15 text-red' : 'bg-soft text-muted'}`}
+                    >
+                        {card.archive.changed ? 'Gewijzigd' : 'Archief'}
+                    </span>
+                )}
                 {card.behind !== null && <span className="font-mono text-gold">↓{card.behind}</span>}
             </span>
             <span className="text-sm leading-snug font-semibold">{card.title}</span>
@@ -758,8 +794,45 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                             </section>
                         </div>
 
-                        {card.cleanUp && (
-                            <div className="mt-auto flex justify-end">
+                        <div className="mt-auto flex flex-wrap items-center justify-end gap-2">
+                            {card.archive ? (
+                                <>
+                                    <span
+                                        className={`mr-auto text-[13px] ${card.archive.changed ? 'text-red' : 'text-muted'}`}
+                                    >
+                                        {card.archive.label}
+                                    </span>
+                                    {card.archive.changed && (
+                                        <button
+                                            type="button"
+                                            title="Archief bijwerken naar de status van nu"
+                                            onClick={() => archiveCard(card.key)}
+                                            className="flex h-9 items-center gap-1.5 rounded-[9px] border border-line px-3 text-[13px] font-medium"
+                                        >
+                                            Gezien
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() => restoreCard(card.key)}
+                                        className="flex h-9 items-center gap-1.5 rounded-[9px] border border-line px-3 text-[13px] font-medium"
+                                    >
+                                        <Icon name="board" size={15} />
+                                        Terugzetten op het bord
+                                    </button>
+                                </>
+                            ) : (
+                                <button
+                                    type="button"
+                                    title="Haal de kaart van het bord; je ziet hem terug onder Gearchiveerd"
+                                    onClick={() => archiveCard(card.key, onClose)}
+                                    className="flex h-9 items-center gap-1.5 rounded-[9px] px-3 text-[13px] font-medium text-muted hover:bg-soft hover:text-ink"
+                                >
+                                    <Icon name="book" size={15} />
+                                    Archiveren
+                                </button>
+                            )}
+                            {card.cleanUp && (
                                 <ClaudeLink
                                     claude={card.cleanUp}
                                     card={card}
@@ -769,8 +842,8 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                                     <Icon name="flame" size={15} />
                                     Werkkopie opruimen
                                 </ClaudeLink>
-                            </div>
-                        )}
+                            )}
+                        </div>
                     </div>
                 </div>
             </aside>

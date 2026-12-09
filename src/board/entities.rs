@@ -1,6 +1,7 @@
 use laravel::time::Timestamp;
 use serde::Serialize;
 
+use crate::archive::entities::{CardArchiveEntityCollection, CardArchiveView};
 use crate::board::policies::{CardCheckEnum, CardColumnEnum, CardStateDecisionObject, CardTaskEnum};
 use crate::labels::age_label;
 use crate::session::entities::SessionId;
@@ -105,6 +106,7 @@ pub struct CardView {
     pub session: Option<String>,
     pub session_id: Option<String>,
     pub session_age: Option<String>,
+    pub archive: Option<CardArchiveView>,
 }
 
 #[derive(Serialize)]
@@ -249,8 +251,11 @@ impl CardEntity {
             })
     }
 
-    pub fn to_view(&self, now: Timestamp) -> CardView {
+    pub fn to_view(&self, now: Timestamp, card_archive_entities: &CardArchiveEntityCollection) -> CardView {
         CardView {
+            archive: card_archive_entities
+                .of(&self.key)
+                .map(|card_archive_entity| card_archive_entity.to_view()),
             key: self.key.0.clone(),
             project: self.project.clone(),
             title: self.title.clone(),
@@ -320,11 +325,11 @@ impl LooseCopyEntity {
 }
 
 impl BoardEntity {
-    /// The number of cards whose next step is the user's.
-    pub fn waiting_on_me(&self) -> usize {
+    /// The number of cards on the board, archived ones left out, whose next step is the user's.
+    pub fn waiting_on_me(&self, card_archive_entities: &CardArchiveEntityCollection) -> usize {
         self.cards
             .iter()
-            .filter(|card_entity| card_entity.waits_on_me())
+            .filter(|card_entity| card_entity.waits_on_me() && !card_archive_entities.is_archived(&card_entity.key))
             .count()
     }
 
@@ -343,7 +348,7 @@ impl BoardEntity {
             .collect()
     }
 
-    pub fn to_view(&self, now: Timestamp) -> Vec<ColumnView> {
+    pub fn to_view(&self, now: Timestamp, card_archive_entities: &CardArchiveEntityCollection) -> Vec<ColumnView> {
         CardColumnEnum::ALL
             .into_iter()
             .map(|column| ColumnView {
@@ -354,7 +359,7 @@ impl BoardEntity {
                     .cards
                     .iter()
                     .filter(|card_entity| card_entity.column == column)
-                    .map(|card_entity| card_entity.to_view(now))
+                    .map(|card_entity| card_entity.to_view(now, card_archive_entities))
                     .collect(),
             })
             .collect()

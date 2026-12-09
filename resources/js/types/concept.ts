@@ -62,6 +62,8 @@ export interface Card {
     session: string | null;
     sessionId: string | null;
     sessionAge: string | null;
+    /** Set when the card is archived; `changed` when its status moved since. */
+    archive: { changed: boolean; label: string } | null;
 }
 
 export interface LooseCopy {
