@@ -16,7 +16,6 @@ import {
     openInGitKraken,
 } from '@/desktop';
 import { archiveCard, restoreCard } from '@/archive';
-import { makeSite } from '@/sites';
 import AppLayout from '@/layouts/AppLayout';
 import { toast } from '@/toast';
 import type { Card, ClaudeLaunch, Column, LooseCopy, Next } from '@/types/concept';
@@ -750,15 +749,9 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                                                 Open in browser
                                             </a>
                                         ) : (
-                                            <button
-                                                type="button"
-                                                title="Herd serveert deze werkkopie nog niet: Hexcode koppelt hem eerst"
-                                                onClick={() => makeSite(card.key)}
-                                                className="flex h-10 items-center gap-2 rounded-[10px] border border-accent-line bg-soft px-3.5 text-sm font-semibold text-accent-ink"
-                                            >
-                                                <Icon name="globe" size={15} />
-                                                Open in browser
-                                            </button>
+                                            <span className="self-center text-[13px] text-muted">
+                                                Herd serveert deze werkkopie nog niet
+                                            </span>
                                         )}
                                     </div>
                                 </section>

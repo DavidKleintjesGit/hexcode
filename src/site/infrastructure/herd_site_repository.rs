@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use async_trait::async_trait;
 use laravel::config::Section;
 use laravel::container::singleton;
-use laravel::process::Process;
 use serde::Deserialize;
 
 use crate::config::services::Sources;
@@ -11,7 +10,7 @@ use crate::disk::{file_name, folders_in};
 use crate::site::entities::{SiteEntity, SiteEntityCollection};
 use crate::site::repositories::SiteRepository;
 
-/// Reads and makes sites through Laravel Herd: its Valet configuration, its folder of links and its CLI.
+/// Reads the sites Laravel Herd serves from its Valet configuration and its folder of links.
 pub struct HerdSiteRepository {
     herd_path: Option<PathBuf>,
 }
@@ -89,24 +88,5 @@ impl SiteRepository for HerdSiteRepository {
         }
 
         Ok(SiteEntityCollection(site_entities))
-    }
-
-    async fn link(&self, folder: &Path, name: &str) -> laravel::Result<SiteEntity> {
-        let (Some(herd_path), Some(valet_path)) = (&self.herd_path, self.valet_path()) else {
-            return Err(laravel::Error::msg("Herd is not set up: HEXCODE_HERD_PATH is empty"));
-        };
-        let herd = herd_path.join("bin").join("herd.bat").to_string_lossy().into_owned();
-        let result = Process::new(["cmd", "/c", herd.as_str(), "link", name])
-            .path(folder)
-            .run()
-            .await?;
-        if !result.successful() {
-            return Err(laravel::Error::msg(format!(
-                "herd link {name} failed: {}",
-                result.error_output().trim()
-            )));
-        }
-        let valet_config = Self::valet_config(&valet_path).await?;
-        Self::site(&valet_path, &valet_config.tld, name, folder.to_path_buf()).await
     }
 }

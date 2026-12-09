@@ -1,7 +1,5 @@
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
-
 /// A folder Herd serves, and the address it serves it at.
 pub struct SiteEntity {
     pub url: String,
@@ -9,18 +7,6 @@ pub struct SiteEntity {
 }
 
 pub struct SiteEntityCollection(pub Vec<SiteEntity>);
-
-/// A site as the board's page gets it back after making one.
-#[derive(Serialize)]
-pub struct SiteView {
-    pub url: String,
-}
-
-impl SiteEntity {
-    pub fn to_view(&self) -> SiteView {
-        SiteView { url: self.url.clone() }
-    }
-}
 
 impl SiteEntityCollection {
     /// The site that serves this folder; Windows paths compare without regard to case or slash.
