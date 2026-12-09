@@ -1,34 +1,33 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Hexcode
 
-## About Laravel
+Hexcode is a personal board for day-to-day development work. It gathers Jira tickets, Bitbucket pull requests, local branches, working copies and Claude Code sessions per ticket, and shows on one card what the state is and whose move it is.
 
-Laravel for Rust is a full-stack web framework built for ambitious applications. We believe building software should be a productive, rewarding experience from day one. Laravel gives you everything you need out of the box by handling the foundational pieces of modern web development, such as:
+Built with [Laravel for Rust](https://laravel.com/rust/docs), Inertia, React, TypeScript and Tailwind.
 
-- [Simple, fast routing engine](https://laravel.com/rust/docs/routing).
-- Modern frontends in React or Vue with [Inertia](https://laravel.com/rust/docs/inertia).
-- Expressive [request validation](https://laravel.com/rust/docs/validation).
-- Multiple back-ends for [session](https://laravel.com/rust/docs/session) and [cache](https://laravel.com/rust/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/rust/docs/models).
-- Database agnostic [schema migrations](https://laravel.com/rust/docs/migrations).
-- [Robust background job processing](https://laravel.com/rust/docs/queues).
-- [Concurrent task management](https://laravel.com/rust/docs/tasks).
-- [Durable, fault-tolerant workflows](https://laravel.com/rust/docs/workflows).
-- [Real-time event broadcasting](https://laravel.com/rust/docs/broadcasting).
+## What it does
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+- **Board** (`/`): one card per ticket, sorted on up to three keys (colour, priority, project, ticket). The project filter, toggles and sort are remembered on the server.
+- **Card status**: pull request state (draft, review, comments, build), Jira priority, review rounds and whether the branch is behind.
+- **Claude actions**: every action opens the ticket's Claude session, or starts a new one with the prompt filled in.
+- **Summon** (`/oproepen/{ticket}`): builds the prompt for a working copy or a branch, with a choice of what the copy gets.
+- **Clean up** (`/opruimen/{ticket}`): lists everything found for a ticket, with warnings, and builds a clean-up prompt for Claude. Hexcode deletes nothing itself.
+- **Sessions**, **search**, **spellbook** and **settings** pages.
 
-## Learning Laravel
+Review rounds are reported by the `review-ronde` skill through `POST /api/reviewrondes`.
 
-Laravel for Rust has extensive and thorough [documentation](https://laravel.com/rust/docs), making it a breeze to get started with the framework. If you're new to Laravel for Rust, start with the [installation guide](https://laravel.com/rust/docs/installation).
+## Setup
 
-## Code of Conduct
+1. Copy `.env.example` to `.env` and fill in the Jira, Bitbucket and `HEXCODE_*` values.
+2. Install the frontend packages: `npm install`.
+3. Run the server, queue worker and Vite together: `npm run dev`.
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+Local state (archive, review rounds, board preference) lives in `storage/app/private/` and is not committed.
 
-## Security Vulnerabilities
+## Commands
 
-Please review [our security policy](https://github.com/laravel/rust/security/policy) on how to report security vulnerabilities.
+- Tests: `cargo test`
+- Lint Rust: `cargo clippy --all-targets -- -D warnings`
+- Format Rust: `cargo fmt`
+- Frontend checks: `npm run check:fix` and `npm run types:check`
 
-## License
-
-Laravel for Rust is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Architecture and code rules are in `CLAUDE.md` and `.claude/rules/`.

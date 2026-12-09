@@ -20,3 +20,6 @@
 /storage/app/*.sqlite
 /storage/*.log
 CLAUDE.local.md
+
+# IDE
+/.idea
