@@ -274,11 +274,11 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
                                 Zonder ticket of pull request op jouw naam
                             </span>
                         </div>
-                        <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                        <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
                             {looseCopies.map((looseCopy) => (
                                 <div
                                     key={looseCopy.folder}
-                                    className="flex items-center gap-3 rounded-xl border border-line bg-card px-3.5 py-2.5"
+                                    className="flex min-w-0 items-center gap-3 rounded-xl border border-line bg-card px-3.5 py-2.5"
                                 >
                                     <Rune tone={looseCopy.tone} />
                                     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
