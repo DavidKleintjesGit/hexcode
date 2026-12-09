@@ -6,7 +6,7 @@ import Icon from '@/components/Icon';
 import Rune from '@/components/Rune';
 import Select from '@/components/Select';
 import { toneClasses } from '@/components/tone';
-import { openCardFolder, openSession } from '@/desktop';
+import { continueSession, copyPrompt, openCardFolder, openSession } from '@/desktop';
 import AppLayout from '@/layouts/AppLayout';
 import { toast } from '@/toast';
 import type { Card, ClaudeLaunch, Column, LooseCopy, Next } from '@/types/concept';
@@ -297,22 +297,47 @@ function EmptyColumn({ label }: { label: string }) {
     );
 }
 
-/** Copies a prompt for Claude, also where the page is not served over https. */
-async function copyPrompt(claude: ClaudeLaunch) {
-    if (navigator.clipboard) {
-        await navigator.clipboard.writeText(claude.prompt);
-    } else {
-        const field = document.createElement('textarea');
-        field.value = claude.prompt;
-        document.body.append(field);
-        field.select();
-        document.execCommand('copy');
-        field.remove();
-    }
-    toast('Opdracht voor Claude gekopieerd');
+/**
+ * Hands a prompt to Claude: in the ticket's most recent session when it has one, with the prompt on the
+ * clipboard, otherwise in a new session with the prompt filled in.
+ */
+function ClaudeLink({
+    claude,
+    card,
+    title,
+    reveal = false,
+    className,
+    children,
+}: {
+    claude: ClaudeLaunch;
+    card: Card;
+    title?: string;
+    reveal?: boolean;
+    className: string;
+    children: React.ReactNode;
+}) {
+    const sessionId = card.sessionId;
+    const session = card.session;
+    return (
+        <a
+            href={claude.url}
+            data-reveal={reveal || undefined}
+            title={sessionId && session ? `Ga verder in "${session}"; de opdracht gaat naar je klembord` : title}
+            onClick={(event) => {
+                event.stopPropagation();
+                if (sessionId && session) {
+                    event.preventDefault();
+                    void continueSession(sessionId, session, claude.prompt);
+                }
+            }}
+            className={className}
+        >
+            {children}
+        </a>
+    );
 }
 
-function NextStep({ next }: { next: Next }) {
+function NextStep({ next, card }: { next: Next; card: Card }) {
     if (!next.mine || next.claude === null) {
         return (
             <span className="flex items-center gap-2 border-t border-line pt-2 text-[12.5px] text-muted">
@@ -322,15 +347,15 @@ function NextStep({ next }: { next: Next }) {
         );
     }
     return (
-        <a
-            href={next.claude.url}
+        <ClaudeLink
+            claude={next.claude}
+            card={card}
             title="Start Claude met deze opdracht"
-            onClick={(event) => event.stopPropagation()}
             className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[12.5px] font-semibold hover:brightness-125 ${nextClasses[next.tone] ?? nextClasses.gold}`}
         >
             <span className="min-w-0 flex-1">{next.label}</span>
             <Icon name="session" size={13} />
-        </a>
+        </ClaudeLink>
     );
 }
 
@@ -383,19 +408,19 @@ function BoardCard({ card, dimmed, onOpen }: { card: Card; dimmed: boolean; onOp
                     </span>
                 )}
                 {card.summon && (
-                    <a
-                        href={card.summon.url}
+                    <ClaudeLink
+                        claude={card.summon}
+                        card={card}
                         title="Werkkopie oproepen met Claude"
-                        data-reveal
-                        onClick={(event) => event.stopPropagation()}
+                        reveal
                         className="flex h-[26px] shrink-0 items-center gap-1 rounded-md bg-soft px-2 text-[12px] font-semibold text-accent-ink hover:bg-accent hover:text-on-accent"
                     >
                         <Icon name="hex" size={13} />
                         Oproepen
-                    </a>
+                    </ClaudeLink>
                 )}
             </span>
-            {card.next && <NextStep next={card.next} />}
+            {card.next && <NextStep next={card.next} card={card} />}
         </div>
     );
 }
@@ -463,7 +488,7 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                                 <span className="text-xs font-semibold tracking-wider text-muted uppercase">
                                     Volgende stap
                                 </span>
-                                <NextStep next={card.next} />
+                                <NextStep next={card.next} card={card} />
                             </div>
                         )}
                         <section className="flex flex-col gap-3 rounded-2xl border border-line bg-panel px-5 py-[18px]">
@@ -475,16 +500,21 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                                 {card.claude.prompt}
                             </p>
                             <div className="flex flex-wrap gap-2">
-                                <a
-                                    href={card.claude.url}
+                                <ClaudeLink
+                                    claude={card.claude}
+                                    card={card}
                                     className="fx-btn flex h-10 items-center gap-2 rounded-[10px] bg-accent px-4 text-sm font-semibold text-on-accent"
                                 >
                                     <Icon name="session" size={15} />
-                                    Start Claude
-                                </a>
+                                    {card.sessionId ? 'Ga verder in sessie' : 'Start Claude'}
+                                </ClaudeLink>
                                 <button
                                     type="button"
-                                    onClick={() => copyPrompt(card.claude)}
+                                    onClick={() =>
+                                        copyPrompt(card.claude.prompt).then(() =>
+                                            toast('Opdracht voor Claude gekopieerd'),
+                                        )
+                                    }
                                     className="flex h-10 items-center gap-2 rounded-[10px] border border-line px-3.5 text-sm font-medium"
                                 >
                                     <Icon name="copy" size={15} />
@@ -492,7 +522,9 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                                 </button>
                             </div>
                             <span className="text-[12.5px] text-muted">
-                                Opent een nieuwe sessie in Claude Desktop met deze opdracht klaar; jij verstuurt hem.
+                                {card.sessionId
+                                    ? `Opent "${card.session}" in Claude Desktop en zet de opdracht op je klembord; jij plakt en verstuurt hem.`
+                                    : 'Opent een nieuwe sessie in Claude Desktop met deze opdracht klaar; jij verstuurt hem.'}
                             </span>
                         </section>
                         {card.copy ? (
@@ -529,13 +561,14 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                                     </span>
                                 </div>
                                 {card.summon && (
-                                    <a
-                                        href={card.summon.url}
+                                    <ClaudeLink
+                                        claude={card.summon}
+                                        card={card}
                                         className="flex h-10 items-center gap-2 rounded-[10px] border border-accent-line bg-soft px-4 text-sm font-semibold text-accent-ink"
                                     >
                                         <Icon name="hex" size={15} />
                                         Werkkopie oproepen
-                                    </a>
+                                    </ClaudeLink>
                                 )}
                             </section>
                         )}
@@ -587,13 +620,14 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                                             </a>
                                         ) : (
                                             check.claude !== null && (
-                                                <a
-                                                    href={check.claude.url}
+                                                <ClaudeLink
+                                                    claude={check.claude}
+                                                    card={card}
                                                     title="Start Claude met deze opdracht"
                                                     className="grid h-[34px] place-items-center rounded-[9px] border border-line px-3 text-[13px] font-medium"
                                                 >
                                                     {check.action}
-                                                </a>
+                                                </ClaudeLink>
                                             )
                                         )}
                                     </div>
@@ -629,14 +663,15 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
 
                         {card.cleanUp && (
                             <div className="mt-auto flex justify-end">
-                                <a
-                                    href={card.cleanUp.url}
+                                <ClaudeLink
+                                    claude={card.cleanUp}
+                                    card={card}
                                     title="Start Claude om de werkkopie op te ruimen"
                                     className="flex h-9 items-center gap-1.5 rounded-[9px] px-3 text-[13px] font-medium text-red hover:bg-red/10"
                                 >
                                     <Icon name="flame" size={15} />
                                     Werkkopie opruimen
-                                </a>
+                                </ClaudeLink>
                             </div>
                         )}
                     </div>

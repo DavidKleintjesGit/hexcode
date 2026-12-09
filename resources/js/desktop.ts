@@ -2,9 +2,29 @@ import { router } from '@inertiajs/react';
 
 import { toast } from '@/toast';
 
+/** Copies a prompt for Claude, also where the page is not served over https. */
+export async function copyPrompt(prompt: string): Promise<void> {
+    if (navigator.clipboard) {
+        await navigator.clipboard.writeText(prompt);
+        return;
+    }
+    const field = document.createElement('textarea');
+    field.value = prompt;
+    document.body.append(field);
+    field.select();
+    document.execCommand('copy');
+    field.remove();
+}
+
+/** Opens a Code session in Claude Desktop with the prompt on the clipboard, ready to paste. */
+export async function continueSession(sessionId: string, name: string, prompt: string): Promise<void> {
+    await copyPrompt(prompt);
+    openSession(sessionId, name, `Opdracht gekopieerd: plak hem in "${name}"`);
+}
+
 /** Opens a Code session in Claude Desktop. */
-export function openSession(sessionId: string, name: string): void {
-    toast(`Opent "${name}" in Claude Desktop…`);
+export function openSession(sessionId: string, name: string, message = `Opent "${name}" in Claude Desktop…`): void {
+    toast(message);
     router.post(
         `/geopende-sessies/${encodeURIComponent(sessionId)}`,
         {},
