@@ -11,6 +11,12 @@ import AppLayout from '@/layouts/AppLayout';
 import { toast } from '@/toast';
 import type { Card, ClaudeLaunch, Column, LooseCopy, Next } from '@/types/concept';
 
+const orders: Record<string, (first: Card, second: Card) => number> = {
+    kleur: (first, second) => first.urgency - second.urgency,
+    project: (first, second) => first.project.localeCompare(second.project),
+    ticket: (first, second) => first.key.localeCompare(second.key, undefined, { numeric: true }),
+};
+
 const nextClasses: Record<string, string> = {
     red: 'border-red/45 bg-red/10 text-red',
     gold: 'border-gold/45 bg-gold-soft text-gold',
@@ -22,6 +28,13 @@ const nextClasses: Record<string, string> = {
 export default function Index({ columns, looseCopies }: { columns: Column[]; looseCopies: LooseCopy[] }) {
     const [search, setSearch] = useState('');
     const [project, setProject] = useState('');
+    const [order, setOrder] = useState(() =>
+        typeof window === 'undefined' ? '' : (localStorage.getItem('hexcode:board-order') ?? ''),
+    );
+    const chooseOrder = (chosen: string) => {
+        setOrder(chosen);
+        localStorage.setItem('hexcode:board-order', chosen);
+    };
     const [openKey, setOpenKey] = useState<string | null>(() =>
         typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('kaart'),
     );
@@ -51,14 +64,16 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
     const needle = search.trim().toLowerCase();
     const shown = columns.map((column) => ({
         ...column,
-        cards: column.cards.filter(
-            (card) =>
-                (project === '' || card.project === project) &&
-                (needle === '' ||
-                    [card.key, card.title, card.branch, card.project].some((text) =>
-                        text.toLowerCase().includes(needle),
-                    )),
-        ),
+        cards: column.cards
+            .filter(
+                (card) =>
+                    (project === '' || card.project === project) &&
+                    (needle === '' ||
+                        [card.key, card.title, card.branch, card.project].some((text) =>
+                            text.toLowerCase().includes(needle),
+                        )),
+            )
+            .sort(orders[order] ?? (() => 0)),
     }));
     const mineCount = columns.flatMap((column) => column.cards).filter((card) => card.next?.mine).length;
     const openCard = columns.flatMap((column) => column.cards).find((card) => card.key === openKey) ?? null;
@@ -153,6 +168,18 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
                                         .length,
                                 ),
                             })),
+                        ]}
+                    />
+                    <Select
+                        label="Volgorde"
+                        icon="star"
+                        value={order}
+                        onChange={chooseOrder}
+                        options={[
+                            { value: '', label: 'Standaard volgorde' },
+                            { value: 'kleur', label: 'Op kleur', hint: 'rood → geel → blauw' },
+                            { value: 'project', label: 'Op project' },
+                            { value: 'ticket', label: 'Op ticketnummer' },
                         ]}
                     />
                     <button

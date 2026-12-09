@@ -149,6 +149,21 @@ impl CardStatusEnum {
             Self::Merged { .. } => "green",
         }
     }
+
+    /// Where a card stands when the board is sorted by colour, most pressing first: red, then gold, then
+    /// blue, with settled and quiet cards last.
+    pub fn urgency(&self) -> u8 {
+        match self {
+            Self::Conflicted { .. } => 0,
+            Self::ChangesRequested => 1,
+            Self::Changed(_) | Self::Behind { .. } => 2,
+            Self::Approved => 3,
+            Self::ClaudeWorking => 4,
+            Self::Unpushed(_) | Self::Pushed | Self::Reviewing { .. } | Self::WithoutReviewers => 5,
+            Self::Merged { .. } => 6,
+            Self::Ticket(_) | Self::NothingCommitted => 7,
+        }
+    }
 }
 
 /// What has to happen next on a card.

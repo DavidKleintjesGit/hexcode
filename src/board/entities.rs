@@ -87,6 +87,8 @@ pub struct CardView {
     pub title: String,
     pub status: String,
     pub tone: &'static str,
+    /// The card's place when the board is sorted by colour; lower is more pressing.
+    pub urgency: u8,
     pub behind: Option<u32>,
     pub branch: String,
     pub target: String,
@@ -240,6 +242,7 @@ impl CardEntity {
             title: self.title.clone(),
             status: self.state.status.label(),
             tone: self.state.status.tone(),
+            urgency: self.state.status.urgency(),
             behind: (self.behind > 0).then_some(self.behind),
             branch: self.branch.clone(),
             target: self.target.clone(),

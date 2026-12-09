@@ -39,6 +39,8 @@ export interface Next {
 
 export interface Card {
     key: string;
+    /** The card's place when the board is sorted by colour; lower is more pressing. */
+    urgency: number;
     project: string;
     title: string;
     status: string;
