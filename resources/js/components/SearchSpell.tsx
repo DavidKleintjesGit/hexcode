@@ -28,7 +28,7 @@ const freshForMs = 15_000;
 let kept: { index: SearchIndex; fetchedAt: number } | null = null;
 
 /**
- * The search spell: Ctrl+K opens one field over the cards, sessions, rules and skills, inside a rune circle.
+ * The search spell: Ctrl+K, or a `hexcode:open-search` event with the words to search for, opens one field over the cards, sessions, rules and skills, inside a rune circle.
  * Choosing a card opens it on the board; choosing a rule or skill opens it in the spellbook.
  */
 export default function SearchSpell() {
@@ -39,6 +39,7 @@ export default function SearchSpell() {
     const [opening, setOpening] = useState<string | null>(null);
     const [active, setActive] = useState(0);
     const inputRef = useRef<HTMLInputElement>(null);
+    const askedQuery = useRef('');
 
     const load = () => {
         if (kept && Date.now() - kept.fetchedAt < freshForMs) {
@@ -69,15 +70,24 @@ export default function SearchSpell() {
                 setOpen((current) => !current);
             }
         };
+        const openAsked = (event: Event) => {
+            askedQuery.current = (event as CustomEvent<string>).detail ?? '';
+            setOpen(true);
+        };
         window.addEventListener('keydown', toggle);
-        return () => window.removeEventListener('keydown', toggle);
+        window.addEventListener('hexcode:open-search', openAsked);
+        return () => {
+            window.removeEventListener('keydown', toggle);
+            window.removeEventListener('hexcode:open-search', openAsked);
+        };
     }, []);
 
     useEffect(() => {
         if (!open) {
             return;
         }
-        setQuery('');
+        setQuery(askedQuery.current);
+        askedQuery.current = '';
         setActive(0);
         setOpening(null);
         inputRef.current?.focus();

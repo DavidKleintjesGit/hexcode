@@ -2,8 +2,8 @@ use laravel::http::middleware::PreventRequestForgery;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    archived_cards, board, claude_starts, dismissals, folder_openings, git_client_openings, loose_copy_clean_ups,
-    restored_cards, search, session_openings, sessions, settings, spellbook, summons,
+    archived_cards, board, bundled_clean_ups, claude_starts, dismissals, folder_openings, git_client_openings,
+    loose_copy_clean_ups, restored_cards, search, session_openings, sessions, settings, spellbook, summons,
 };
 
 pub fn routes(route: &mut Router) {
@@ -12,6 +12,8 @@ pub fn routes(route: &mut Router) {
     route.post("/oproepen", summons::store);
     route.get("/opruimen/{key}", dismissals::create);
     route.post("/opruimen", dismissals::store);
+    route.get("/gebundelde-opruimingen/create", bundled_clean_ups::create);
+    route.post("/gebundelde-opruimingen", bundled_clean_ups::store);
     route.get("/sessies", sessions::index);
     route.post("/geopende-mappen/{key}", folder_openings::store);
     route.post("/gitkraken-openingen/{key}", git_client_openings::store);

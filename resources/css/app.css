@@ -1109,3 +1109,69 @@ button:hover > .fx-scry:not(.fx-scry-running) .fx-scry-ring {
         animation: none;
     }
 }
+
+/* The wand: the pointer becomes the drawn wand, and text stays unselected while strokes are drawn. */
+body.wand-on,
+body.wand-on * {
+    cursor: none !important;
+    user-select: none;
+}
+
+body.wand-on input,
+body.wand-on textarea {
+    cursor: text !important;
+    user-select: text;
+}
+
+.wand-chosen {
+    position: relative;
+    border-color: var(--gold) !important;
+    box-shadow:
+        0 0 0 1px var(--gold),
+        0 0 26px -8px var(--gold) !important;
+}
+
+.wand-chosen::before {
+    content: '✦';
+    position: absolute;
+    top: -9px;
+    right: -9px;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    font-size: 12px;
+    color: var(--on-accent);
+    background: var(--gold);
+    box-shadow: 0 0 12px var(--gold);
+    animation: fx-pop 0.35s ease both;
+}
+
+/* The toast stands above the bar of chosen cards instead of on it. */
+body:has([aria-label='Acties voor de gekozen kaarten']) .app-toast {
+    bottom: calc(var(--wand-bar-top, 160px) + 10px);
+}
+
+.fx-wand-tip {
+    transform-origin: 5px 5px;
+    animation: fx-wand-glow 1.4s ease-in-out infinite;
+}
+
+@keyframes fx-wand-glow {
+    50% {
+        transform: scale(1.35);
+        opacity: 0.8;
+    }
+}
+
+.fx-wand-caret {
+    animation: fx-wand-blink 1s steps(1) infinite;
+}
+
+@keyframes fx-wand-blink {
+    50% {
+        opacity: 0;
+    }
+}

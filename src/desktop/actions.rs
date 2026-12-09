@@ -5,9 +5,12 @@ use std::path::Path;
 use laravel::time::Timestamp;
 
 use crate::board::actions::{BoardSourcesObject, ShowBoardAction};
-use crate::board::entities::{CardEntity, CardKey, CleanUpPageView, LooseCopyEntity, SummonPageView};
+use crate::board::entities::{
+    CardEntity, CardKey, CleanUpPageView, LooseCopyEntity, SummonPageView, bundled_clean_up_launch_view,
+};
 use crate::desktop::objects::{
-    ClaudeStartObject, CleanUpObject, LooseCopyCleanUpObject, LooseCopyObject, SummonObject,
+    BundledCleanUpObject, BundledCleanUpPageObject, ClaudeStartObject, CleanUpObject, LooseCopyCleanUpObject,
+    LooseCopyObject, SummonObject,
 };
 use crate::desktop::repositories::DesktopRepository;
 use crate::session::entities::SessionId;
@@ -307,5 +310,64 @@ impl StartCleanUpAction {
         let card_entity = find_card(&board_entity.cards, &self.clean_up_object.key)?;
         let launch_view = card_entity.clean_up_launch_view(&self.clean_up_object.items);
         desktop_repository.open_claude_link(&launch_view.url).await
+    }
+}
+
+/// Shows the clean-up pages of several cards, to clean them up together.
+pub struct ShowBundledCleanUpPageAction {
+    pub bundled_clean_up_page_object: BundledCleanUpPageObject,
+    pub now: Timestamp,
+}
+
+impl ShowBundledCleanUpPageAction {
+    /// # Errors
+    ///
+    /// Returns a 404 when no card is asked for or the board lacks one of them, and an error when the board
+    /// cannot be built.
+    pub async fn handle(self, board_sources: BoardSourcesObject<'_>) -> laravel::Result<Vec<CleanUpPageView>> {
+        if self.bundled_clean_up_page_object.keys.is_empty() {
+            return Err(laravel::abort(404));
+        }
+        let board_entity = ShowBoardAction { now: self.now }.handle(board_sources).await?;
+        self.bundled_clean_up_page_object
+            .keys
+            .iter()
+            .map(|key| Ok(find_card(&board_entity.cards, key)?.clean_up_page_view()))
+            .collect()
+    }
+}
+
+/// Starts one new Claude Desktop session that removes what was chosen of several cards' work, with its
+/// prompt unsent.
+pub struct StartBundledCleanUpAction {
+    pub bundled_clean_up_object: BundledCleanUpObject,
+    pub now: Timestamp,
+}
+
+impl StartBundledCleanUpAction {
+    /// # Errors
+    ///
+    /// Returns a 404 when the board lacks one of the cards, and an error when the board cannot be built or
+    /// the link cannot be handed to Windows.
+    pub async fn handle(
+        self,
+        board_sources: BoardSourcesObject<'_>,
+        desktop_repository: &dyn DesktopRepository,
+    ) -> laravel::Result<()> {
+        let board_entity = ShowBoardAction { now: self.now }.handle(board_sources).await?;
+        let chosen = self
+            .bundled_clean_up_object
+            .clean_up_objects
+            .iter()
+            .map(|clean_up_object| {
+                Ok((
+                    find_card(&board_entity.cards, &clean_up_object.key)?,
+                    clean_up_object.items.as_slice(),
+                ))
+            })
+            .collect::<laravel::Result<Vec<_>>>()?;
+        desktop_repository
+            .open_claude_link(&bundled_clean_up_launch_view(&chosen).url)
+            .await
     }
 }

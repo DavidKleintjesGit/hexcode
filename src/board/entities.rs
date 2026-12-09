@@ -532,6 +532,26 @@ impl LooseCopyEntity {
     }
 }
 
+/// The Claude session that removes the chosen things of several cards' work at once, in the project's folder
+/// when all cards share one.
+pub fn bundled_clean_up_launch_view(chosen: &[(&CardEntity, &[CleanUpItemEnum])]) -> ClaudeLaunchView {
+    let parts: Vec<String> = chosen
+        .iter()
+        .filter_map(|(card_entity, items)| card_entity.clean_up_part(items))
+        .collect();
+    let prompt = format!("{}\n\n{}", parts.join("\n\n"), CardEntity::clean_up_closing());
+    let folders: Vec<Option<&str>> = chosen
+        .iter()
+        .map(|(card_entity, _)| card_entity.project_folder.as_deref())
+        .collect();
+    let shared_folder = folders
+        .first()
+        .copied()
+        .flatten()
+        .filter(|first| folders.iter().all(|folder| *folder == Some(*first)));
+    ClaudeLaunchView::new(prompt, shared_folder, None)
+}
+
 impl BoardEntity {
     /// The number of cards on the board, archived ones left out, whose next step is the user's.
     pub fn waiting_on_me(&self, card_archive_entities: &CardArchiveEntityCollection) -> usize {
@@ -933,6 +953,26 @@ impl CardEntity {
             nothing_found: "Er staat niets van dit ticket op je schijf of op Bitbucket.",
             loose_copy: None,
         }
+    }
+
+    /// The card's part of a bundled clean-up prompt: its heading, the chosen things and its context; `None`
+    /// when nothing of it was chosen.
+    fn clean_up_part(&self, items: &[CleanUpItemEnum]) -> Option<String> {
+        let chosen: Vec<String> = self
+            .clean_up_items()
+            .into_iter()
+            .filter(|item_view| items.contains(&item_view.item))
+            .map(|item_view| format!("- {}", item_view.instruction))
+            .collect();
+        if chosen.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "{}\n{}\n\n{}",
+            self.clean_up_heading(),
+            chosen.join("\n"),
+            self.context().join("\n")
+        ))
     }
 
     /// The Claude session that removes the chosen things of the card's work, in the project's folder.

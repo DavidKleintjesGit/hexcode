@@ -1,6 +1,7 @@
 pub mod archived_cards;
 pub mod board;
 pub mod board_preferences;
+pub mod bundled_clean_ups;
 pub mod claude_starts;
 pub mod dismissals;
 pub mod folder_openings;

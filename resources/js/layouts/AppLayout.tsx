@@ -173,7 +173,7 @@ export default function AppLayout({
             {message && (
                 <div
                     role="status"
-                    className="fx-rise fixed bottom-24 left-1/2 max-w-[calc(100vw-32px)] md:bottom-6 z-50 -translate-x-1/2 rounded-xl border border-magic-line bg-panel px-4 py-3 text-sm shadow-[var(--glow)]"
+                    className="app-toast fx-rise fixed bottom-24 left-1/2 max-w-[calc(100vw-32px)] md:bottom-6 z-50 -translate-x-1/2 rounded-xl border border-magic-line bg-panel px-4 py-3 text-sm shadow-[var(--glow)]"
                 >
                     {message}
                 </div>

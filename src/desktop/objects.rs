@@ -76,6 +76,52 @@ impl From<LooseCopyCleanUpInput> for LooseCopyCleanUpObject {
     }
 }
 
+/// The cards whose clean-up is asked for together, as `?cards=QL-1,QL-2`.
+#[laravel::query]
+pub struct BundledCleanUpPageInput {
+    cards: String,
+}
+
+/// The cards to clean up together.
+pub struct BundledCleanUpPageObject {
+    pub keys: Vec<CardKey>,
+}
+
+impl From<BundledCleanUpPageInput> for BundledCleanUpPageObject {
+    fn from(input: BundledCleanUpPageInput) -> Self {
+        Self {
+            keys: input
+                .cards
+                .split(',')
+                .map(str::trim)
+                .filter(|key| !key.is_empty())
+                .map(|key| CardKey(key.to_owned()))
+                .collect(),
+        }
+    }
+}
+
+/// The clean-ups of several cards, as the bundled clean-up page sends them.
+#[laravel::input]
+#[validate(anyone)]
+pub struct BundledCleanUpInput {
+    #[validate(required)]
+    cards: Vec<CleanUpInput>,
+}
+
+/// The things of several cards' work to remove, in one Claude session.
+pub struct BundledCleanUpObject {
+    pub clean_up_objects: Vec<CleanUpObject>,
+}
+
+impl From<BundledCleanUpInput> for BundledCleanUpObject {
+    fn from(input: BundledCleanUpInput) -> Self {
+        Self {
+            clean_up_objects: input.cards.into_iter().map(CleanUpObject::from).collect(),
+        }
+    }
+}
+
 /// A summoning as chosen on the summon page.
 #[laravel::input]
 #[validate(anyone)]

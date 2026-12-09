@@ -11,6 +11,7 @@ Built with [Laravel for Rust](https://laravel.com/rust/docs), Inertia, React, Ty
 - **Claude actions**: every action opens the ticket's Claude session, or starts a new one with the prompt filled in.
 - **Summon** (`/oproepen/{ticket}`): builds the prompt for a working copy or a branch, with a choice of what the copy gets.
 - **Clean up** (`/opruimen/{ticket}`): lists everything found for a ticket, with warnings, and builds a clean-up prompt for Claude. Hexcode deletes nothing itself.
+- **Wand** (Alt+W on the board): draw spells instead of clicking. A question mark opens search, a circle around cards chooses them, and the bar under them cleans up, archives or takes the next step for all of them. Typing a ticket, or a verb with a ticket (`oproepen QL-201`), casts it too. Several tickets are cleaned up together on `/gebundelde-opruimingen/create?cards=…`, in one Claude session.
 - **Sessions**, **search**, **spellbook** and **settings** pages.
 
 Review rounds are reported by the `review-ronde` skill through `POST /api/reviewrondes`.

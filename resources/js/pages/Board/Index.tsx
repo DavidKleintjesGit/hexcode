@@ -9,6 +9,7 @@ import Sorter from '@/components/Sorter';
 import { toneClasses } from '@/components/tone';
 import { continueSession, copyPrompt, openCardFolder, openSession, startClaude, openInGitKraken } from '@/desktop';
 import { archiveCard, restoreCard } from '@/archive';
+import Wand from '@/components/Wand';
 import { legacyPreference, saveBoardPreference } from '@/preference';
 import AppLayout from '@/layouts/AppLayout';
 import { toast } from '@/toast';
@@ -76,6 +77,8 @@ export default function Index({
     const setShowArchived = (update: boolean | ((current: boolean) => boolean)) =>
         keep({ showArchived: typeof update === 'function' ? update(kept.showArchived) : update });
     const [looseOpen, setLooseOpen] = useState(false);
+    const [wandActive, setWandActive] = useState(false);
+    const [chosenKeys, setChosenKeys] = useState<string[]>([]);
 
     const closeCard = () => {
         const closedKey = openKey;
@@ -237,6 +240,16 @@ export default function Index({
                         </span>
                         Wacht op jou
                     </button>
+                    <button
+                        type="button"
+                        aria-pressed={wandActive}
+                        title="Toverstaf: teken spreuken op het bord (Alt+W)"
+                        onClick={() => setWandActive((current) => !current)}
+                        className={`flex h-10 items-center justify-center gap-2 rounded-[10px] border px-3.5 text-sm font-medium ${wandActive ? 'border-gold bg-gold-soft text-gold shadow-[0_0_16px_-6px_var(--gold)]' : 'border-line bg-panel text-ink'}`}
+                    >
+                        <span aria-hidden="true">✦</span>
+                        Toverstaf
+                    </button>
                     {archivedCards.length > 0 && (
                         <button
                             type="button"
@@ -308,6 +321,7 @@ export default function Index({
                                         key={card.key}
                                         card={card}
                                         dimmed={onlyMine && !card.next?.mine}
+                                        chosen={chosenKeys.includes(card.key)}
                                         onOpen={() => setOpenKey(card.key)}
                                     />
                                 ))}
@@ -384,6 +398,14 @@ export default function Index({
             </div>
 
             {openCard && <CardDrawer card={openCard} onClose={closeCard} />}
+            <Wand
+                active={wandActive}
+                onActiveChange={setWandActive}
+                cards={shown.flatMap((column) => column.cards)}
+                chosen={chosenKeys}
+                onChosenChange={setChosenKeys}
+                onToggleWaiting={() => setOnlyMine((current) => !current)}
+            />
         </AppLayout>
     );
 }
@@ -569,7 +591,17 @@ function Signal({ signal, card }: { signal: SignalType; card: Card }) {
     );
 }
 
-function BoardCard({ card, dimmed, onOpen }: { card: Card; dimmed: boolean; onOpen: () => void }) {
+function BoardCard({
+    card,
+    dimmed,
+    chosen,
+    onOpen,
+}: {
+    card: Card;
+    dimmed: boolean;
+    chosen: boolean;
+    onOpen: () => void;
+}) {
     const settled = card.next === null && card.tone === 'green';
     const tone = toneClasses(card.tone);
     const charged = card.next?.mine ?? false;
@@ -583,7 +615,7 @@ function BoardCard({ card, dimmed, onOpen }: { card: Card; dimmed: boolean; onOp
             data-card-key={card.key}
             onKeyDown={(event) => event.target === event.currentTarget && event.key === 'Enter' && onOpen()}
             style={{ '--tone': tone.colour } as React.CSSProperties}
-            className={`group/card fx-glow flex cursor-pointer flex-col gap-2 rounded-xl border bg-card px-3.5 py-3 text-left outline-none hover:border-accent-line focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-column ${cursed ? 'fx-curse border-red' : 'border-line shadow-[var(--card-shadow)]'} ${dimmed ? 'opacity-30 saturate-50' : settled ? 'opacity-60' : ''}`}
+            className={`group/card fx-glow flex cursor-pointer flex-col gap-2 rounded-xl border bg-card px-3.5 py-3 text-left outline-none hover:border-accent-line focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-column ${cursed ? 'fx-curse border-red' : 'border-line shadow-[var(--card-shadow)]'} ${dimmed ? 'opacity-30 saturate-50' : settled ? 'opacity-60' : ''} ${chosen ? 'wand-chosen' : ''}`}
         >
             {charged && !cursed && <span aria-hidden="true" className="fx-aura fx-aura-charged" />}
             <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
