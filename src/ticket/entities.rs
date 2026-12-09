@@ -40,7 +40,41 @@ pub struct TicketEntity {
     pub in_progress: bool,
     pub description: String,
     pub labels: Vec<String>,
+    pub priority: Option<TicketPriorityEnum>,
     pub url: String,
+}
+
+/// How urgent Jira says a ticket is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TicketPriorityEnum {
+    Highest,
+    High,
+    Medium,
+    Low,
+    Lowest,
+}
+
+impl TicketPriorityEnum {
+    /// The priority's height, from 5 for `Highest` down to 1 for `Lowest`.
+    pub fn level(self) -> u8 {
+        match self {
+            Self::Highest => 5,
+            Self::High => 4,
+            Self::Medium => 3,
+            Self::Low => 2,
+            Self::Lowest => 1,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Highest => "Prioriteit: hoogste",
+            Self::High => "Prioriteit: hoog",
+            Self::Medium => "Prioriteit: gemiddeld",
+            Self::Low => "Prioriteit: laag",
+            Self::Lowest => "Prioriteit: laagste",
+        }
+    }
 }
 
 pub struct TicketEntityCollection(pub Vec<TicketEntity>);

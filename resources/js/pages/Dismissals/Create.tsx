@@ -1,162 +1,150 @@
-import { Link } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { Link, router } from '@inertiajs/react';
+import { useMemo, useState } from 'react';
 
+import Icon from '@/components/Icon';
+import MagicLines from '@/components/MagicLines';
+import RuneOption from '@/components/RuneOption';
+import Sigil from '@/components/Sigil';
 import AppLayout from '@/layouts/AppLayout';
+import { toast } from '@/toast';
 import type { Dismissal } from '@/types/concept';
 
-const embers = Array.from({ length: 16 }, (_, index) => ({
-    left: 50 + Math.sin(index * 2.4) * 28,
-    drift: Math.cos(index * 1.7) * 34,
-    delay: (index * 0.37) % 2.2,
-    duration: 1.6 + ((index * 0.53) % 1.2),
-}));
+const warningClasses: Record<string, string> = {
+    green: 'bg-green-soft text-green',
+    gold: 'bg-gold-soft text-gold',
+    red: 'bg-red/15 text-red',
+};
 
 export default function Create({ dismissal }: { dismissal: Dismissal }) {
-    const [done, setDone] = useState(0);
-    const total = dismissal.steps.length;
-    const gone = done >= total;
-    const progress = done / total;
+    const [chosen, setChosen] = useState<string[]>(
+        dismissal.items.filter((item) => item.chosen).map((item) => item.item),
+    );
+    const [weaving, setWeaving] = useState(false);
+    const [casting, setCasting] = useState(false);
+    const [sent, setSent] = useState(false);
 
-    useEffect(() => {
-        if (gone) {
-            return;
+    const lines = useMemo(() => {
+        const picked = dismissal.items.filter((item) => chosen.includes(item.item));
+        if (!picked.length) {
+            return [{ key: 'none', text: 'Kies wat er weg mag.' }];
         }
-        const timer = setTimeout(() => setDone((count) => count + 1), 1100);
-        return () => clearTimeout(timer);
-    }, [done, gone]);
+        return [
+            { key: 'heading', text: dismissal.heading },
+            ...picked.map((item) => ({ key: `item-${item.item}`, text: `- ${item.instruction}` })),
+            { key: 'gap-closing', text: '' },
+            { key: 'closing', text: dismissal.closing },
+            { key: 'gap-context', text: '' },
+            ...dismissal.context.map((text, index) => ({ key: `context-${index}`, text })),
+        ];
+    }, [chosen, dismissal]);
+
+    const cast = () => {
+        setCasting(true);
+        router.post(
+            '/opruimen',
+            { card: dismissal.key, items: chosen },
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: () => {
+                    setSent(true);
+                    toast(
+                        `De opruimopdracht voor ${dismissal.key} staat klaar in Claude: druk daar op Enter om te starten`,
+                    );
+                },
+                onError: () => toast('Claude kon niet gestart worden'),
+                onFinish: () => window.setTimeout(() => setCasting(false), 1200),
+            },
+        );
+    };
 
     return (
         <AppLayout title={`${dismissal.key} opruimen`}>
-            <div className="relative flex min-h-[calc(100vh-160px)] md:min-h-[calc(100vh-56px)] items-center justify-center">
+            <div className="relative flex min-h-[calc(100vh-160px)] items-center justify-center py-6 md:min-h-[calc(100vh-56px)]">
                 <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute top-1/2 left-1/2 size-[900px] -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity duration-1000"
+                    className="pointer-events-none absolute top-[40%] left-1/2 size-[900px] -translate-x-1/2 -translate-y-1/2 rounded-full"
                     style={{
                         background:
                             'radial-gradient(circle, color-mix(in srgb, var(--red) 14%, transparent), transparent 60%)',
-                        opacity: gone ? 0.25 : 1,
                     }}
                 />
                 <section
-                    aria-label={`Werkkopie opruimen voor ${dismissal.key}`}
-                    className="relative flex w-full max-w-[620px] flex-col gap-5 rounded-[20px] border border-line bg-panel px-5 py-7 sm:px-9 sm:py-8 shadow-[0_0_40px_-12px_var(--red)]"
+                    aria-label={`Opruimen voor ${dismissal.key}`}
+                    className="relative flex w-full max-w-[660px] flex-col gap-5 rounded-[20px] border border-line bg-panel px-5 py-7 shadow-[0_0_40px_-12px_var(--red)] sm:px-9 sm:py-8"
                 >
-                    <div className="flex flex-col items-center gap-2 text-center">
-                        <div className="relative grid size-[120px] place-items-center" aria-hidden="true">
-                            {!gone &&
-                                embers.map((ember, index) => (
-                                    <span
-                                        key={index}
-                                        className="fx-ember absolute bottom-[38%] size-[3px] rounded-full"
-                                        style={
-                                            {
-                                                left: `${ember.left}%`,
-                                                '--drift': `${ember.drift}px`,
-                                                animationDelay: `${ember.delay}s`,
-                                                animationDuration: `${ember.duration}s`,
-                                                background: index % 3 === 0 ? 'var(--gold)' : 'var(--red)',
-                                            } as React.CSSProperties
-                                        }
-                                    />
-                                ))}
-                            {gone && <span className="fx-flash absolute inset-0 rounded-full border-2 border-gold" />}
-                            {gone && (
-                                <svg viewBox="0 0 120 120" className="fx-afterglow absolute size-[104px] text-muted">
-                                    <path
-                                        d="M60 18l36.4 21v42L60 102l-36.4-21V39z"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        strokeWidth="1.4"
-                                        strokeDasharray="3 6"
-                                    />
-                                </svg>
-                            )}
-                            <svg
-                                viewBox="0 0 120 120"
-                                className={`size-[104px] text-red drop-shadow-[0_0_14px_var(--red)] transition-transform duration-700 ${gone ? 'fx-implode' : 'fx-sigil-fast'}`}
-                                style={{ transform: gone ? undefined : `scale(${1 - progress * 0.45})` }}
-                            >
-                                <g className="fx-turn" fill="none" stroke="currentColor" strokeWidth="1.2">
-                                    <circle
-                                        cx="60"
-                                        cy="60"
-                                        r="56"
-                                        strokeOpacity="0.5"
-                                        strokeDasharray={`${352 * (1 - progress)} 352`}
-                                    />
-                                    {Array.from({ length: 12 }, (_, index) => (
-                                        <path
-                                            key={index}
-                                            d="M60 4v8"
-                                            transform={`rotate(${index * 30} 60 60)`}
-                                            strokeWidth={index % 3 === 0 ? 2.4 : 1.2}
-                                            className="transition-opacity duration-500"
-                                            opacity={index / 12 < 1 - progress ? 1 : 0}
-                                        />
-                                    ))}
-                                </g>
-                                <g className="fx-turn-back" fill="none" stroke="currentColor" strokeWidth="1.8">
-                                    <path d="M60 18l36.4 21v42L60 102l-36.4-21V39z" />
-                                    <path d="M60 30l26 45H34z" strokeOpacity="0.6" />
-                                </g>
-                                <path
-                                    d="M60 44v32M46.1 52l27.8 16M73.9 52l-27.8 16"
-                                    stroke="var(--gold)"
-                                    strokeWidth="2.4"
-                                    strokeLinecap="round"
-                                />
-                            </svg>
-                        </div>
+                    <div className="flex flex-col items-center gap-1.5 text-center">
+                        <Sigil colour="var(--red)" casting={casting} />
                         <span className="font-mono text-[13px] text-red">
                             {dismissal.key} · {dismissal.project}
                         </span>
-                        <h1 className="font-serif text-3xl leading-tight font-semibold">
-                            {gone ? 'De werkkopie is opgeruimd' : 'De werkkopie wordt opgeruimd'}
-                        </h1>
+                        <h1 className="font-serif text-3xl leading-tight font-semibold">Wat ruim je op?</h1>
                         <p className="text-[14.5px] text-muted">{dismissal.title}</p>
-                        <code
-                            className={`mt-1 font-mono text-[12.5px] break-all transition-all duration-1000 ${gone ? 'text-muted line-through opacity-40 blur-[1px]' : 'text-ink'}`}
-                        >
-                            {dismissal.folder}
-                        </code>
                     </div>
 
-                    <ol className="flex flex-col border-t border-line">
-                        {dismissal.steps.map((step, index) => {
-                            const state = index < done ? 'done' : index === done ? 'busy' : 'wait';
-                            return (
-                                <li
-                                    key={step}
-                                    className="flex items-center gap-3 border-b border-line px-0.5 py-3 text-[14.5px]"
-                                >
+                    <div className="flex flex-col">
+                        <h2 className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">
+                            Gevonden voor dit ticket
+                        </h2>
+                        {dismissal.items.length === 0 && (
+                            <p className="text-[13.5px] text-muted">
+                                Er staat niets van dit ticket op je schijf of op Bitbucket.
+                            </p>
+                        )}
+                        {dismissal.items.map((item) => (
+                            <RuneOption
+                                key={item.item}
+                                danger
+                                checked={chosen.includes(item.item)}
+                                onChange={(checked) =>
+                                    setChosen((current) =>
+                                        checked
+                                            ? [...current, item.item]
+                                            : current.filter((value) => value !== item.item),
+                                    )
+                                }
+                            >
+                                <span>
+                                    {item.label} <code className="font-mono text-[12.5px] break-all">{item.name}</code>
+                                </span>
+                                {item.warning && (
                                     <span
-                                        aria-hidden="true"
-                                        className={`grid size-[22px] shrink-0 place-items-center rounded-full text-xs font-semibold ${state === 'done' ? 'bg-red/15 text-red' : state === 'busy' ? 'fx-call bg-gold-soft text-gold' : ''}`}
+                                        className={`mt-1 self-start rounded-md px-[7px] py-0.5 text-[12.5px] font-semibold ${warningClasses[item.tone] ?? warningClasses.gold}`}
                                     >
-                                        {state === 'done' ? '✕' : state === 'busy' ? '◆' : ''}
+                                        {item.tone === 'green' ? '✓' : item.tone === 'red' ? '⛔' : '⚠'} {item.warning}
                                     </span>
-                                    <span
-                                        className={`flex-1 transition-colors duration-500 ${state === 'wait' ? 'text-muted' : state === 'done' ? 'text-muted' : ''}`}
-                                    >
-                                        {step}
-                                    </span>
-                                    {state === 'busy' && <span className="text-[13px] text-gold">bezig…</span>}
-                                </li>
-                            );
-                        })}
-                    </ol>
+                                )}
+                            </RuneOption>
+                        ))}
+                    </div>
 
-                    <div className="flex items-center justify-between gap-3 rounded-[14px] bg-work px-[18px] py-4">
-                        <span className="text-[13px] text-muted">
-                            {gone ? 'Er staat niets meer van deze branch op je schijf.' : `${done} van ${total} gedaan`}
+                    <div className="flex flex-col gap-2 rounded-[14px] bg-work px-4 py-3.5">
+                        <span className="flex items-center justify-between text-[12.5px] text-muted">
+                            Opdracht voor Claude
+                            {weaving && <span className="text-gold">✦ wordt opgebouwd…</span>}
                         </span>
-                        <Link
-                            href="/"
-                            className={`flex h-10 items-center rounded-[10px] px-4 text-sm font-semibold ${gone ? 'fx-btn bg-accent text-on-accent' : 'border border-line text-ink'}`}
-                        >
-                            {gone ? 'Terug naar het bord' : 'Verder op het bord'}
-                        </Link>
+                        <MagicLines lines={lines} onWeave={setWeaving} />
                     </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <Link href="/" className="text-[13.5px] text-muted hover:text-ink">
+                            ← Terug naar het bord
+                        </Link>
+                        <button
+                            type="button"
+                            onClick={cast}
+                            disabled={casting || chosen.length === 0}
+                            className="flex h-11 items-center gap-2 rounded-[11px] bg-red px-[18px] text-[15px] font-semibold text-[hsl(4_60%_14%)] shadow-[0_0_22px_color-mix(in_srgb,var(--red)_40%,transparent)] disabled:opacity-50 disabled:shadow-none"
+                        >
+                            <Icon name="flame" size={16} />
+                            Opruimen in Claude
+                        </button>
+                    </div>
+                    {sent && (
+                        <p className="text-[13px] text-green">
+                            ✓ De opdracht staat in een nieuwe Claude-sessie. Druk daar op Enter.
+                        </p>
+                    )}
                 </section>
             </div>
         </AppLayout>

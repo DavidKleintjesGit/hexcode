@@ -3,12 +3,14 @@ use serde::Serialize;
 
 use crate::archive::entities::{CardArchiveEntityCollection, CardArchiveView};
 use crate::board::policies::{
-    BuildOutcomeEnum, CardCheckEnum, CardColumnEnum, CardStateDecisionObject, CardStatusEnum, CardTaskEnum,
-    ReviewRoundEnum,
+    BuildOutcomeEnum, CardCheckEnum, CardColumnEnum, CardNextStepEnum, CardStateDecisionObject, CardStatusEnum,
+    CardTaskEnum, CleanUpItemDecisionEnum, CleanUpItemEnum, CleanUpItemFactsObject, CleanUpItemPolicy, ReviewRoundEnum,
+    SummonKindEnum, SummonOptionEnum,
 };
 use crate::labels::age_label;
 use crate::pull_request::entities::PullRequestId;
 use crate::session::entities::SessionId;
+use crate::ticket::entities::TicketPriorityEnum;
 use crate::worktree::entities::RepositorySlug;
 
 /// A card's key: its ticket key, or the working copy's or branch's name when no ticket is known.
@@ -47,6 +49,7 @@ pub struct CardEntity {
     pub project_folder: Option<String>,
     pub session: Option<CardSessionEntity>,
     pub ticket_url: Option<String>,
+    pub priority: Option<TicketPriorityEnum>,
     pub pull_request_url: Option<String>,
     /// The CI page of the pull request's builds, a failed one first.
     pub build_url: Option<String>,
@@ -110,7 +113,11 @@ pub struct CardView {
     pub ticket_url: Option<String>,
     pub pull_request_url: Option<String>,
     pub claude: ClaudeLaunchView,
-    pub summon: Option<ClaudeLaunchView>,
+    /// Whether the card offers a summoning; nothing of its work is on disk yet.
+    pub summon: bool,
+    /// Whether a working copy can be summoned at all, from the card's panel.
+    pub can_summon: bool,
+    pub priority: Option<PriorityView>,
     pub clean_up: Option<ClaudeLaunchView>,
     pub review: Option<ClaudeLaunchView>,
     pub session: Option<String>,
@@ -138,6 +145,14 @@ pub struct CheckView {
     pub claude: Option<ClaudeLaunchView>,
 }
 
+/// The Jira priority of a card's ticket.
+#[derive(Serialize)]
+pub struct PriorityView {
+    /// From 5 for the highest priority down to 1 for the lowest.
+    pub level: u8,
+    pub label: &'static str,
+}
+
 /// A problem on a card besides its status, shown as a small mark at the bottom of the card.
 #[derive(Serialize)]
 pub struct SignalView {
@@ -148,6 +163,8 @@ pub struct SignalView {
     /// `gold` when the problem is the user's to take on, `quiet` when it only needs noticing.
     pub tone: &'static str,
     pub url: Option<String>,
+    /// The Claude task the mark starts when clicked.
+    pub task: Option<CardTaskEnum>,
 }
 
 /// A prepared prompt and the Claude Desktop link that opens a new session with it, unsent. Hexcode opens
@@ -181,12 +198,19 @@ pub struct NextView {
     pub tone: &'static str,
     pub mine: bool,
     pub claude: Option<ClaudeLaunchView>,
+    /// The page the step is taken on, for a step outside Claude.
+    pub url: Option<String>,
 }
 
 impl CardEntity {
     /// Whether a working copy can be summoned: the card has none yet and its work is not merged.
     pub fn can_summon(&self) -> bool {
         self.copy.is_none() && self.column != CardColumnEnum::Done
+    }
+
+    /// Whether the card itself offers a summoning: nothing of its work is on disk yet.
+    pub fn offers_summon(&self) -> bool {
+        self.can_summon() && !self.state.checks.contains(&CardCheckEnum::LocalBranch)
     }
 
     /// Whether the card has work to review: a working copy, a local branch or a pull request.
@@ -299,6 +323,7 @@ impl CardEntity {
                         label: outcome.label(),
                         tone: "gold",
                         url: self.build_url.clone(),
+                        task: Some(CardTaskEnum::FixBuild),
                     })
                 }
                 CardCheckEnum::OpenComments(comments) if !matches!(status, CardStatusEnum::OpenComments(_)) => {
@@ -308,6 +333,7 @@ impl CardEntity {
                         label: check.label(),
                         tone: "gold",
                         url: None,
+                        task: None,
                     })
                 }
                 CardCheckEnum::ReviewRound(
@@ -317,11 +343,12 @@ impl CardEntity {
                     text: String::new(),
                     label: review_round.label(),
                     tone: if *review_round == ReviewRoundEnum::Never {
-                        "quiet"
+                        "invite"
                     } else {
-                        "gold"
+                        "invite-stale"
                     },
                     url: None,
+                    task: Some(CardTaskEnum::Review),
                 }),
                 CardCheckEnum::Behind { commits, .. } if !matches!(status, CardStatusEnum::Behind { .. }) => {
                     Some(SignalView {
@@ -330,6 +357,7 @@ impl CardEntity {
                         label: check.label(),
                         tone: "gold",
                         url: None,
+                        task: None,
                     })
                 }
                 _ => None,
@@ -375,7 +403,11 @@ impl CardEntity {
             title: self.title.clone(),
             status: self.state.status.label(),
             tone: self.state.status.tone(),
-            urgency: self.state.status.urgency(),
+            urgency: self.state.status.urgency() * 10 + 5 - self.priority.map_or(3, TicketPriorityEnum::level),
+            priority: self.priority.map(|priority| PriorityView {
+                level: priority.level(),
+                label: priority.label(),
+            }),
             branch: self.branch.clone(),
             target: self.target.clone(),
             copy: self.copy.as_ref().map(|copy_entity| CopyView {
@@ -413,11 +445,15 @@ impl CardEntity {
                 tone: next_step.tone(),
                 mine: next_step.is_mine(),
                 claude: next_step.task().map(|task| self.launch_view(task)),
+                url: (next_step == CardNextStepEnum::MarkReady)
+                    .then(|| self.pull_request_url.clone())
+                    .flatten(),
             }),
             ticket_url: self.ticket_url.clone(),
             pull_request_url: self.pull_request_url.clone(),
             claude: self.launch_view(self.main_task()),
-            summon: self.can_summon().then(|| self.launch_view(CardTaskEnum::Summon)),
+            summon: self.offers_summon(),
+            can_summon: self.can_summon(),
             review: self.can_review().then(|| self.launch_view(CardTaskEnum::Review)),
             clean_up: self
                 .copy
@@ -540,5 +576,273 @@ impl SourceEntity {
 impl SourceEntityCollection {
     pub fn to_view(&self) -> Vec<SourceView> {
         self.0.iter().map(SourceEntity::to_view).collect()
+    }
+}
+
+/// The summon page of a card: what can be brought to disk, and the pieces its prompt is built from.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SummonPageView {
+    pub key: String,
+    pub project: String,
+    pub title: String,
+    pub branch: String,
+    /// Whether the branch is the branch of an open pull request.
+    pub from_pull_request: bool,
+    /// Whether the branch already exists on disk.
+    pub branch_exists: bool,
+    pub site: String,
+    pub copy_heading: String,
+    pub branch_prompt: String,
+    pub context: Vec<String>,
+    pub options: Vec<SummonOptionView>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SummonOptionView {
+    pub option: SummonOptionEnum,
+    pub group: &'static str,
+    pub label: &'static str,
+    pub instruction: String,
+}
+
+/// The clean-up page of a card: everything of its work that was found, with what removing it would cost.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanUpPageView {
+    pub key: String,
+    pub project: String,
+    pub title: String,
+    pub heading: String,
+    pub closing: String,
+    pub context: Vec<String>,
+    pub items: Vec<CleanUpItemView>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanUpItemView {
+    pub item: CleanUpItemEnum,
+    pub label: &'static str,
+    pub name: String,
+    pub warning: String,
+    pub tone: &'static str,
+    pub chosen: bool,
+    pub instruction: String,
+}
+
+impl CardEntity {
+    /// The name Herd serves a new working copy of this card under.
+    fn site_name(&self) -> String {
+        format!("{}.{}", self.branch.replace('/', "-").to_lowercase(), self.project)
+    }
+
+    fn context(&self) -> Vec<String> {
+        let mut context = vec![format!("{} · {}", self.key.0, self.title)];
+        if let Some(ticket_url) = &self.ticket_url {
+            context.push(format!("Ticket: {ticket_url}"));
+        }
+        if let Some(pull_request_url) = &self.pull_request_url {
+            context.push(format!("Pull request: {pull_request_url}"));
+        }
+        context
+    }
+
+    fn copy_heading(&self) -> String {
+        let branch = &self.branch;
+        if self.pull_request_url.is_some() {
+            format!("/werkkopie-maken Maak een werkkopie voor dit ticket op de branch van de pull request, {branch}.")
+        } else {
+            format!("/werkkopie-maken Maak een werkkopie voor dit ticket op branch {branch}.")
+        }
+    }
+
+    fn branch_prompt(&self) -> String {
+        let branch = &self.branch;
+        let folder = self.project_folder.as_deref().unwrap_or("de projectmap");
+        format!(
+            "Check de branch {branch} uit in {folder}; maak geen werkkopie. Bestaat de branch nog niet, maak hem dan met --no-track vanaf de basisbranch die de regels van het project noemen.\nKijk eerst of de projectmap gewijzigde bestanden heeft, en vraag dan wat daarmee moet."
+        )
+    }
+
+    pub fn summon_page_view(&self) -> SummonPageView {
+        let site = self.site_name();
+        SummonPageView {
+            key: self.key.0.clone(),
+            project: self.project.clone(),
+            title: self.title.clone(),
+            branch: self.branch.clone(),
+            from_pull_request: self.pull_request_url.is_some(),
+            branch_exists: self.state.checks.contains(&CardCheckEnum::LocalBranch),
+            copy_heading: self.copy_heading(),
+            branch_prompt: self.branch_prompt(),
+            context: self.context(),
+            options: SummonOptionEnum::ALL
+                .iter()
+                .map(|option| SummonOptionView {
+                    option: *option,
+                    group: option.group(),
+                    label: option.label(),
+                    instruction: option.instruction(&site),
+                })
+                .collect(),
+            site,
+        }
+    }
+
+    /// The Claude session that summons this card's work as chosen on the summon page, in the project's folder.
+    pub fn summon_launch_view(&self, kind: SummonKindEnum, options: &[SummonOptionEnum]) -> ClaudeLaunchView {
+        let context = self.context().join("\n");
+        let prompt = match kind {
+            SummonKindEnum::Branch => format!("{}\n\n{context}", self.branch_prompt()),
+            SummonKindEnum::Copy => {
+                let site = self.site_name();
+                let lines = |chosen: bool| -> Vec<String> {
+                    SummonOptionEnum::ALL
+                        .iter()
+                        .filter(|option| options.contains(option) == chosen)
+                        .map(|option| format!("- {}", option.instruction(&site)))
+                        .collect()
+                };
+                let mut prompt = format!("{}\n\nDoe:\n{}", self.copy_heading(), lines(true).join("\n"));
+                let skipped = lines(false);
+                if !skipped.is_empty() {
+                    prompt.push_str(&format!("\n\nSla over:\n{}", skipped.join("\n")));
+                }
+                format!("{prompt}\n\n{context}")
+            }
+        };
+        ClaudeLaunchView::new(prompt, self.project_folder.as_deref(), Some(CardTaskEnum::Summon))
+    }
+
+    /// Everything of the card's work a clean-up can remove, each with what removing it would cost.
+    fn clean_up_items(&self) -> Vec<CleanUpItemView> {
+        let checks = &self.state.checks;
+        let count = |pick: fn(&CardCheckEnum) -> Option<u32>| checks.iter().find_map(pick).unwrap_or(0);
+        let changed_files = count(|check| match check {
+            CardCheckEnum::Changed(files) => Some(*files),
+            _ => None,
+        });
+        let unpushed = count(|check| match check {
+            CardCheckEnum::Unpushed(commits) => Some(*commits),
+            _ => None,
+        });
+        let merged_into = checks.iter().find_map(|check| match check {
+            CardCheckEnum::Merged { target } => Some(target.clone()),
+            _ => None,
+        });
+        let pull_request_open = checks
+            .iter()
+            .any(|check| matches!(check, CardCheckEnum::PullRequestOpen { .. }));
+        let never_pushed = checks.contains(&CardCheckEnum::NeverPushed);
+        let checked_out_in_project = checks.contains(&CardCheckEnum::CheckedOutInProject);
+        let branch_on_disk = self.copy.is_some() || checks.contains(&CardCheckEnum::LocalBranch);
+        let branch_on_remote = !never_pushed && (self.pull_request_url.is_some() || branch_on_disk);
+        let copy = self.copy.as_ref().filter(|copy_entity| !copy_entity.is_main);
+        let branch = &self.branch;
+
+        let mut found: Vec<(CleanUpItemEnum, &'static str, String, String)> = Vec::new();
+        if let Some(copy_entity) = copy {
+            found.push((
+                CleanUpItemEnum::Copy,
+                "Werkkopie",
+                copy_entity.folder.clone(),
+                format!("de werkkopie {} (git worktree remove)", copy_entity.folder),
+            ));
+            if let Some(site_url) = &copy_entity.site_url {
+                let host = site_url
+                    .split("://")
+                    .nth(1)
+                    .unwrap_or(site_url)
+                    .trim_end_matches('/')
+                    .to_owned();
+                let name = host.trim_end_matches(".test").to_owned();
+                found.push((
+                    CleanUpItemEnum::Site,
+                    "Herd-site",
+                    host,
+                    format!("de Herd-site {name} (herd unlink {name})"),
+                ));
+            }
+        }
+        if branch_on_disk {
+            found.push((
+                CleanUpItemEnum::LocalBranch,
+                "Lokale branch",
+                branch.clone(),
+                format!("de lokale branch {branch}"),
+            ));
+        }
+        if branch_on_remote {
+            found.push((
+                CleanUpItemEnum::RemoteBranch,
+                "Branch op Bitbucket",
+                format!("origin/{branch}"),
+                format!("de branch {branch} op origin"),
+            ));
+        }
+
+        found
+            .into_iter()
+            .map(|(item, label, name, instruction)| {
+                let decision: CleanUpItemDecisionEnum = CleanUpItemPolicy.decide(CleanUpItemFactsObject {
+                    item,
+                    changed_files,
+                    unpushed,
+                    never_pushed,
+                    checked_out_in_project,
+                    pull_request_open,
+                    merged_into: merged_into.clone(),
+                });
+                CleanUpItemView {
+                    item,
+                    label,
+                    name,
+                    warning: decision.label(),
+                    tone: decision.tone(),
+                    chosen: decision.chosen(),
+                    instruction,
+                }
+            })
+            .collect()
+    }
+
+    fn clean_up_heading(&self) -> String {
+        format!("Ruim voor ticket {} precies dit op, en niets anders:", self.key.0)
+    }
+
+    fn clean_up_closing() -> String {
+        "Kijk eerst wat er nog niet gecommit of gepusht is, en vraag per punt of het weg mag.".to_owned()
+    }
+
+    pub fn clean_up_page_view(&self) -> CleanUpPageView {
+        CleanUpPageView {
+            key: self.key.0.clone(),
+            project: self.project.clone(),
+            title: self.title.clone(),
+            heading: self.clean_up_heading(),
+            closing: Self::clean_up_closing(),
+            context: self.context(),
+            items: self.clean_up_items(),
+        }
+    }
+
+    /// The Claude session that removes the chosen things of the card's work, in the project's folder.
+    pub fn clean_up_launch_view(&self, items: &[CleanUpItemEnum]) -> ClaudeLaunchView {
+        let chosen: Vec<String> = self
+            .clean_up_items()
+            .into_iter()
+            .filter(|item_view| items.contains(&item_view.item))
+            .map(|item_view| format!("- {}", item_view.instruction))
+            .collect();
+        let prompt = format!(
+            "{}\n{}\n\n{}\n\n{}",
+            self.clean_up_heading(),
+            chosen.join("\n"),
+            Self::clean_up_closing(),
+            self.context().join("\n")
+        );
+        ClaudeLaunchView::new(prompt, self.project_folder.as_deref(), Some(CardTaskEnum::CleanUp))
     }
 }

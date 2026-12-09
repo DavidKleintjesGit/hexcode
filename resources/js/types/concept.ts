@@ -41,6 +41,8 @@ export interface Next {
     tone: Tone;
     mine: boolean;
     claude: ClaudeLaunch | null;
+    /** The page the step is taken on, for a step outside Claude. */
+    url: string | null;
 }
 
 export interface Card {
@@ -60,7 +62,12 @@ export interface Card {
     ticketUrl: string | null;
     pullRequestUrl: string | null;
     claude: ClaudeLaunch;
-    summon: ClaudeLaunch | null;
+    /** Whether the card offers a summoning: nothing of its work is on disk yet. */
+    summon: boolean;
+    /** Whether a working copy can be summoned at all, from the card's panel. */
+    canSummon: boolean;
+    /** The Jira priority, from 5 (highest) down to 1 (lowest). */
+    priority: { level: number; label: string } | null;
     cleanUp: ClaudeLaunch | null;
     review: ClaudeLaunch | null;
     session: string | null;
@@ -112,22 +119,40 @@ export interface Scope {
     skills: Spell[];
 }
 
+export type SummonKind = 'copy' | 'branch';
+
+/** The summon page of a card: what can be brought to disk, and the pieces its prompt is built from. */
 export interface Summon {
     key: string;
     project: string;
     title: string;
     branch: string;
+    fromPullRequest: boolean;
+    branchExists: boolean;
     site: string;
-    steps: string[];
+    copyHeading: string;
+    branchPrompt: string;
+    context: string[];
+    options: { option: string; group: string; label: string; instruction: string }[];
 }
 
+/** The clean-up page of a card: everything of its work that was found, with what removing it would cost. */
 export interface Dismissal {
     key: string;
     project: string;
     title: string;
-    branch: string;
-    folder: string;
-    steps: string[];
+    heading: string;
+    closing: string;
+    context: string[];
+    items: {
+        item: string;
+        label: string;
+        name: string;
+        warning: string;
+        tone: string;
+        chosen: boolean;
+        instruction: string;
+    }[];
 }
 
 export interface Source {
@@ -174,6 +199,7 @@ export interface Signal {
     icon: IconName;
     text: string;
     label: string;
-    tone: 'gold' | 'quiet';
+    tone: 'gold' | 'quiet' | 'invite' | 'invite-stale';
     url: string | null;
+    task: CardTask | null;
 }

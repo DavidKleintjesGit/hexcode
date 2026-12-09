@@ -134,6 +134,8 @@ export function themeVariables(family: Family, light: number): Record<string, st
             '--green': ink([152, 62, 69]),
             '--green-soft': hsl(152, 62, 69, 0.16),
             '--blue': ink([215, 100, 79]),
+            '--orange': ink([24, 100, 72]),
+            '--slate': ink([215, 30, 72]),
             '--glow': '0 0 26px hsl(43 88% 70% / 0.2)',
             '--card-shadow': 'none',
         };
@@ -157,6 +159,8 @@ export function themeVariables(family: Family, light: number): Record<string, st
         '--green': ink([152, 63, 25]),
         '--green-soft': hsl(152, 63, 25, 0.12),
         '--blue': ink([218, 69, 39]),
+        '--orange': ink([22, 90, 40]),
+        '--slate': ink([215, 25, 42]),
         '--glow': '0 6px 24px hsl(40 100% 35% / 0.18)',
         '--card-shadow': `0 1px 2px ${hsl(hue, 40, 10, 0.08)}`,
     };

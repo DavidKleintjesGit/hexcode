@@ -9,7 +9,9 @@ use crate::http::handlers::{
 pub fn routes(route: &mut Router) {
     route.get("/", board::index);
     route.get("/oproepen/{key}", summons::create);
+    route.post("/oproepen", summons::store);
     route.get("/opruimen/{key}", dismissals::create);
+    route.post("/opruimen", dismissals::store);
     route.get("/sessies", sessions::index);
     route.post("/geopende-mappen/{key}", folder_openings::store);
     route.post("/gitkraken-openingen/{key}", git_client_openings::store);

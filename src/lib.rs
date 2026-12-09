@@ -1,7 +1,6 @@
 mod app;
 pub mod archive;
 pub mod board;
-pub mod concept;
 pub mod config;
 mod console;
 pub mod desktop;

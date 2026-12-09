@@ -3,8 +3,8 @@ use std::path::Path;
 use laravel::time::Timestamp;
 
 use crate::board::actions::{BoardSourcesObject, ShowBoardAction};
-use crate::board::entities::CardKey;
-use crate::desktop::objects::{ClaudeStartObject, LooseCopyCleanUpObject};
+use crate::board::entities::{CardEntity, CardKey, CleanUpPageView, SummonPageView};
+use crate::desktop::objects::{ClaudeStartObject, CleanUpObject, LooseCopyCleanUpObject, SummonObject};
 use crate::desktop::repositories::DesktopRepository;
 use crate::session::entities::SessionId;
 use crate::session::repositories::SessionRepository;
@@ -143,5 +143,93 @@ impl OpenSessionAction {
             .find(|session_entity| session_entity.id == self.session_id)
             .ok_or_else(|| laravel::abort(404))?;
         desktop_repository.open_session(&session_entity.id).await
+    }
+}
+
+/// Shows what a card's work can be summoned as.
+pub struct ShowSummonPageAction {
+    pub key: CardKey,
+    pub now: Timestamp,
+}
+
+impl ShowSummonPageAction {
+    /// # Errors
+    ///
+    /// Returns a 404 when the board has no such card, and an error when the board cannot be built.
+    pub async fn handle(self, board_sources: BoardSourcesObject<'_>) -> laravel::Result<SummonPageView> {
+        let board_entity = ShowBoardAction { now: self.now }.handle(board_sources).await?;
+        let card_entity = find_card(&board_entity.cards, &self.key)?;
+        Ok(card_entity.summon_page_view())
+    }
+}
+
+/// Shows everything of a card's work a clean-up can remove.
+pub struct ShowCleanUpPageAction {
+    pub key: CardKey,
+    pub now: Timestamp,
+}
+
+impl ShowCleanUpPageAction {
+    /// # Errors
+    ///
+    /// Returns a 404 when the board has no such card, and an error when the board cannot be built.
+    pub async fn handle(self, board_sources: BoardSourcesObject<'_>) -> laravel::Result<CleanUpPageView> {
+        let board_entity = ShowBoardAction { now: self.now }.handle(board_sources).await?;
+        let card_entity = find_card(&board_entity.cards, &self.key)?;
+        Ok(card_entity.clean_up_page_view())
+    }
+}
+
+/// Finds a card among the board's cards by its key.
+fn find_card<'a>(card_entities: &'a [CardEntity], key: &CardKey) -> laravel::Result<&'a CardEntity> {
+    card_entities
+        .iter()
+        .find(|card_entity| &card_entity.key == key)
+        .ok_or_else(|| laravel::abort(404))
+}
+
+/// Starts a new Claude Desktop session that summons a card's work as chosen, with its prompt unsent.
+pub struct StartSummonAction {
+    pub summon_object: SummonObject,
+    pub now: Timestamp,
+}
+
+impl StartSummonAction {
+    /// # Errors
+    ///
+    /// Returns a 404 when the board has no such card, and an error when the board cannot be built or the
+    /// link cannot be handed to Windows.
+    pub async fn handle(
+        self,
+        board_sources: BoardSourcesObject<'_>,
+        desktop_repository: &dyn DesktopRepository,
+    ) -> laravel::Result<()> {
+        let board_entity = ShowBoardAction { now: self.now }.handle(board_sources).await?;
+        let card_entity = find_card(&board_entity.cards, &self.summon_object.key)?;
+        let launch_view = card_entity.summon_launch_view(self.summon_object.kind, &self.summon_object.options);
+        desktop_repository.open_claude_link(&launch_view.url).await
+    }
+}
+
+/// Starts a new Claude Desktop session that removes the chosen things of a card's work, with its prompt unsent.
+pub struct StartCleanUpAction {
+    pub clean_up_object: CleanUpObject,
+    pub now: Timestamp,
+}
+
+impl StartCleanUpAction {
+    /// # Errors
+    ///
+    /// Returns a 404 when the board has no such card, and an error when the board cannot be built or the
+    /// link cannot be handed to Windows.
+    pub async fn handle(
+        self,
+        board_sources: BoardSourcesObject<'_>,
+        desktop_repository: &dyn DesktopRepository,
+    ) -> laravel::Result<()> {
+        let board_entity = ShowBoardAction { now: self.now }.handle(board_sources).await?;
+        let card_entity = find_card(&board_entity.cards, &self.clean_up_object.key)?;
+        let launch_view = card_entity.clean_up_launch_view(&self.clean_up_object.items);
+        desktop_repository.open_claude_link(&launch_view.url).await
     }
 }

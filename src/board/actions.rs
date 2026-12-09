@@ -457,6 +457,7 @@ fn card(
         review: pull_request
             .filter(|pull_request_entity| pull_request_entity.state == PullRequestStateEnum::Open)
             .map(|pull_request_entity| ReviewFactsObject {
+                draft: pull_request_entity.draft,
                 reviewers: pull_request_entity.reviewers,
                 approvals: pull_request_entity.approvals,
                 changes_requested: pull_request_entity.changes_requested,
@@ -549,6 +550,7 @@ fn card(
             active_at: session_entity.last_activity_at,
         }),
         ticket_url: ticket.map(|ticket_entity| ticket_entity.url.clone()),
+        priority: ticket.and_then(|ticket_entity| ticket_entity.priority),
         pull_request_url: pull_request.map(|pull_request_entity| pull_request_entity.url.clone()),
         build_url: builds.as_ref().and_then(BuildStatusEntityCollection::link),
         pull_request_ref: pull_request

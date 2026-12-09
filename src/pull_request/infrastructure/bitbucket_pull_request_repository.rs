@@ -60,6 +60,8 @@ struct RawPullRequest {
     participants: Vec<Participant>,
     #[serde(default)]
     comment_count: u32,
+    #[serde(default)]
+    draft: bool,
     links: Links,
 }
 
@@ -429,6 +431,7 @@ fn to_entity(repository_slug: &RepositorySlug, raw_pull_request: RawPullRequest)
             .iter()
             .any(|reviewer| reviewer.state.as_deref() == Some("changes_requested")),
         comment_count: raw_pull_request.comment_count,
+        draft: raw_pull_request.draft,
         url: raw_pull_request.links.html.href,
     })
 }

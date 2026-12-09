@@ -29,6 +29,8 @@ pub struct PullRequestEntity {
     pub changes_requested: bool,
     /// The number of comments on the pull request, resolved ones included.
     pub comment_count: u32,
+    /// Whether the author marked the pull request as not ready for review yet.
+    pub draft: bool,
     pub url: String,
 }
 

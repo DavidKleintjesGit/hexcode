@@ -69,6 +69,8 @@ impl CardColumnPolicy {
 
 /// The review of an open pull request.
 pub struct ReviewFactsObject {
+    /// Whether the pull request is still a draft.
+    pub draft: bool,
     pub reviewers: u32,
     pub approvals: u32,
     pub changes_requested: bool,
@@ -229,6 +231,7 @@ pub enum CardStatusEnum {
     ChangesRequested,
     BuildFailed,
     OpenComments(u32),
+    Draft,
     Approved,
     Reviewing { approvals: u32, reviewers: u32 },
     WithoutReviewers,
@@ -254,6 +257,7 @@ impl CardStatusEnum {
             Self::Approved => "Goedgekeurd".to_owned(),
             Self::Reviewing { approvals, reviewers } => format!("{approvals} van {reviewers} goedgekeurd"),
             Self::WithoutReviewers => "Nog geen reviewers".to_owned(),
+            Self::Draft => "Concept · nog niet klaar voor review".to_owned(),
             Self::Merged { target } => format!("Gemerged in {target}"),
         }
     }
@@ -267,7 +271,8 @@ impl CardStatusEnum {
             | Self::Pushed
             | Self::Behind { .. }
             | Self::BuildFailed
-            | Self::OpenComments(_) => "gold",
+            | Self::OpenComments(_)
+            | Self::Draft => "gold",
             Self::Reviewing { .. } | Self::WithoutReviewers => "waiting",
             Self::ChangesRequested => "red",
             Self::Conflicted { .. } => "conflict",
@@ -287,7 +292,8 @@ impl CardStatusEnum {
             | Self::Pushed
             | Self::Behind { .. }
             | Self::BuildFailed
-            | Self::OpenComments(_) => 2,
+            | Self::OpenComments(_)
+            | Self::Draft => 2,
             Self::Approved => 3,
             Self::ClaudeWorking => 4,
             Self::Reviewing { .. } | Self::WithoutReviewers => 5,
@@ -307,6 +313,7 @@ pub enum CardNextStepEnum {
     ProcessReview,
     FixBuild,
     ResolveComments,
+    MarkReady,
     Merge,
     WaitForReview,
     CleanUp,
@@ -322,6 +329,7 @@ impl CardNextStepEnum {
             Self::ProcessReview => "Verwerk de review".to_owned(),
             Self::FixBuild => "Repareer de build".to_owned(),
             Self::ResolveComments => "Loop de open opmerkingen na".to_owned(),
+            Self::MarkReady => "Zet de PR uit concept".to_owned(),
             Self::Merge => "Mergen".to_owned(),
             Self::WaitForReview => "Wacht op review".to_owned(),
             Self::CleanUp => "Ruim de werkkopie op".to_owned(),
@@ -336,7 +344,8 @@ impl CardNextStepEnum {
             | Self::CreatePullRequest
             | Self::CleanUp
             | Self::FixBuild
-            | Self::ResolveComments => "gold",
+            | Self::ResolveComments
+            | Self::MarkReady => "gold",
             Self::ProcessReview => "red",
             Self::Merge => "green",
             Self::WaitForReview => "quiet",
@@ -360,7 +369,7 @@ impl CardNextStepEnum {
             Self::ResolveComments => Some(CardTaskEnum::ResolveComments),
             Self::Merge => Some(CardTaskEnum::Merge),
             Self::CleanUp => Some(CardTaskEnum::CleanUp),
-            Self::WaitForReview => None,
+            Self::WaitForReview | Self::MarkReady => None,
         }
     }
 }
@@ -542,6 +551,8 @@ impl CardStatePolicy {
                         CardStatusEnum::OpenComments(comments),
                         Some(CardNextStepEnum::ResolveComments),
                     )
+                } else if review.draft {
+                    (CardStatusEnum::Draft, Some(CardNextStepEnum::MarkReady))
                 } else if review.reviewers == 0 {
                     (CardStatusEnum::WithoutReviewers, Some(CardNextStepEnum::WaitForReview))
                 } else if review.approvals >= review.reviewers {
@@ -703,5 +714,171 @@ impl TicketProjectPolicy {
             }
         }
         TicketProjectEnum::Unknown
+    }
+}
+
+/// What a summoning brings to disk: a working copy of its own, or the branch in the project's folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, laravel::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum SummonKindEnum {
+    Copy,
+    Branch,
+}
+
+/// Something a new working copy gets besides its branch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, laravel::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum SummonOptionEnum {
+    Env,
+    AiRules,
+    LocalSettings,
+    Composer,
+    Npm,
+    StorageLink,
+    HerdLink,
+    HerdSettings,
+}
+
+impl SummonOptionEnum {
+    pub const ALL: [Self; 8] = [
+        Self::Env,
+        Self::AiRules,
+        Self::LocalSettings,
+        Self::Composer,
+        Self::Npm,
+        Self::StorageLink,
+        Self::HerdLink,
+        Self::HerdSettings,
+    ];
+
+    /// The heading the option sits under on the summon page.
+    pub fn group(self) -> &'static str {
+        match self {
+            Self::Env | Self::AiRules | Self::LocalSettings => "Instellingen uit je project",
+            Self::Composer | Self::Npm | Self::StorageLink => "Pakketten en build",
+            Self::HerdLink | Self::HerdSettings => "Herd",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Env => ".env en .env.testing",
+            Self::AiRules => ".ai/ met de rules",
+            Self::LocalSettings => "CLAUDE.local.md en auth.json",
+            Self::Composer => "composer install",
+            Self::Npm => "npm ci en npm run build",
+            Self::StorageLink => "storage:link",
+            Self::HerdLink => "Site koppelen",
+            Self::HerdSettings => "PHP-versie en https uit herd.yml",
+        }
+    }
+
+    /// The line the option adds to the prompt; `site` is the name Herd serves the copy under.
+    pub fn instruction(self, site: &str) -> String {
+        match self {
+            Self::Env => "Kopieer .env en .env.testing uit de projectmap.".to_owned(),
+            Self::AiRules => "Kopieer de map .ai/ met de rules.".to_owned(),
+            Self::LocalSettings => "Kopieer CLAUDE.local.md en auth.json.".to_owned(),
+            Self::Composer => "Draai composer install.".to_owned(),
+            Self::Npm => "Draai npm ci en npm run build.".to_owned(),
+            Self::StorageLink => "Draai php artisan storage:link.".to_owned(),
+            Self::HerdLink => format!("Koppel de map in Herd als {site}."),
+            Self::HerdSettings => "Zet de PHP-versie en https zoals herd.yml ze vraagt.".to_owned(),
+        }
+    }
+}
+
+/// Something of a ticket's work on disk or on Bitbucket that a clean-up can remove.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, laravel::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum CleanUpItemEnum {
+    Copy,
+    Site,
+    LocalBranch,
+    RemoteBranch,
+}
+
+/// What is known about one thing a clean-up can remove.
+pub struct CleanUpItemFactsObject {
+    pub item: CleanUpItemEnum,
+    pub changed_files: u32,
+    pub unpushed: u32,
+    pub never_pushed: bool,
+    /// Whether the branch is checked out in the project's own folder.
+    pub checked_out_in_project: bool,
+    pub pull_request_open: bool,
+    /// The branch the work was merged into; `None` when it is not merged.
+    pub merged_into: Option<String>,
+}
+
+/// Whether removing a thing is safe, and if not, what it would cost.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CleanUpItemDecisionEnum {
+    Safe,
+    Merged { target: String },
+    Uncommitted(u32),
+    Unpushed(u32),
+    NeverPushed,
+    CheckedOutInProject,
+    PullRequestOpen,
+    NotMerged,
+}
+
+impl CleanUpItemDecisionEnum {
+    /// The warning beside the item; empty when it is safe.
+    pub fn label(&self) -> String {
+        match self {
+            Self::Safe => String::new(),
+            Self::Merged { target } => format!("Gemerged in {target}"),
+            Self::Uncommitted(files) => format!("{files} {} niet gecommit", plural(*files, "bestand", "bestanden")),
+            Self::Unpushed(commits) => format!("{commits} {} niet gepusht", plural(*commits, "commit", "commits")),
+            Self::NeverPushed => "Nooit gepusht: dit is de enige kopie".to_owned(),
+            Self::CheckedOutInProject => "Uitgecheckt in de projectmap".to_owned(),
+            Self::PullRequestOpen => "De pull request is nog open: niet gemerged, niet live".to_owned(),
+            Self::NotMerged => "Niet gemerged".to_owned(),
+        }
+    }
+
+    pub fn tone(&self) -> &'static str {
+        match self {
+            Self::Safe => "quiet",
+            Self::Merged { .. } => "green",
+            Self::Uncommitted(_) | Self::Unpushed(_) | Self::CheckedOutInProject | Self::NotMerged => "gold",
+            Self::NeverPushed | Self::PullRequestOpen => "red",
+        }
+    }
+
+    /// Whether the item is chosen when the clean-up page opens: only what loses no work.
+    pub fn chosen(&self) -> bool {
+        matches!(self, Self::Safe | Self::Merged { .. })
+    }
+}
+
+/// Decides whether removing one thing of a ticket's work loses anything: uncommitted files in the copy,
+/// unpushed commits on the local branch, or a remote branch whose pull request is not merged.
+pub struct CleanUpItemPolicy;
+
+impl CleanUpItemPolicy {
+    pub fn decide(&self, facts: CleanUpItemFactsObject) -> CleanUpItemDecisionEnum {
+        match facts.item {
+            CleanUpItemEnum::Copy if facts.changed_files > 0 => {
+                CleanUpItemDecisionEnum::Uncommitted(facts.changed_files)
+            }
+            CleanUpItemEnum::Copy | CleanUpItemEnum::Site => CleanUpItemDecisionEnum::Safe,
+            CleanUpItemEnum::LocalBranch if facts.checked_out_in_project => {
+                CleanUpItemDecisionEnum::CheckedOutInProject
+            }
+            CleanUpItemEnum::LocalBranch if facts.never_pushed => CleanUpItemDecisionEnum::NeverPushed,
+            CleanUpItemEnum::LocalBranch if facts.unpushed > 0 => CleanUpItemDecisionEnum::Unpushed(facts.unpushed),
+            CleanUpItemEnum::LocalBranch => match facts.merged_into {
+                Some(target) => CleanUpItemDecisionEnum::Merged { target },
+                None => CleanUpItemDecisionEnum::Safe,
+            },
+            CleanUpItemEnum::RemoteBranch if facts.pull_request_open => CleanUpItemDecisionEnum::PullRequestOpen,
+            CleanUpItemEnum::RemoteBranch => match facts.merged_into {
+                Some(target) => CleanUpItemDecisionEnum::Merged { target },
+                None => CleanUpItemDecisionEnum::NotMerged,
+            },
+        }
     }
 }

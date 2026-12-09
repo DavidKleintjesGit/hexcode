@@ -457,6 +457,20 @@ function ClaudeLink({
 }
 
 function NextStep({ next, card }: { next: Next; card: Card }) {
+    if (next.mine && next.url) {
+        return (
+            <a
+                href={next.url}
+                target="_blank"
+                rel="noreferrer"
+                onClick={(event) => event.stopPropagation()}
+                className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[12.5px] font-semibold hover:brightness-125 ${nextClasses[next.tone] ?? nextClasses.gold}`}
+            >
+                <span className="min-w-0 flex-1">{next.label}</span>
+                <span aria-hidden="true">↗</span>
+            </a>
+        );
+    }
     if (!next.mine || next.claude === null) {
         return (
             <span className="flex items-center gap-2 border-t border-line pt-2 text-[12.5px] text-muted">
@@ -479,7 +493,47 @@ function NextStep({ next, card }: { next: Next; card: Card }) {
 }
 
 /** A problem on a card besides its status: gold when it is the user's to take on, grey when it only needs noticing. */
-function Signal({ signal }: { signal: SignalType }) {
+/** A ticket's Jira priority as a small arrow, warmer the higher it is. */
+function Priority({ priority }: { priority: { level: number; label: string } }) {
+    const marks: Record<number, { glyph: string; classes: string }> = {
+        5: { glyph: '⇈', classes: 'bg-red/20 text-red' },
+        4: { glyph: '↑', classes: 'bg-orange/15 text-orange' },
+        3: { glyph: '=', classes: 'bg-gold-soft text-gold' },
+        2: { glyph: '↓', classes: 'bg-slate/15 text-slate' },
+        1: { glyph: '⇊', classes: 'border border-line text-muted' },
+    };
+    const mark = marks[priority.level] ?? marks[3];
+    return (
+        <span
+            title={priority.label}
+            aria-label={priority.label}
+            className={`grid size-[17px] shrink-0 place-items-center rounded font-bold leading-none ${mark.classes}`}
+        >
+            {mark.glyph}
+        </span>
+    );
+}
+
+function Signal({ signal, card }: { signal: SignalType; card: Card }) {
+    if (signal.tone === 'invite' || signal.tone === 'invite-stale') {
+        const task = signal.task;
+        return (
+            <button
+                type="button"
+                title={`${signal.label} · klik om een reviewronde te starten`}
+                aria-label={`${signal.label}, start reviewronde`}
+                onClick={(event) => {
+                    event.stopPropagation();
+                    if (task) {
+                        startClaude(card.key, task);
+                    }
+                }}
+                className={`fx-invite grid size-[26px] shrink-0 place-items-center rounded-[7px] text-accent-ink ${signal.tone === 'invite-stale' ? 'fx-invite-stale' : ''}`}
+            >
+                <Icon name={signal.icon} size={14} />
+            </button>
+        );
+    }
     const classes = `flex h-[22px] shrink-0 items-center gap-1 rounded-md px-1.5 font-mono text-[11px] font-semibold ${signal.tone === 'gold' ? 'bg-gold-soft text-gold' : 'border border-dashed border-line text-muted'}`;
     const content = (
         <>
@@ -524,6 +578,7 @@ function BoardCard({ card, dimmed, onOpen }: { card: Card; dimmed: boolean; onOp
         >
             {charged && !cursed && <span aria-hidden="true" className="fx-aura fx-aura-charged" />}
             <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
+                {card.priority && <Priority priority={card.priority} />}
                 <span className="font-mono font-medium text-accent-ink">{card.key}</span>
                 <span>·</span>
                 <span className="min-w-0 flex-1 truncate">{card.project}</span>
@@ -559,22 +614,22 @@ function BoardCard({ card, dimmed, onOpen }: { card: Card; dimmed: boolean; onOp
                     </span>
                 )}
                 {card.summon && (
-                    <ClaudeLink
-                        claude={card.summon}
-                        card={card}
-                        title="Werkkopie oproepen met Claude"
+                    <Link
+                        href={`/oproepen/${encodeURIComponent(card.key)}`}
+                        title="Werkkopie of branch oproepen"
+                        onClick={(event) => event.stopPropagation()}
                         className="flex h-[26px] shrink-0 items-center gap-1 rounded-md bg-soft px-2 text-[12px] font-semibold text-accent-ink hover:bg-accent hover:text-on-accent"
                     >
                         <Icon name="hex" size={13} />
                         Oproepen
-                    </ClaudeLink>
+                    </Link>
                 )}
             </span>
             {(card.next || card.signals.length > 0) && (
                 <span className="flex min-w-0 items-center gap-2">
                     <span className="min-w-0 flex-1">{card.next && <NextStep next={card.next} card={card} />}</span>
                     {card.signals.map((signal) => (
-                        <Signal key={signal.icon} signal={signal} />
+                        <Signal key={signal.icon} signal={signal} card={card} />
                     ))}
                 </span>
             )}
@@ -759,15 +814,14 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                                         Claude roept er een op in de map van het project.
                                     </span>
                                 </div>
-                                {card.summon && (
-                                    <ClaudeLink
-                                        claude={card.summon}
-                                        card={card}
+                                {card.canSummon && (
+                                    <Link
+                                        href={`/oproepen/${encodeURIComponent(card.key)}`}
                                         className="flex h-10 items-center gap-2 rounded-[10px] border border-accent-line bg-soft px-4 text-sm font-semibold text-accent-ink"
                                     >
                                         <Icon name="hex" size={15} />
                                         Werkkopie oproepen
-                                    </ClaudeLink>
+                                    </Link>
                                 )}
                             </section>
                         )}
@@ -899,15 +953,14 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                                 </button>
                             )}
                             {card.cleanUp && (
-                                <ClaudeLink
-                                    claude={card.cleanUp}
-                                    card={card}
-                                    title="Start Claude om de werkkopie op te ruimen"
+                                <Link
+                                    href={`/opruimen/${encodeURIComponent(card.key)}`}
+                                    title="Kies wat er opgeruimd wordt"
                                     className="flex h-9 items-center gap-1.5 rounded-[9px] px-3 text-[13px] font-medium text-red hover:bg-red/10"
                                 >
                                     <Icon name="flame" size={15} />
-                                    Werkkopie opruimen
-                                </ClaudeLink>
+                                    Opruimen
+                                </Link>
                             )}
                         </div>
                     </div>

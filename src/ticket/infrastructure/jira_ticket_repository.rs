@@ -7,7 +7,7 @@ use laravel::http::client;
 use serde::Deserialize;
 
 use crate::config::services::Jira;
-use crate::ticket::entities::{TicketEntity, TicketEntityCollection, TicketKey};
+use crate::ticket::entities::{TicketEntity, TicketEntityCollection, TicketKey, TicketPriorityEnum};
 use crate::ticket::repositories::TicketRepository;
 
 const SEARCH_JQL: &str = "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC";
@@ -55,6 +55,12 @@ struct IssueFields {
     description: Option<DocumentNode>,
     #[serde(default)]
     labels: Vec<String>,
+    priority: Option<Priority>,
+}
+
+#[derive(Deserialize)]
+struct Priority {
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -108,7 +114,7 @@ impl TicketRepository for JiraTicketRepository {
                 .basic_auth(email, token)
                 .query([
                     ("jql", SEARCH_JQL),
-                    ("fields", "summary,description,status,labels"),
+                    ("fields", "summary,description,status,labels,priority"),
                     ("maxResults", "100"),
                 ]);
             if let Some(next_page_token) = &page_token {
@@ -134,6 +140,14 @@ impl TicketRepository for JiraTicketRepository {
                         .map(|document| plain_text(&document).trim().to_owned())
                         .unwrap_or_default(),
                     labels: issue.fields.labels,
+                    priority: issue.fields.priority.and_then(|priority| match priority.name.as_str() {
+                        "Highest" => Some(TicketPriorityEnum::Highest),
+                        "High" => Some(TicketPriorityEnum::High),
+                        "Medium" => Some(TicketPriorityEnum::Medium),
+                        "Low" => Some(TicketPriorityEnum::Low),
+                        "Lowest" => Some(TicketPriorityEnum::Lowest),
+                        _ => None,
+                    }),
                 });
             }
 
