@@ -225,25 +225,24 @@ body {
     }
 }
 
-/* Corner brackets that lock onto a card under the pointer. */
+/* Corner arcs that lock onto a card under the pointer: a thin ring just outside the card, shown only at its
+   rounded corners. */
 .fx-glow::after {
     --bracket: var(--accent);
     content: '';
     position: absolute;
-    inset: -5px;
-    border-radius: 14px;
+    inset: -4px;
+    border: 1.5px solid var(--bracket);
+    border-radius: calc(var(--radius-xl) + 4px);
     pointer-events: none;
     opacity: 0;
-    transform: scale(1.04);
-    background:
-        linear-gradient(var(--bracket), var(--bracket)) top left / 12px 1.5px no-repeat,
-        linear-gradient(var(--bracket), var(--bracket)) top left / 1.5px 12px no-repeat,
-        linear-gradient(var(--bracket), var(--bracket)) top right / 12px 1.5px no-repeat,
-        linear-gradient(var(--bracket), var(--bracket)) top right / 1.5px 12px no-repeat,
-        linear-gradient(var(--bracket), var(--bracket)) bottom left / 12px 1.5px no-repeat,
-        linear-gradient(var(--bracket), var(--bracket)) bottom left / 1.5px 12px no-repeat,
-        linear-gradient(var(--bracket), var(--bracket)) bottom right / 12px 1.5px no-repeat,
-        linear-gradient(var(--bracket), var(--bracket)) bottom right / 1.5px 12px no-repeat;
+    transform: scale(1.03);
+    filter: drop-shadow(0 0 4px color-mix(in srgb, var(--bracket) 60%, transparent));
+    mask:
+        linear-gradient(#000 0 0) top left / 22px 22px no-repeat,
+        linear-gradient(#000 0 0) top right / 22px 22px no-repeat,
+        linear-gradient(#000 0 0) bottom left / 22px 22px no-repeat,
+        linear-gradient(#000 0 0) bottom right / 22px 22px no-repeat;
     transition:
         opacity 0.15s ease,
         transform 0.15s ease;
