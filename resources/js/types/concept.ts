@@ -1,3 +1,4 @@
+import type { IconName } from '@/components/Icon';
 export type Tone = 'quiet' | 'gold' | 'blue' | 'green' | 'red' | 'magic' | 'waiting' | 'ready' | 'conflict';
 
 export interface Copy {
@@ -50,7 +51,6 @@ export interface Card {
     title: string;
     status: string;
     tone: Tone;
-    behind: number | null;
     branch: string;
     target: string;
     copy: Copy | null;
@@ -68,12 +68,8 @@ export interface Card {
     sessionAge: string | null;
     /** Set when the card is archived; `changed` when its status moved since. */
     archive: { changed: boolean; label: string } | null;
-    /** The builds on the pull request's last commit; null when it has none. */
-    build: { label: string; tone: string; url: string | null } | null;
-    /** The number of comments on the open pull request nobody resolved yet. */
-    openComments: number | null;
-    /** Whether the open pull request had a review round; null without an open pull request. */
-    reviewRound: { label: string; tone: string } | null;
+    /** Problems besides the status, the user's own first, at most three. */
+    signals: Signal[];
 }
 
 export interface LooseCopy {
@@ -171,4 +167,13 @@ export interface SearchIndex {
     cards: FoundCard[];
     sessions: FoundSession[];
     spells: FoundSpell[];
+}
+
+/** A problem on a card besides its status, shown as a small mark at the bottom of the card. */
+export interface Signal {
+    icon: IconName;
+    text: string;
+    label: string;
+    tone: 'gold' | 'quiet';
+    url: string | null;
 }

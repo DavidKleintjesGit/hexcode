@@ -18,7 +18,7 @@ import {
 import { archiveCard, restoreCard } from '@/archive';
 import AppLayout from '@/layouts/AppLayout';
 import { toast } from '@/toast';
-import type { Card, ClaudeLaunch, Column, LooseCopy, Next } from '@/types/concept';
+import type { Card, ClaudeLaunch, Column, LooseCopy, Next, Signal as SignalType } from '@/types/concept';
 
 const orders: Record<string, (first: Card, second: Card) => number> = {
     kleur: (first, second) => first.urgency - second.urgency,
@@ -425,14 +425,12 @@ function ClaudeLink({
     claude,
     card,
     title,
-    reveal = false,
     className,
     children,
 }: {
     claude: ClaudeLaunch;
     card: Card;
     title?: string;
-    reveal?: boolean;
     className: string;
     children: React.ReactNode;
 }) {
@@ -442,7 +440,6 @@ function ClaudeLink({
     return (
         <button
             type="button"
-            data-reveal={reveal || undefined}
             title={sessionId && session ? `Ga verder in "${session}"; de opdracht gaat naar je klembord` : title}
             onClick={(event) => {
                 event.stopPropagation();
@@ -481,17 +478,38 @@ function NextStep({ next, card }: { next: Next; card: Card }) {
     );
 }
 
-const buildClasses: Record<string, string> = {
-    red: 'bg-red/15 text-red',
-    gold: 'bg-gold-soft text-gold',
-    green: 'bg-green/15 text-green',
-};
+/** A problem on a card besides its status: gold when it is the user's to take on, grey when it only needs noticing. */
+function Signal({ signal }: { signal: SignalType }) {
+    const classes = `flex h-[22px] shrink-0 items-center gap-1 rounded-md px-1.5 font-mono text-[11px] font-semibold ${signal.tone === 'gold' ? 'bg-gold-soft text-gold' : 'border border-dashed border-line text-muted'}`;
+    const content = (
+        <>
+            <Icon name={signal.icon} size={12} />
+            {signal.text}
+        </>
+    );
+    return signal.url ? (
+        <a
+            href={signal.url}
+            target="_blank"
+            rel="noreferrer"
+            title={signal.label}
+            aria-label={signal.label}
+            onClick={(event) => event.stopPropagation()}
+            className={classes}
+        >
+            {content}
+        </a>
+    ) : (
+        <span title={signal.label} aria-label={signal.label} className={classes}>
+            {content}
+        </span>
+    );
+}
 
 function BoardCard({ card, dimmed, onOpen }: { card: Card; dimmed: boolean; onOpen: () => void }) {
     const settled = card.next === null && card.tone === 'green';
     const tone = toneClasses(card.tone);
     const charged = card.next?.mine ?? false;
-    const magic = card.tone === 'magic';
     const cursed = card.tone === 'conflict';
 
     return (
@@ -502,11 +520,9 @@ function BoardCard({ card, dimmed, onOpen }: { card: Card; dimmed: boolean; onOp
             data-card-key={card.key}
             onKeyDown={(event) => event.target === event.currentTarget && event.key === 'Enter' && onOpen()}
             style={{ '--tone': tone.colour } as React.CSSProperties}
-            className={`group/card fx-glow flex cursor-pointer flex-col gap-2 rounded-xl border bg-card px-3.5 py-3 text-left outline-none hover:border-accent-line focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-column ${magic ? 'fx-shimmer border-magic-line shadow-[var(--glow)]' : cursed ? 'fx-curse border-red' : 'border-line shadow-[var(--card-shadow)]'} ${dimmed ? 'opacity-30 saturate-50' : settled ? 'opacity-60' : ''}`}
+            className={`group/card fx-glow flex cursor-pointer flex-col gap-2 rounded-xl border bg-card px-3.5 py-3 text-left outline-none hover:border-accent-line focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-column ${cursed ? 'fx-curse border-red' : 'border-line shadow-[var(--card-shadow)]'} ${dimmed ? 'opacity-30 saturate-50' : settled ? 'opacity-60' : ''}`}
         >
-            {tone.lit && !settled && (
-                <span aria-hidden="true" className={`fx-aura ${charged ? 'fx-aura-charged' : ''}`} />
-            )}
+            {charged && !cursed && <span aria-hidden="true" className="fx-aura fx-aura-charged" />}
             <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
                 <span className="font-mono font-medium text-accent-ink">{card.key}</span>
                 <span>·</span>
@@ -514,47 +530,11 @@ function BoardCard({ card, dimmed, onOpen }: { card: Card; dimmed: boolean; onOp
                 {card.archive && (
                     <span
                         title={card.archive.label}
-                        className={`rounded-full px-1.5 text-[10.5px] font-semibold ${card.archive.changed ? 'bg-red/15 text-red' : 'bg-soft text-muted'}`}
+                        className={`rounded-full px-1.5 text-[10.5px] font-semibold ${card.archive.changed ? 'bg-gold-soft text-gold' : 'bg-soft text-muted'}`}
                     >
                         {card.archive.changed ? 'Gewijzigd' : 'Archief'}
                     </span>
                 )}
-                {card.reviewRound && card.reviewRound.tone !== 'green' && (
-                    <span
-                        title={card.reviewRound.label}
-                        className={`flex items-center gap-1 rounded-full px-1.5 text-[10.5px] font-semibold ${card.reviewRound.tone === 'gold' ? 'bg-gold-soft text-gold' : 'border border-dashed border-line text-muted'}`}
-                    >
-                        <Icon name="star" size={11} />
-                        {card.reviewRound.tone === 'gold' ? 'Review oud' : 'Geen review'}
-                    </span>
-                )}
-                {card.openComments !== null && (
-                    <span
-                        title={`${card.openComments} open ${card.openComments === 1 ? 'opmerking' : 'opmerkingen'}`}
-                        className="flex items-center gap-1 rounded-full bg-gold-soft px-1.5 font-mono text-[10.5px] font-semibold text-gold"
-                    >
-                        <Icon name="session" size={11} />
-                        {card.openComments}
-                    </span>
-                )}
-                {card.build && (
-                    <a
-                        href={card.build.url ?? undefined}
-                        target="_blank"
-                        rel="noreferrer"
-                        title={card.build.label}
-                        aria-label={card.build.label}
-                        onClick={(event) => event.stopPropagation()}
-                        className={`flex items-center gap-1 rounded-full px-1.5 font-mono text-[10.5px] font-semibold ${buildClasses[card.build.tone] ?? buildClasses.gold}`}
-                    >
-                        <span
-                            aria-hidden="true"
-                            className={`size-1.5 rounded-full bg-current ${card.build.tone === 'gold' ? 'animate-pulse' : ''}`}
-                        />
-                        CI
-                    </a>
-                )}
-                {card.behind !== null && <span className="font-mono text-gold">↓{card.behind}</span>}
             </span>
             <span className="text-sm leading-snug font-semibold">{card.title}</span>
             <span className="flex min-w-0 items-center gap-2 text-[12.5px]">
@@ -583,7 +563,6 @@ function BoardCard({ card, dimmed, onOpen }: { card: Card; dimmed: boolean; onOp
                         claude={card.summon}
                         card={card}
                         title="Werkkopie oproepen met Claude"
-                        reveal
                         className="flex h-[26px] shrink-0 items-center gap-1 rounded-md bg-soft px-2 text-[12px] font-semibold text-accent-ink hover:bg-accent hover:text-on-accent"
                     >
                         <Icon name="hex" size={13} />
@@ -591,7 +570,14 @@ function BoardCard({ card, dimmed, onOpen }: { card: Card; dimmed: boolean; onOp
                     </ClaudeLink>
                 )}
             </span>
-            {card.next && <NextStep next={card.next} card={card} />}
+            {(card.next || card.signals.length > 0) && (
+                <span className="flex min-w-0 items-center gap-2">
+                    <span className="min-w-0 flex-1">{card.next && <NextStep next={card.next} card={card} />}</span>
+                    {card.signals.map((signal) => (
+                        <Signal key={signal.icon} signal={signal} />
+                    ))}
+                </span>
+            )}
         </div>
     );
 }

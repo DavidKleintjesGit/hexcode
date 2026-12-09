@@ -262,8 +262,13 @@ impl CardStatusEnum {
         match self {
             Self::Ticket(_) | Self::NothingCommitted => "quiet",
             Self::ClaudeWorking => "magic",
-            Self::Changed(_) | Self::Behind { .. } | Self::BuildFailed | Self::OpenComments(_) => "gold",
-            Self::Unpushed(_) | Self::Pushed | Self::Reviewing { .. } | Self::WithoutReviewers => "waiting",
+            Self::Changed(_)
+            | Self::Unpushed(_)
+            | Self::Pushed
+            | Self::Behind { .. }
+            | Self::BuildFailed
+            | Self::OpenComments(_) => "gold",
+            Self::Reviewing { .. } | Self::WithoutReviewers => "waiting",
             Self::ChangesRequested => "red",
             Self::Conflicted { .. } => "conflict",
             Self::Approved => "ready",
@@ -277,10 +282,15 @@ impl CardStatusEnum {
         match self {
             Self::Conflicted { .. } => 0,
             Self::ChangesRequested => 1,
-            Self::Changed(_) | Self::Behind { .. } | Self::BuildFailed | Self::OpenComments(_) => 2,
+            Self::Changed(_)
+            | Self::Unpushed(_)
+            | Self::Pushed
+            | Self::Behind { .. }
+            | Self::BuildFailed
+            | Self::OpenComments(_) => 2,
             Self::Approved => 3,
             Self::ClaudeWorking => 4,
-            Self::Unpushed(_) | Self::Pushed | Self::Reviewing { .. } | Self::WithoutReviewers => 5,
+            Self::Reviewing { .. } | Self::WithoutReviewers => 5,
             Self::Merged { .. } => 6,
             Self::Ticket(_) | Self::NothingCommitted => 7,
         }
@@ -320,8 +330,13 @@ impl CardNextStepEnum {
 
     pub fn tone(self) -> &'static str {
         match self {
-            Self::Commit | Self::Rebase | Self::CleanUp | Self::FixBuild | Self::ResolveComments => "gold",
-            Self::Push | Self::CreatePullRequest => "blue",
+            Self::Commit
+            | Self::Push
+            | Self::Rebase
+            | Self::CreatePullRequest
+            | Self::CleanUp
+            | Self::FixBuild
+            | Self::ResolveComments => "gold",
             Self::ProcessReview => "red",
             Self::Merge => "green",
             Self::WaitForReview => "quiet",

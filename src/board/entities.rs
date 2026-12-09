@@ -2,7 +2,10 @@ use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::archive::entities::{CardArchiveEntityCollection, CardArchiveView};
-use crate::board::policies::{BuildOutcomeEnum, CardCheckEnum, CardColumnEnum, CardStateDecisionObject, CardTaskEnum};
+use crate::board::policies::{
+    BuildOutcomeEnum, CardCheckEnum, CardColumnEnum, CardStateDecisionObject, CardStatusEnum, CardTaskEnum,
+    ReviewRoundEnum,
+};
 use crate::labels::age_label;
 use crate::pull_request::entities::PullRequestId;
 use crate::session::entities::SessionId;
@@ -98,7 +101,6 @@ pub struct CardView {
     pub tone: &'static str,
     /// The card's place when the board is sorted by colour; lower is more pressing.
     pub urgency: u8,
-    pub behind: Option<u32>,
     pub branch: String,
     pub target: String,
     pub copy: Option<CopyView>,
@@ -115,9 +117,7 @@ pub struct CardView {
     pub session_id: Option<String>,
     pub session_age: Option<String>,
     pub archive: Option<CardArchiveView>,
-    pub build: Option<BuildView>,
-    pub open_comments: Option<u32>,
-    pub review_round: Option<ReviewRoundView>,
+    pub signals: Vec<SignalView>,
 }
 
 #[derive(Serialize)]
@@ -138,17 +138,14 @@ pub struct CheckView {
     pub claude: Option<ClaudeLaunchView>,
 }
 
-/// Whether a card's pull request had a review round, as the card shows it.
+/// A problem on a card besides its status, shown as a small mark at the bottom of the card.
 #[derive(Serialize)]
-pub struct ReviewRoundView {
+pub struct SignalView {
+    pub icon: &'static str,
+    /// The short text beside the icon, such as a count; empty when the icon says enough.
+    pub text: String,
     pub label: String,
-    pub tone: &'static str,
-}
-
-/// How the builds of a card's pull request show on the card.
-#[derive(Serialize)]
-pub struct BuildView {
-    pub label: String,
+    /// `gold` when the problem is the user's to take on, `quiet` when it only needs noticing.
     pub tone: &'static str,
     pub url: Option<String>,
 }
@@ -285,6 +282,64 @@ impl CardEntity {
         format!("{}\n\n{instruction}", context.join("\n"))
     }
 
+    /// The problems on the card its status does not already name, the user's own first, at most three.
+    fn signals(&self) -> Vec<SignalView> {
+        let status = &self.state.status;
+        let mut signals: Vec<SignalView> = self
+            .state
+            .checks
+            .iter()
+            .filter_map(|check| match check {
+                CardCheckEnum::Build(outcome @ BuildOutcomeEnum::Failed { .. })
+                    if *status != CardStatusEnum::BuildFailed =>
+                {
+                    Some(SignalView {
+                        icon: "flame",
+                        text: "CI".to_owned(),
+                        label: outcome.label(),
+                        tone: "gold",
+                        url: self.build_url.clone(),
+                    })
+                }
+                CardCheckEnum::OpenComments(comments) if !matches!(status, CardStatusEnum::OpenComments(_)) => {
+                    Some(SignalView {
+                        icon: "session",
+                        text: comments.to_string(),
+                        label: check.label(),
+                        tone: "gold",
+                        url: None,
+                    })
+                }
+                CardCheckEnum::ReviewRound(
+                    review_round @ (ReviewRoundEnum::Never | ReviewRoundEnum::Outdated { .. }),
+                ) => Some(SignalView {
+                    icon: "star",
+                    text: String::new(),
+                    label: review_round.label(),
+                    tone: if *review_round == ReviewRoundEnum::Never {
+                        "quiet"
+                    } else {
+                        "gold"
+                    },
+                    url: None,
+                }),
+                CardCheckEnum::Behind { commits, .. } if !matches!(status, CardStatusEnum::Behind { .. }) => {
+                    Some(SignalView {
+                        icon: "board",
+                        text: format!("↓{commits}"),
+                        label: check.label(),
+                        tone: "gold",
+                        url: None,
+                    })
+                }
+                _ => None,
+            })
+            .collect();
+        signals.sort_by_key(|signal_view| signal_view.tone != "gold");
+        signals.truncate(3);
+        signals
+    }
+
     /// The prompt and Claude Desktop link for a task, in the folder the task runs in.
     pub fn launch_view(&self, task: CardTaskEnum) -> ClaudeLaunchView {
         let copy_folder = self.copy.as_ref().map(|copy_entity| copy_entity.folder.as_str());
@@ -311,25 +366,7 @@ impl CardEntity {
 
     pub fn to_view(&self, now: Timestamp, card_archive_entities: &CardArchiveEntityCollection) -> CardView {
         CardView {
-            build: self.state.checks.iter().find_map(|check| match check {
-                CardCheckEnum::Build(outcome) if *outcome != BuildOutcomeEnum::Unchecked => Some(BuildView {
-                    label: outcome.label(),
-                    tone: outcome.tone(),
-                    url: self.build_url.clone(),
-                }),
-                _ => None,
-            }),
-            review_round: self.state.checks.iter().find_map(|check| match check {
-                CardCheckEnum::ReviewRound(review_round) => Some(ReviewRoundView {
-                    label: review_round.label(),
-                    tone: review_round.tone(),
-                }),
-                _ => None,
-            }),
-            open_comments: self.state.checks.iter().find_map(|check| match check {
-                CardCheckEnum::OpenComments(comments) => Some(*comments),
-                _ => None,
-            }),
+            signals: self.signals(),
             archive: card_archive_entities
                 .of(&self.key)
                 .map(|card_archive_entity| card_archive_entity.to_view()),
@@ -339,7 +376,6 @@ impl CardEntity {
             status: self.state.status.label(),
             tone: self.state.status.tone(),
             urgency: self.state.status.urgency(),
-            behind: (self.behind > 0).then_some(self.behind),
             branch: self.branch.clone(),
             target: self.target.clone(),
             copy: self.copy.as_ref().map(|copy_entity| CopyView {

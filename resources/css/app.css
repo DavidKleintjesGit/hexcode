@@ -936,15 +936,3 @@ button:hover > .fx-scry:not(.fx-scry-running) .fx-scry-ring {
     box-shadow: 0 0 8px var(--accent);
     animation: fx-breathe 1.2s ease-in-out infinite;
 }
-
-/* Quiet buttons on a card appear when the card is hovered or focused, on screens with a pointer that hovers. */
-@media (hover: hover) {
-    .group\/card [data-reveal] {
-        opacity: 0;
-        transition: opacity 0.15s ease;
-    }
-
-    .group\/card:is(:hover, :focus-within, :focus) [data-reveal] {
-        opacity: 1;
-    }
-}
