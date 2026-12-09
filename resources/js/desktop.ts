@@ -36,6 +36,34 @@ export function openSession(sessionId: string, name: string, message = `Opent "$
     );
 }
 
+/** Starts a new Claude Desktop session for a card's work, with its prompt filled in. */
+export function startClaude(cardKey: string, task: string): void {
+    toast(`Claude opent met de opdracht voor ${cardKey}…`);
+    router.post(
+        '/gestarte-sessies',
+        { card: cardKey, task },
+        {
+            preserveScroll: true,
+            preserveState: true,
+            onError: () => toast('Claude kon niet gestart worden'),
+        },
+    );
+}
+
+/** Starts a new Claude Desktop session that cleans up a loose working copy. */
+export function cleanUpLooseCopy(project: string, name: string): void {
+    toast(`Claude opent om ${name} op te ruimen…`);
+    router.post(
+        '/opgeruimde-kopieen',
+        { project, name },
+        {
+            preserveScroll: true,
+            preserveState: true,
+            onError: () => toast('Claude kon niet gestart worden'),
+        },
+    );
+}
+
 /** Opens the folder a card's work lies in, in Windows Explorer. */
 export function openCardFolder(cardKey: string): void {
     router.post(

@@ -6,7 +6,7 @@ import Icon from '@/components/Icon';
 import Rune from '@/components/Rune';
 import Select from '@/components/Select';
 import { toneClasses } from '@/components/tone';
-import { continueSession, copyPrompt, openCardFolder, openSession } from '@/desktop';
+import { cleanUpLooseCopy, continueSession, copyPrompt, openCardFolder, openSession, startClaude } from '@/desktop';
 import AppLayout from '@/layouts/AppLayout';
 import { toast } from '@/toast';
 import type { Card, ClaudeLaunch, Column, LooseCopy, Next } from '@/types/concept';
@@ -232,14 +232,15 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
                                             {looseCopy.branch} · {looseCopy.status}
                                         </span>
                                     </div>
-                                    <a
-                                        href={looseCopy.cleanUp.url}
+                                    <button
+                                        type="button"
+                                        onClick={() => cleanUpLooseCopy(looseCopy.project, looseCopy.name)}
                                         title="Opruimen met Claude"
                                         aria-label={`${looseCopy.name} opruimen met Claude`}
                                         className="grid size-8 shrink-0 place-items-center rounded-lg text-red hover:bg-red/10"
                                     >
                                         <Icon name="flame" size={15} />
-                                    </a>
+                                    </button>
                                 </div>
                             ))}
                         </div>
@@ -318,22 +319,24 @@ function ClaudeLink({
 }) {
     const sessionId = card.sessionId;
     const session = card.session;
+    const task = claude.task;
     return (
-        <a
-            href={claude.url}
+        <button
+            type="button"
             data-reveal={reveal || undefined}
             title={sessionId && session ? `Ga verder in "${session}"; de opdracht gaat naar je klembord` : title}
             onClick={(event) => {
                 event.stopPropagation();
                 if (sessionId && session) {
-                    event.preventDefault();
                     void continueSession(sessionId, session, claude.prompt);
+                } else if (task) {
+                    startClaude(card.key, task);
                 }
             }}
             className={className}
         >
             {children}
-        </a>
+        </button>
     );
 }
 

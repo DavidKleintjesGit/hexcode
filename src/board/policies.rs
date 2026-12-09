@@ -209,7 +209,8 @@ impl CardNextStepEnum {
 }
 
 /// Work on a card that a Claude session is started for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, laravel::Enum)]
+#[serde(rename_all = "snake_case")]
 pub enum CardTaskEnum {
     Summon,
     Work,

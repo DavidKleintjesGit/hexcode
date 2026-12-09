@@ -42,4 +42,12 @@ impl DesktopRepository for ProcessDesktopRepository {
         .await?;
         Ok(())
     }
+
+    async fn open_claude_link(&self, url: &str) -> laravel::Result<()> {
+        // `rundll32` passes the link to the shell as is; `cmd` would split it at every `&`.
+        Process::new(["rundll32", "url.dll,FileProtocolHandler", url])
+            .run()
+            .await?;
+        Ok(())
+    }
 }

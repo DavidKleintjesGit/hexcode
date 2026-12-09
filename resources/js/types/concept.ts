@@ -13,10 +13,21 @@ export interface Check {
     claude: ClaudeLaunch | null;
 }
 
-/** A prepared prompt and the Claude Desktop link that opens a new session with it, unsent. */
+export type CardTask =
+    | 'summon'
+    | 'work'
+    | 'commit'
+    | 'push'
+    | 'rebase'
+    | 'create_pull_request'
+    | 'process_review'
+    | 'merge'
+    | 'clean_up';
+
+/** A prepared prompt for a new Claude Desktop session, and the card's work it is for. */
 export interface ClaudeLaunch {
     prompt: string;
-    url: string;
+    task: CardTask | null;
 }
 
 export interface Next {

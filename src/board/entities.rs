@@ -121,22 +121,26 @@ pub struct CheckView {
     pub claude: Option<ClaudeLaunchView>,
 }
 
-/// A prepared prompt and the Claude Desktop link that opens a new session with it, unsent.
+/// A prepared prompt and the Claude Desktop link that opens a new session with it, unsent. Hexcode opens
+/// the link itself, so it stays on the server. `task` names the card's work it is for; a loose copy's
+/// clean-up has none.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaudeLaunchView {
     pub prompt: String,
+    #[serde(skip)]
     pub url: String,
+    pub task: Option<CardTaskEnum>,
 }
 
 impl ClaudeLaunchView {
-    fn new(prompt: String, folder: Option<&str>) -> Self {
+    fn new(prompt: String, folder: Option<&str>, task: Option<CardTaskEnum>) -> Self {
         let mut url = format!("claude://code/new?q={}", urlencoding::encode(&prompt));
         if let Some(folder) = folder {
             url.push_str("&folder=");
             url.push_str(&urlencoding::encode(folder));
         }
-        Self { prompt, url }
+        Self { prompt, url, task }
     }
 }
 
@@ -213,7 +217,7 @@ impl CardEntity {
         } else {
             copy_folder.or(self.project_folder.as_deref())
         };
-        ClaudeLaunchView::new(self.prompt(task), folder)
+        ClaudeLaunchView::new(self.prompt(task), folder, Some(task))
     }
 
     /// The task the card's main Claude button starts: the user's next step, a summoning, or the ticket itself.
@@ -283,6 +287,20 @@ impl CardEntity {
     }
 }
 
+impl LooseCopyEntity {
+    /// The prompt and Claude Desktop link that clean this working copy up, from the project's folder.
+    pub fn clean_up_view(&self) -> ClaudeLaunchView {
+        ClaudeLaunchView::new(
+            format!(
+                "Ruim de werkkopie {} op ({}, branch {}), en de lokale branch als die gemerged is. Controleer eerst dat er niets ongecommit of ongepusht is.",
+                self.folder, self.project, self.branch
+            ),
+            self.project_folder.as_deref(),
+            None,
+        )
+    }
+}
+
 impl BoardEntity {
     /// The number of cards whose next step is the user's.
     pub fn waiting_on_me(&self) -> usize {
@@ -302,13 +320,7 @@ impl BoardEntity {
                 folder: loose_copy_entity.folder.clone(),
                 status: loose_copy_entity.state.status.label(),
                 tone: loose_copy_entity.state.status.tone(),
-                clean_up: ClaudeLaunchView::new(
-                    format!(
-                        "Ruim de werkkopie {} op ({}, branch {}), en de lokale branch als die gemerged is. Controleer eerst dat er niets ongecommit of ongepusht is.",
-                        loose_copy_entity.folder, loose_copy_entity.project, loose_copy_entity.branch
-                    ),
-                    loose_copy_entity.project_folder.as_deref(),
-                ),
+                clean_up: loose_copy_entity.clean_up_view(),
             })
             .collect()
     }

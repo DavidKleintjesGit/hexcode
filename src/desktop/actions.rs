@@ -4,6 +4,7 @@ use laravel::time::Timestamp;
 
 use crate::board::actions::{BoardSourcesObject, ShowBoardAction};
 use crate::board::entities::CardKey;
+use crate::desktop::objects::{ClaudeStartObject, LooseCopyCleanUpObject};
 use crate::desktop::repositories::DesktopRepository;
 use crate::session::entities::SessionId;
 use crate::session::repositories::SessionRepository;
@@ -32,6 +33,64 @@ impl OpenCardFolderAction {
             .and_then(|card_entity| card_entity.folder())
             .ok_or_else(|| laravel::abort(404))?;
         desktop_repository.open_folder(Path::new(folder)).await
+    }
+}
+
+/// Starts a new Claude Desktop session for a card's work, with its prompt filled in and unsent.
+pub struct StartClaudeAction {
+    pub claude_start_object: ClaudeStartObject,
+    pub now: Timestamp,
+}
+
+impl StartClaudeAction {
+    /// # Errors
+    ///
+    /// Returns a 404 when the board has no such card, and an error when the board cannot be built or the
+    /// link cannot be handed to Windows.
+    pub async fn handle(
+        self,
+        board_sources: BoardSourcesObject<'_>,
+        desktop_repository: &dyn DesktopRepository,
+    ) -> laravel::Result<()> {
+        let board_entity = ShowBoardAction { now: self.now }.handle(board_sources).await?;
+        let card_entity = board_entity
+            .cards
+            .iter()
+            .find(|card_entity| card_entity.key == self.claude_start_object.key)
+            .ok_or_else(|| laravel::abort(404))?;
+        let launch_view = card_entity.launch_view(self.claude_start_object.task);
+        desktop_repository.open_claude_link(&launch_view.url).await
+    }
+}
+
+/// Starts a new Claude Desktop session that cleans up a loose working copy, with its prompt unsent.
+pub struct StartLooseCopyCleanUpAction {
+    pub loose_copy_clean_up_object: LooseCopyCleanUpObject,
+    pub now: Timestamp,
+}
+
+impl StartLooseCopyCleanUpAction {
+    /// # Errors
+    ///
+    /// Returns a 404 when the board has no such loose copy, and an error when the board cannot be built or
+    /// the link cannot be handed to Windows.
+    pub async fn handle(
+        self,
+        board_sources: BoardSourcesObject<'_>,
+        desktop_repository: &dyn DesktopRepository,
+    ) -> laravel::Result<()> {
+        let board_entity = ShowBoardAction { now: self.now }.handle(board_sources).await?;
+        let loose_copy_entity = board_entity
+            .loose_copies
+            .iter()
+            .find(|loose_copy_entity| {
+                loose_copy_entity.project == self.loose_copy_clean_up_object.project
+                    && loose_copy_entity.name == self.loose_copy_clean_up_object.name
+            })
+            .ok_or_else(|| laravel::abort(404))?;
+        desktop_repository
+            .open_claude_link(&loose_copy_entity.clean_up_view().url)
+            .await
     }
 }
 

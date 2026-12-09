@@ -1,6 +1,8 @@
 pub mod board;
+pub mod claude_starts;
 pub mod dismissals;
 pub mod folder_openings;
+pub mod loose_copy_clean_ups;
 pub mod search;
 pub mod session_openings;
 pub mod sessions;
