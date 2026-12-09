@@ -25,17 +25,21 @@ impl DesktopRepository for ProcessDesktopRepository {
     }
 
     async fn open_session(&self, cli_session_id: &CliSessionId, folder: &Path) -> laravel::Result<()> {
-        let result = Process::new(["claude", "--desktop", "--resume", cli_session_id.0.as_str()])
-            .path(folder)
-            .run()
-            .await?;
-        if result.successful() {
-            Ok(())
-        } else {
-            Err(laravel::Error::msg(format!(
-                "claude --desktop exited with an error: {}",
-                result.error_output()
-            )))
-        }
+        // `claude --desktop` refuses to run with redirected output; `start` gives it a console of its own.
+        Process::new([
+            "cmd",
+            "/c",
+            "start",
+            "",
+            "/min",
+            "claude",
+            "--desktop",
+            "--resume",
+            cli_session_id.0.as_str(),
+        ])
+        .path(folder)
+        .run()
+        .await?;
+        Ok(())
     }
 }
