@@ -30,6 +30,15 @@ impl DesktopRepository for ProcessDesktopRepository {
         Process::new(["cmd", "/c", "start", "", "/b", "gitkraken", "--path", folder.as_str()])
             .run()
             .await?;
+        // The command line opens the tab in the running app without raising its window.
+        Process::new([
+            "powershell",
+            "-NoProfile",
+            "-Command",
+            "Start-Sleep -Milliseconds 700; $window = Get-Process gitkraken -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1; if ($window) { (New-Object -ComObject WScript.Shell).AppActivate($window.Id) | Out-Null }",
+        ])
+        .run()
+        .await?;
         Ok(())
     }
 

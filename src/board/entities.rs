@@ -219,12 +219,15 @@ impl CardEntity {
         let target = &self.target;
         let instruction = match task {
             CardTaskEnum::Summon => {
-                let folder = branch.replace('/', "-");
-                format!(
-                    "Maak een werkkopie voor dit ticket: een worktree in .worktrees/{folder} van dit project op branch {branch}, vanaf origin/{target}. Bestaat de branch al, gebruik die dan. Koppel de werkkopie daarna in Herd: draai `herd link {}.{}` in de map van de werkkopie.",
-                    folder.to_lowercase(),
-                    self.project
-                )
+                return format!(
+                    "/werkkopie-maken Maak een werkkopie voor dit ticket op branch {branch}, vanaf origin/{target}.
+
+{}",
+                    context.join(
+                        "
+"
+                    )
+                );
             }
             CardTaskEnum::Work => "Pak dit ticket op.".to_owned(),
             CardTaskEnum::Commit => "Bekijk de wijzigingen in deze werkkopie en stel een commit voor.".to_owned(),
