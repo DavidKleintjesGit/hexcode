@@ -13,6 +13,13 @@ pub trait DesktopRepository: Send + Sync {
     /// Returns an error when Explorer cannot be started.
     async fn open_folder(&self, folder: &Path) -> laravel::Result<()>;
 
+    /// Opens a repository or worktree in GitKraken: in the tab that already shows it, or in a new tab.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when GitKraken's command line cannot be started.
+    async fn open_in_git_client(&self, folder: &Path) -> laravel::Result<()>;
+
     /// Opens a Code session in Claude Desktop through its `claude://code/continue` link.
     ///
     /// # Errors

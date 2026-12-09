@@ -6,7 +6,15 @@ import Icon from '@/components/Icon';
 import Rune from '@/components/Rune';
 import Select from '@/components/Select';
 import { toneClasses } from '@/components/tone';
-import { cleanUpLooseCopy, continueSession, copyPrompt, openCardFolder, openSession, startClaude } from '@/desktop';
+import {
+    cleanUpLooseCopy,
+    continueSession,
+    copyPrompt,
+    openCardFolder,
+    openSession,
+    startClaude,
+    openInGitKraken,
+} from '@/desktop';
 import { archiveCard, restoreCard } from '@/archive';
 import { makeSite } from '@/sites';
 import AppLayout from '@/layouts/AppLayout';
@@ -722,6 +730,14 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                                         >
                                             <Icon name="folder" size={15} />
                                             Open map
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => openInGitKraken(card.key)}
+                                            className="flex h-10 items-center gap-2 rounded-[10px] border border-line px-3.5 text-sm font-medium"
+                                        >
+                                            <Icon name="board" size={15} />
+                                            Open in GitKraken
                                         </button>
                                         {card.copy.siteUrl ? (
                                             <a

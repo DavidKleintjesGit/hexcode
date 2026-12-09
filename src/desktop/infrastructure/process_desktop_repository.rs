@@ -24,6 +24,15 @@ impl DesktopRepository for ProcessDesktopRepository {
         Ok(())
     }
 
+    async fn open_in_git_client(&self, folder: &Path) -> laravel::Result<()> {
+        // `start /b` lets GitKraken's command line hand the folder over without holding up the request.
+        let folder = folder.to_string_lossy().into_owned();
+        Process::new(["cmd", "/c", "start", "", "/b", "gitkraken", "--path", folder.as_str()])
+            .run()
+            .await?;
+        Ok(())
+    }
+
     async fn open_session(&self, session_id: &SessionId) -> laravel::Result<()> {
         self.open_claude_link(&format!("claude://code/continue?session={}", session_id.0))
             .await

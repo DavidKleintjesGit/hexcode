@@ -64,6 +64,20 @@ export function cleanUpLooseCopy(project: string, name: string): void {
     );
 }
 
+/** Opens the folder a card's work lies in, in GitKraken: its own tab, made when it has none. */
+export function openInGitKraken(cardKey: string): void {
+    router.post(
+        `/gitkraken-openingen/${encodeURIComponent(cardKey)}`,
+        {},
+        {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => toast(`${cardKey} opent in GitKraken`),
+            onError: () => toast('GitKraken kon niet geopend worden'),
+        },
+    );
+}
+
 /** Opens the folder a card's work lies in, in Windows Explorer. */
 export function openCardFolder(cardKey: string): void {
     router.post(
