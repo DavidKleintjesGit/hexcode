@@ -6,6 +6,7 @@ import MagicLines from '@/components/MagicLines';
 import RuneOption from '@/components/RuneOption';
 import Sigil from '@/components/Sigil';
 import AppLayout from '@/layouts/AppLayout';
+import { continueSession } from '@/desktop';
 import { toast } from '@/toast';
 import type { Summon, SummonKind } from '@/types/concept';
 
@@ -47,6 +48,15 @@ export default function Create({ summon }: { summon: Summon }) {
 
     const cast = () => {
         setCasting(true);
+        if (summon.sessionId && summon.session) {
+            void continueSession(summon.sessionId, summon.session, lines.map((line) => line.text).join('\n')).then(
+                () => {
+                    setSent(true);
+                    window.setTimeout(() => setCasting(false), 1200);
+                },
+            );
+            return;
+        }
         router.post(
             '/oproepen',
             { card: summon.key, kind, options: kind === 'copy' ? chosen : [] },
@@ -192,7 +202,9 @@ export default function Create({ summon }: { summon: Summon }) {
                     </div>
                     {sent && (
                         <p className="text-[13px] text-green">
-                            ✓ De opdracht staat in een nieuwe Claude-sessie. Druk daar op Enter.
+                            {summon.session
+                                ? `✓ De opdracht staat op je klembord: plak hem in "${summon.session}" en druk op Enter.`
+                                : '✓ De opdracht staat in een nieuwe Claude-sessie. Druk daar op Enter.'}
                         </p>
                     )}
                 </section>

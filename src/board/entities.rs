@@ -403,7 +403,7 @@ impl CardEntity {
             title: self.title.clone(),
             status: self.state.status.label(),
             tone: self.state.status.tone(),
-            urgency: self.state.status.urgency() * 10 + 5 - self.priority.map_or(3, TicketPriorityEnum::level),
+            urgency: self.state.status.urgency(),
             priority: self.priority.map(|priority| PriorityView {
                 level: priority.level(),
                 label: priority.label(),
@@ -596,6 +596,9 @@ pub struct SummonPageView {
     pub branch_prompt: String,
     pub context: Vec<String>,
     pub options: Vec<SummonOptionView>,
+    /// The ticket's most recent Claude session, which gets the prompt when there is one.
+    pub session_id: Option<String>,
+    pub session: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -618,6 +621,9 @@ pub struct CleanUpPageView {
     pub closing: String,
     pub context: Vec<String>,
     pub items: Vec<CleanUpItemView>,
+    /// The ticket's most recent Claude session, which gets the prompt when there is one.
+    pub session_id: Option<String>,
+    pub session: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -688,6 +694,8 @@ impl CardEntity {
                 })
                 .collect(),
             site,
+            session_id: self.session.as_ref().map(|session_entity| session_entity.id.0.clone()),
+            session: self.session.as_ref().map(|session_entity| session_entity.title.clone()),
         }
     }
 
@@ -825,6 +833,8 @@ impl CardEntity {
             closing: Self::clean_up_closing(),
             context: self.context(),
             items: self.clean_up_items(),
+            session_id: self.session.as_ref().map(|session_entity| session_entity.id.0.clone()),
+            session: self.session.as_ref().map(|session_entity| session_entity.title.clone()),
         }
     }
 

@@ -134,6 +134,8 @@ export interface Summon {
     branchPrompt: string;
     context: string[];
     options: { option: string; group: string; label: string; instruction: string }[];
+    sessionId: string | null;
+    session: string | null;
 }
 
 /** The clean-up page of a card: everything of its work that was found, with what removing it would cost. */
@@ -153,6 +155,8 @@ export interface Dismissal {
         chosen: boolean;
         instruction: string;
     }[];
+    sessionId: string | null;
+    session: string | null;
 }
 
 export interface Source {

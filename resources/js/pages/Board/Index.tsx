@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import Icon from '@/components/Icon';
 import Rune from '@/components/Rune';
 import Select from '@/components/Select';
+import Sorter from '@/components/Sorter';
 import { toneClasses } from '@/components/tone';
 import {
     cleanUpLooseCopy,
@@ -22,6 +23,7 @@ import type { Card, ClaudeLaunch, Column, LooseCopy, Next, Signal as SignalType 
 
 const orders: Record<string, (first: Card, second: Card) => number> = {
     kleur: (first, second) => first.urgency - second.urgency,
+    prioriteit: (first, second) => (second.priority?.level ?? 3) - (first.priority?.level ?? 3),
     project: (first, second) => first.project.localeCompare(second.project),
     ticket: (first, second) => first.key.localeCompare(second.key, undefined, { numeric: true }),
 };
@@ -37,12 +39,24 @@ const nextClasses: Record<string, string> = {
 export default function Index({ columns, looseCopies }: { columns: Column[]; looseCopies: LooseCopy[] }) {
     const [search, setSearch] = useState('');
     const [project, setProject] = useState('');
-    const [order, setOrder] = useState(() =>
-        typeof window === 'undefined' ? '' : (localStorage.getItem('hexcode:board-order') ?? ''),
-    );
-    const chooseOrder = (chosen: string) => {
+    const [order, setOrder] = useState<string[]>(() => {
+        if (typeof window === 'undefined') {
+            return ['kleur', 'prioriteit', 'ticket'];
+        }
+        try {
+            const stored: unknown = JSON.parse(localStorage.getItem('hexcode:board-sort') ?? 'null');
+            if (Array.isArray(stored)) {
+                return stored.filter((key): key is string => typeof key === 'string' && key in orders);
+            }
+        } catch {
+            // An unreadable stored order falls back to the default one.
+        }
+        const single = localStorage.getItem('hexcode:board-order');
+        return single === null ? ['kleur', 'prioriteit', 'ticket'] : [single].filter((key) => key in orders);
+    });
+    const chooseOrder = (chosen: string[]) => {
         setOrder(chosen);
-        localStorage.setItem('hexcode:board-order', chosen);
+        localStorage.setItem('hexcode:board-sort', JSON.stringify(chosen));
     };
     const [chosenColumn, setChosenColumn] = useState(() =>
         typeof window === 'undefined' ? '' : (localStorage.getItem('hexcode:board-column') ?? ''),
@@ -94,7 +108,15 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
                             text.toLowerCase().includes(needle),
                         )),
             )
-            .sort(orders[order] ?? (() => 0)),
+            .sort((first, second) => {
+                for (const key of order) {
+                    const difference = orders[key]?.(first, second) ?? 0;
+                    if (difference !== 0) {
+                        return difference;
+                    }
+                }
+                return 0;
+            }),
     }));
     const mineCount = columns
         .flatMap((column) => column.cards)
@@ -196,17 +218,14 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
                             })),
                         ]}
                     />
-                    <Select
-                        label="Volgorde"
-                        className="min-w-0 flex-1 basis-[calc(50%-6px)] sm:flex-none sm:basis-auto"
-                        icon="star"
+                    <Sorter
                         value={order}
                         onChange={chooseOrder}
-                        options={[
-                            { value: '', label: 'Standaard volgorde' },
-                            { value: 'kleur', label: 'Op kleur', hint: 'rood → geel → blauw' },
-                            { value: 'project', label: 'Op project' },
-                            { value: 'ticket', label: 'Op ticketnummer' },
+                        keys={[
+                            { value: 'kleur', label: 'Kleur', hint: 'rood → geel → blauw' },
+                            { value: 'prioriteit', label: 'Prioriteit', hint: 'hoogste eerst' },
+                            { value: 'project', label: 'Project', hint: 'A → Z' },
+                            { value: 'ticket', label: 'Ticket', hint: 'op nummer' },
                         ]}
                     />
                     <button
@@ -515,23 +534,16 @@ function Priority({ priority }: { priority: { level: number; label: string } }) 
 }
 
 function Signal({ signal, card }: { signal: SignalType; card: Card }) {
-    if (signal.tone === 'invite' || signal.tone === 'invite-stale') {
-        const task = signal.task;
+    if ((signal.tone === 'invite' || signal.tone === 'invite-stale') && card.review) {
         return (
-            <button
-                type="button"
+            <ClaudeLink
+                claude={card.review}
+                card={card}
                 title={`${signal.label} · klik om een reviewronde te starten`}
-                aria-label={`${signal.label}, start reviewronde`}
-                onClick={(event) => {
-                    event.stopPropagation();
-                    if (task) {
-                        startClaude(card.key, task);
-                    }
-                }}
                 className={`fx-invite grid size-[26px] shrink-0 place-items-center rounded-[7px] text-accent-ink ${signal.tone === 'invite-stale' ? 'fx-invite-stale' : ''}`}
             >
                 <Icon name={signal.icon} size={14} />
-            </button>
+            </ClaudeLink>
         );
     }
     const classes = `flex h-[22px] shrink-0 items-center gap-1 rounded-md px-1.5 font-mono text-[11px] font-semibold ${signal.tone === 'gold' ? 'bg-gold-soft text-gold' : 'border border-dashed border-line text-muted'}`;

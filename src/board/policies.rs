@@ -257,7 +257,7 @@ impl CardStatusEnum {
             Self::Approved => "Goedgekeurd".to_owned(),
             Self::Reviewing { approvals, reviewers } => format!("{approvals} van {reviewers} goedgekeurd"),
             Self::WithoutReviewers => "Nog geen reviewers".to_owned(),
-            Self::Draft => "Concept · nog niet klaar voor review".to_owned(),
+            Self::Draft => "Concept".to_owned(),
             Self::Merged { target } => format!("Gemerged in {target}"),
         }
     }

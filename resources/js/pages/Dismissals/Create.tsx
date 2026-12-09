@@ -6,6 +6,7 @@ import MagicLines from '@/components/MagicLines';
 import RuneOption from '@/components/RuneOption';
 import Sigil from '@/components/Sigil';
 import AppLayout from '@/layouts/AppLayout';
+import { continueSession } from '@/desktop';
 import { toast } from '@/toast';
 import type { Dismissal } from '@/types/concept';
 
@@ -40,6 +41,17 @@ export default function Create({ dismissal }: { dismissal: Dismissal }) {
 
     const cast = () => {
         setCasting(true);
+        if (dismissal.sessionId && dismissal.session) {
+            void continueSession(
+                dismissal.sessionId,
+                dismissal.session,
+                lines.map((line) => line.text).join('\n'),
+            ).then(() => {
+                setSent(true);
+                window.setTimeout(() => setCasting(false), 1200);
+            });
+            return;
+        }
         router.post(
             '/opruimen',
             { card: dismissal.key, items: chosen },
@@ -142,7 +154,9 @@ export default function Create({ dismissal }: { dismissal: Dismissal }) {
                     </div>
                     {sent && (
                         <p className="text-[13px] text-green">
-                            ✓ De opdracht staat in een nieuwe Claude-sessie. Druk daar op Enter.
+                            {dismissal.session
+                                ? `✓ De opdracht staat op je klembord: plak hem in "${dismissal.session}" en druk op Enter.`
+                                : '✓ De opdracht staat in een nieuwe Claude-sessie. Druk daar op Enter.'}
                         </p>
                     )}
                 </section>
