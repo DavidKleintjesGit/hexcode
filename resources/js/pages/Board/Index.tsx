@@ -35,6 +35,14 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
         setOrder(chosen);
         localStorage.setItem('hexcode:board-order', chosen);
     };
+    const [chosenColumn, setChosenColumn] = useState(() =>
+        typeof window === 'undefined' ? '' : (localStorage.getItem('hexcode:board-column') ?? ''),
+    );
+    const chooseColumn = (name: string) => {
+        setChosenColumn(name);
+        localStorage.setItem('hexcode:board-column', name);
+    };
+    const narrowColumn = columns.some((column) => column.name === chosenColumn) ? chosenColumn : columns[0]?.name;
     const [openKey, setOpenKey] = useState<string | null>(() =>
         typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('kaart'),
     );
@@ -195,13 +203,36 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
                     </button>
                 </div>
 
-                <div className="-mx-4 snap-x snap-mandatory overflow-x-auto px-4 pb-2 md:mx-0 md:snap-none md:px-0">
-                    <div className="grid auto-cols-[minmax(272px,86%)] grid-flow-col gap-4 md:min-w-[1000px] md:grid-flow-row md:grid-cols-4">
+                <div
+                    role="tablist"
+                    aria-label="Kolom"
+                    className="grid grid-cols-4 gap-1 rounded-xl bg-column p-1 md:hidden"
+                >
+                    {shown.map((column) => (
+                        <button
+                            key={column.name}
+                            type="button"
+                            role="tab"
+                            aria-selected={column.name === narrowColumn}
+                            onClick={() => chooseColumn(column.name)}
+                            className={`flex min-w-0 flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 text-[11.5px] font-medium ${column.name === narrowColumn ? 'bg-panel text-ink shadow-[var(--card-shadow)]' : 'text-muted'}`}
+                        >
+                            <span className="flex items-center gap-1.5">
+                                <Rune tone={column.tone} />
+                                <span className="font-mono text-[12px]">{column.cards.length}</span>
+                            </span>
+                            <span className="max-w-full truncate">{column.name}</span>
+                        </button>
+                    ))}
+                </div>
+
+                <div className="pb-2 md:overflow-x-auto">
+                    <div className="grid grid-cols-1 gap-4 md:min-w-[1000px] md:grid-cols-4">
                         {shown.map((column) => (
                             <section
                                 key={column.name}
                                 aria-label={column.name}
-                                className="flex snap-start flex-col gap-2.5 self-start rounded-2xl bg-column p-3 md:self-stretch"
+                                className={`${column.name === narrowColumn ? 'flex' : 'hidden'} flex-col gap-2.5 self-start rounded-2xl bg-column p-3 md:flex md:self-stretch`}
                             >
                                 <div className="flex items-center gap-2 px-1.5 py-1">
                                     <Rune tone={column.tone} />
