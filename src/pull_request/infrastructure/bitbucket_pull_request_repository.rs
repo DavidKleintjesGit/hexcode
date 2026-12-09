@@ -13,7 +13,7 @@ use crate::pull_request::entities::{
     PullRequestEntity, PullRequestEntityCollection, PullRequestId, PullRequestStateEnum,
 };
 use crate::pull_request::repositories::PullRequestRepository;
-use crate::worktree::entities::RepositorySlug;
+use crate::worktree::entities::{CommitHash, RepositorySlug};
 
 /// How many repositories are asked at the same time.
 const REPOSITORIES_AT_ONCE: usize = 8;
@@ -67,6 +67,12 @@ struct Person {
 #[derive(Clone, Serialize, Deserialize)]
 struct Side {
     branch: Branch,
+    commit: Option<Commit>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Commit {
+    hash: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -192,6 +198,11 @@ fn to_entity(repository_slug: &RepositorySlug, raw_pull_request: RawPullRequest)
         state,
         source_branch: raw_pull_request.source.branch.name,
         destination_branch: raw_pull_request.destination.branch.name,
+        source_commit: raw_pull_request.source.commit.map(|commit| CommitHash(commit.hash)),
+        destination_commit: raw_pull_request
+            .destination
+            .commit
+            .map(|commit| CommitHash(commit.hash)),
         reviewers: u32::try_from(reviewers.len()).unwrap_or(u32::MAX),
         approvals: u32::try_from(reviewers.iter().filter(|reviewer| reviewer.approved).count()).unwrap_or(u32::MAX),
         changes_requested: reviewers

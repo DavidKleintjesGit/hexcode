@@ -1,6 +1,10 @@
+use std::path::Path;
+
 use async_trait::async_trait;
 
-use crate::worktree::entities::{LocalBranchEntityCollection, ProjectEntityCollection, WorkingCopyEntityCollection};
+use crate::worktree::entities::{
+    CommitHash, LocalBranchEntityCollection, ProjectEntityCollection, WorkingCopyEntityCollection,
+};
 
 #[async_trait]
 pub trait WorktreeRepository: Send + Sync {
@@ -43,4 +47,17 @@ pub trait WorktreeRepository: Send + Sync {
         &self,
         project_entities: &ProjectEntityCollection,
     ) -> laravel::Result<LocalBranchEntityCollection>;
+
+    /// Whether merging a source commit into a target commit conflicts, tried in a project's repository
+    /// without touching its branches or working copies.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when git cannot try the merge, such as when a commit has not been fetched.
+    async fn has_conflicts(
+        &self,
+        project_path: &Path,
+        target: &CommitHash,
+        source: &CommitHash,
+    ) -> laravel::Result<bool>;
 }

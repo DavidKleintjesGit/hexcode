@@ -1,15 +1,17 @@
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
+use laravel::cache;
 use laravel::config::Section;
 use laravel::container::singleton;
+use laravel::prelude::*;
 use laravel::process::Process;
 use laravel::task;
 
 use crate::config::services::Sources;
 use crate::disk::{file_name, folders_in, read_if_present};
 use crate::worktree::entities::{
-    LocalBranchEntity, LocalBranchEntityCollection, ProjectEntity, ProjectEntityCollection, RepositorySlug,
+    CommitHash, LocalBranchEntity, LocalBranchEntityCollection, ProjectEntity, ProjectEntityCollection, RepositorySlug,
     WorkingCopyEntity, WorkingCopyEntityCollection,
 };
 use crate::worktree::repositories::WorktreeRepository;
@@ -127,6 +129,43 @@ impl WorktreeRepository for GitWorktreeRepository {
         Ok(LocalBranchEntityCollection(
             branches_per_project.into_iter().flatten().collect(),
         ))
+    }
+
+    async fn has_conflicts(
+        &self,
+        project_path: &Path,
+        target: &CommitHash,
+        source: &CommitHash,
+    ) -> laravel::Result<bool> {
+        // Two commits always merge the same way, so the answer is kept for as long as the cache lasts.
+        cache::remember(
+            &format!("git-merge-conflicts:{}:{}", target.0, source.0),
+            30.days(),
+            async || {
+                let result = Process::new([
+                    "git",
+                    "merge-tree",
+                    "--write-tree",
+                    "--name-only",
+                    "--no-messages",
+                    &target.0,
+                    &source.0,
+                ])
+                .path(project_path)
+                .run()
+                .await?;
+                match result.exit_code() {
+                    Some(0) => Ok(false),
+                    Some(1) => Ok(true),
+                    _ => Err(laravel::Error::msg(format!(
+                        "git merge-tree failed in {}: {}",
+                        project_path.display(),
+                        result.error_output()
+                    ))),
+                }
+            },
+        )
+        .await
     }
 }
 

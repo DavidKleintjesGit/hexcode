@@ -23,6 +23,9 @@ use crate::worktree::entities::{
 };
 use crate::worktree::repositories::WorktreeRepository;
 
+/// How many pull requests are tried for conflicts at the same time.
+const CONFLICT_CHECKS_AT_ONCE: usize = 8;
+
 /// How far back a merged pull request still shows in the done column.
 const MERGED_DAYS: i64 = 14;
 
@@ -92,6 +95,8 @@ struct Gathered<'a> {
     pull_request: Option<&'a PullRequestEntity>,
     working_copy: Option<&'a WorkingCopyEntity>,
     local_branch: Option<&'a LocalBranchEntity>,
+    /// Whether the open pull request conflicts with its destination; `None` when not looked at.
+    has_conflicts: Option<bool>,
 }
 
 impl BuildBoardAction {
@@ -139,6 +144,7 @@ impl BuildBoardAction {
                 pull_request: None,
                 working_copy: None,
                 local_branch: None,
+                has_conflicts: None,
             })
             .collect();
 
@@ -155,6 +161,7 @@ impl BuildBoardAction {
                         pull_request: None,
                         working_copy: None,
                         local_branch: None,
+                        has_conflicts: None,
                     });
                     gathered.len() - 1
                 });
@@ -199,6 +206,41 @@ impl BuildBoardAction {
                 key_in(&[&local_branch_entity.name]).as_ref() == Some(&gathered_card.key)
                     || local_branch_entity.name == gathered_card.key.0
             });
+        }
+
+        let open_pull_requests: Vec<(usize, &PullRequestEntity)> = gathered
+            .iter()
+            .enumerate()
+            .filter_map(|(position, gathered_card)| Some((position, gathered_card.pull_request?)))
+            .filter(|(_, pull_request_entity)| pull_request_entity.state == PullRequestStateEnum::Open)
+            .collect();
+        let conflict_answers = laravel::task::map(
+            open_pull_requests,
+            CONFLICT_CHECKS_AT_ONCE,
+            async |(position, pull_request_entity)| {
+                let project_path = project_entities
+                    .0
+                    .iter()
+                    .find(|project_entity| project_entity.repository.as_ref() == Some(&pull_request_entity.repository))
+                    .map(|project_entity| project_entity.path.clone());
+                let has_conflicts = match (
+                    project_path,
+                    &pull_request_entity.destination_commit,
+                    &pull_request_entity.source_commit,
+                ) {
+                    (Some(project_path), Some(target), Some(source)) => worktree_repository
+                        .has_conflicts(&project_path, target, source)
+                        .await
+                        .map_err(|error| tracing::warn!(%error, "conflicts not checked"))
+                        .ok(),
+                    _ => None,
+                };
+                Ok::<_, laravel::Error>((position, has_conflicts))
+            },
+        )
+        .await?;
+        for (position, has_conflicts) in conflict_answers {
+            gathered[position].has_conflicts = has_conflicts;
         }
 
         let loose_copies = working_copy_entities
@@ -283,6 +325,7 @@ fn card(
         pull_request,
         working_copy,
         local_branch,
+        has_conflicts,
     } = gathered_card;
 
     let column = CardColumnPolicy.decide(CardColumnFactsObject {
@@ -295,9 +338,9 @@ fn card(
         ticket_in_progress: ticket.is_some_and(|ticket_entity| ticket_entity.in_progress),
     });
 
-    let target = working_copy
-        .map(|working_copy_entity| working_copy_entity.target.clone())
-        .or_else(|| pull_request.map(|pull_request_entity| pull_request_entity.destination_branch.clone()))
+    let target = pull_request
+        .map(|pull_request_entity| pull_request_entity.destination_branch.clone())
+        .or_else(|| working_copy.map(|working_copy_entity| working_copy_entity.target.clone()))
         .unwrap_or_else(|| "master".to_owned());
 
     let state = CardStatePolicy.decide(CardStateFactsObject {
@@ -309,6 +352,7 @@ fn card(
                 reviewers: pull_request_entity.reviewers,
                 approvals: pull_request_entity.approvals,
                 changes_requested: pull_request_entity.changes_requested,
+                has_conflicts,
             }),
         copy: working_copy.map(copy_facts),
         local_branch: local_branch.map(|local_branch_entity| LocalBranchFactsObject {

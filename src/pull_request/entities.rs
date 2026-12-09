@@ -1,4 +1,4 @@
-use crate::worktree::entities::RepositorySlug;
+use crate::worktree::entities::{CommitHash, RepositorySlug};
 
 /// A pull request's number within its repository.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +18,10 @@ pub struct PullRequestEntity {
     pub state: PullRequestStateEnum,
     pub source_branch: String,
     pub destination_branch: String,
+    /// The last commit of the source branch Bitbucket knows of.
+    pub source_commit: Option<CommitHash>,
+    /// The commit of the destination branch Bitbucket compares against.
+    pub destination_commit: Option<CommitHash>,
     pub reviewers: u32,
     pub approvals: u32,
     pub changes_requested: bool,

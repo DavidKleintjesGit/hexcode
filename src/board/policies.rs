@@ -70,6 +70,8 @@ pub struct ReviewFactsObject {
     pub reviewers: u32,
     pub approvals: u32,
     pub changes_requested: bool,
+    /// Whether merging would conflict with the target; `None` when not looked at.
+    pub has_conflicts: Option<bool>,
 }
 
 /// The git state of a card's working copy.
@@ -106,6 +108,7 @@ pub enum CardStatusEnum {
     Changed(u32),
     Unpushed(u32),
     Behind { commits: u32, target: String },
+    Conflicted { target: String },
     NothingCommitted,
     Pushed,
     ChangesRequested,
@@ -123,6 +126,7 @@ impl CardStatusEnum {
             Self::Changed(files) => format!("{files} {} gewijzigd", plural(*files, "bestand", "bestanden")),
             Self::Unpushed(commits) => format!("{commits} {} niet gepusht", plural(*commits, "commit", "commits")),
             Self::Behind { commits, target } => format!("{commits} commits achter op {target}"),
+            Self::Conflicted { target } => format!("Conflict met {target}"),
             Self::NothingCommitted => "Nog niets gecommit".to_owned(),
             Self::Pushed => "Gepusht · nog geen PR".to_owned(),
             Self::ChangesRequested => "Wijzigingen gevraagd".to_owned(),
@@ -140,6 +144,7 @@ impl CardStatusEnum {
             Self::Changed(_) | Self::Behind { .. } => "gold",
             Self::Unpushed(_) | Self::Pushed | Self::Reviewing { .. } | Self::WithoutReviewers => "waiting",
             Self::ChangesRequested => "red",
+            Self::Conflicted { .. } => "conflict",
             Self::Approved => "ready",
             Self::Merged { .. } => "green",
         }
@@ -234,6 +239,9 @@ pub enum CardCheckEnum {
     Behind { commits: u32, target: String },
     UpToDate { target: String },
     PullRequestOpen { approvals: u32, reviewers: u32 },
+    Conflicted { target: String },
+    ConflictsUnchecked,
+    NoMergeConflicts,
     NoPullRequest,
     Merged { target: String },
     CheckedOutInProject,
@@ -252,6 +260,9 @@ impl CardCheckEnum {
             Self::PullRequestOpen { approvals, reviewers } => {
                 format!("Pull request open · {approvals} van {reviewers} goedgekeurd")
             }
+            Self::Conflicted { target } => format!("Conflict met {target}"),
+            Self::ConflictsUnchecked => "Conflicten niet nagekeken".to_owned(),
+            Self::NoMergeConflicts => "Geen conflicten".to_owned(),
             Self::NoPullRequest => "Nog geen pull request".to_owned(),
             Self::Merged { target } => format!("Gemerged in {target}"),
             Self::CheckedOutInProject => "Uitgecheckt in de projectmap".to_owned(),
@@ -264,8 +275,9 @@ impl CardCheckEnum {
             Self::CheckedOutInProject | Self::LocalBranch => "blue",
             Self::Changed(_) | Self::Behind { .. } => "gold",
             Self::Unpushed(_) | Self::PullRequestOpen { .. } => "blue",
-            Self::AllPushed | Self::UpToDate { .. } | Self::Merged { .. } => "green",
-            Self::NeverPushed | Self::NoPullRequest => "quiet",
+            Self::Conflicted { .. } => "red",
+            Self::AllPushed | Self::UpToDate { .. } | Self::Merged { .. } | Self::NoMergeConflicts => "green",
+            Self::NeverPushed | Self::NoPullRequest | Self::ConflictsUnchecked => "quiet",
         }
     }
 
@@ -273,10 +285,15 @@ impl CardCheckEnum {
         match self {
             Self::Changed(_) => "Commit",
             Self::Unpushed(_) | Self::NeverPushed => "Push",
-            Self::Behind { .. } => "Rebase",
+            Self::Behind { .. } | Self::Conflicted { .. } => "Rebase",
             Self::PullRequestOpen { .. } => "Open op Bitbucket",
             Self::NoPullRequest => "Maak pull request",
-            Self::AllPushed | Self::UpToDate { .. } | Self::Merged { .. } | Self::CheckedOutInProject => "",
+            Self::AllPushed
+            | Self::UpToDate { .. }
+            | Self::Merged { .. }
+            | Self::CheckedOutInProject
+            | Self::ConflictsUnchecked
+            | Self::NoMergeConflicts => "",
             Self::LocalBranch => "Werkkopie oproepen",
         }
     }
@@ -286,10 +303,12 @@ impl CardCheckEnum {
         match self {
             Self::Changed(_) => Some(CardTaskEnum::Commit),
             Self::Unpushed(_) | Self::NeverPushed => Some(CardTaskEnum::Push),
-            Self::Behind { .. } => Some(CardTaskEnum::Rebase),
+            Self::Behind { .. } | Self::Conflicted { .. } => Some(CardTaskEnum::Rebase),
             Self::NoPullRequest => Some(CardTaskEnum::CreatePullRequest),
             Self::LocalBranch => Some(CardTaskEnum::Summon),
             Self::PullRequestOpen { .. }
+            | Self::ConflictsUnchecked
+            | Self::NoMergeConflicts
             | Self::AllPushed
             | Self::UpToDate { .. }
             | Self::Merged { .. }
@@ -306,7 +325,8 @@ pub struct CardStateDecisionObject {
 
 /// Decides what a card's status line says, what has to happen next and which checks its branch shows.
 /// A merged pull request outweighs everything, an open one outweighs the working copy, and a running
-/// Claude session outweighs the working copy's status line.
+/// Claude session outweighs the working copy's status line. On an open pull request a conflict with the
+/// target outweighs its review.
 pub struct CardStatePolicy;
 
 impl CardStatePolicy {
@@ -322,7 +342,14 @@ impl CardStatePolicy {
                     .map(|_| CardNextStepEnum::CleanUp),
             ),
             (CardColumnEnum::PullRequest, Some(review), _) => {
-                if review.changes_requested {
+                if review.has_conflicts == Some(true) {
+                    (
+                        CardStatusEnum::Conflicted {
+                            target: facts.target.clone(),
+                        },
+                        Some(CardNextStepEnum::Rebase),
+                    )
+                } else if review.changes_requested {
                     (CardStatusEnum::ChangesRequested, Some(CardNextStepEnum::ProcessReview))
                 } else if review.reviewers == 0 {
                     (CardStatusEnum::WithoutReviewers, Some(CardNextStepEnum::WaitForReview))
@@ -408,10 +435,19 @@ fn checks(facts: &CardStateFactsObject) -> Vec<CardCheckEnum> {
         (CardColumnEnum::Done, _) => checks.push(CardCheckEnum::Merged {
             target: facts.target.clone(),
         }),
-        (CardColumnEnum::PullRequest, Some(review)) => checks.push(CardCheckEnum::PullRequestOpen {
-            approvals: review.approvals,
-            reviewers: review.reviewers,
-        }),
+        (CardColumnEnum::PullRequest, Some(review)) => {
+            checks.push(CardCheckEnum::PullRequestOpen {
+                approvals: review.approvals,
+                reviewers: review.reviewers,
+            });
+            checks.push(match review.has_conflicts {
+                Some(true) => CardCheckEnum::Conflicted {
+                    target: facts.target.clone(),
+                },
+                Some(false) => CardCheckEnum::NoMergeConflicts,
+                None => CardCheckEnum::ConflictsUnchecked,
+            });
+        }
         _ if facts.copy.is_some() => checks.push(CardCheckEnum::NoPullRequest),
         _ => {}
     }

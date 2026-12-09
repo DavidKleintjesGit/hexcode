@@ -1,5 +1,9 @@
 use std::path::PathBuf;
 
+/// The hash of a git commit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommitHash(pub String);
+
 /// A repository on Bitbucket, by its workspace and slug.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RepositorySlug {
