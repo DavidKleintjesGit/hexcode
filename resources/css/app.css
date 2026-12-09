@@ -225,38 +225,6 @@ body {
     }
 }
 
-/* Corner arcs that lock onto a card under the pointer: a thin ring just outside the card, shown only at its
-   rounded corners. */
-.fx-glow::after {
-    --bracket: var(--accent);
-    content: '';
-    position: absolute;
-    inset: -4px;
-    border: 1.5px solid var(--bracket);
-    border-radius: calc(var(--radius-xl) + 4px);
-    pointer-events: none;
-    opacity: 0;
-    transform: scale(1.03);
-    filter: drop-shadow(0 0 4px color-mix(in srgb, var(--bracket) 60%, transparent));
-    mask:
-        linear-gradient(#000 0 0) top left / 22px 22px no-repeat,
-        linear-gradient(#000 0 0) top right / 22px 22px no-repeat,
-        linear-gradient(#000 0 0) bottom left / 22px 22px no-repeat,
-        linear-gradient(#000 0 0) bottom right / 22px 22px no-repeat;
-    transition:
-        opacity 0.15s ease,
-        transform 0.15s ease;
-}
-
-.fx-glow:hover::after {
-    opacity: 1;
-    transform: none;
-}
-
-.fx-curse::after {
-    --bracket: var(--red);
-}
-
 /* A call for the user's attention: Claude is waiting for an answer. */
 .fx-call {
     animation: fx-call 1.8s ease-in-out infinite;
