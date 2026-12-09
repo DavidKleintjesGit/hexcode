@@ -15,12 +15,14 @@ export default function Select({
     onChange,
     label,
     icon = 'hex',
+    className = '',
 }: {
     value: string;
     options: Option[];
     onChange: (value: string) => void;
     label: string;
     icon?: IconName;
+    className?: string;
 }) {
     const [open, setOpen] = useState(false);
     const [focused, setFocused] = useState(0);
@@ -75,7 +77,7 @@ export default function Select({
     };
 
     return (
-        <div ref={rootRef} className="relative" onKeyDown={onKeyDown}>
+        <div ref={rootRef} className={`relative ${className}`} onKeyDown={onKeyDown}>
             <button
                 type="button"
                 aria-haspopup="listbox"
@@ -83,7 +85,7 @@ export default function Select({
                 aria-controls={listId}
                 aria-label={`${label}: ${selected.label}`}
                 onClick={() => (open ? setOpen(false) : show())}
-                className={`flex h-10 min-w-[190px] items-center gap-2.5 rounded-[10px] border bg-panel px-3 text-sm text-ink transition ${open ? 'border-accent shadow-[0_0_0_3px_var(--soft)]' : 'border-line hover:border-accent-line'}`}
+                className={`flex h-10 w-full items-center sm:min-w-[190px] gap-2.5 rounded-[10px] border bg-panel px-3 text-sm text-ink transition ${open ? 'border-accent shadow-[0_0_0_3px_var(--soft)]' : 'border-line hover:border-accent-line'}`}
             >
                 <Icon name={icon} size={16} className={value === '' ? 'text-muted' : 'text-accent'} />
                 <span className="flex-1 truncate text-left">{selected.label}</span>
@@ -100,7 +102,7 @@ export default function Select({
                     id={listId}
                     role="listbox"
                     aria-label={label}
-                    className="fx-drop absolute top-[calc(100%+6px)] right-0 z-30 flex max-h-80 min-w-full flex-col gap-0.5 overflow-y-auto rounded-xl border border-accent-line bg-panel p-1.5 shadow-[0_18px_40px_-12px_rgb(0_0_0/0.6),0_0_24px_-10px_var(--accent)]"
+                    className="fx-drop absolute top-[calc(100%+6px)] left-0 z-30 sm:right-0 sm:left-auto flex max-h-80 max-w-[calc(100vw-2rem)] min-w-full flex-col gap-0.5 overflow-y-auto rounded-xl border border-accent-line bg-panel p-1.5 shadow-[0_18px_40px_-12px_rgb(0_0_0/0.6),0_0_24px_-10px_var(--accent)]"
                 >
                     {options.map((option, index) => {
                         const isSelected = option.value === selected.value;
@@ -116,7 +118,7 @@ export default function Select({
                                 <span
                                     className={`size-1.5 shrink-0 rotate-45 ${isSelected ? 'bg-accent shadow-[0_0_8px_var(--accent)]' : 'bg-line'}`}
                                 />
-                                <span className="flex-1">{option.label}</span>
+                                <span className="min-w-0 flex-1 truncate">{option.label}</span>
                                 {option.hint && <span className="font-mono text-xs text-muted">{option.hint}</span>}
                             </li>
                         );

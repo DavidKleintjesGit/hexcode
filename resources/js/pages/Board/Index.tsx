@@ -67,7 +67,8 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
     };
 
     const projects = useMemo(
-        () => [...new Set(columns.flatMap((column) => column.cards.map((card) => card.project)))].sort(),
+        () =>
+            [...new Set(columns.flatMap((column) => column.cards.map((card) => card.project)))].filter(Boolean).sort(),
         [columns],
     );
     const needle = search.trim().toLowerCase();
@@ -161,6 +162,7 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
                     </label>
                     <Select
                         label="Project"
+                        className="min-w-0 flex-1 basis-[calc(50%-6px)] sm:flex-none sm:basis-auto"
                         value={project}
                         onChange={setProject}
                         options={[
@@ -181,6 +183,7 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
                     />
                     <Select
                         label="Volgorde"
+                        className="min-w-0 flex-1 basis-[calc(50%-6px)] sm:flex-none sm:basis-auto"
                         icon="star"
                         value={order}
                         onChange={chooseOrder}
@@ -195,7 +198,7 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
                         type="button"
                         aria-pressed={onlyMine}
                         onClick={() => setOnlyMine((current) => !current)}
-                        className={`flex h-10 items-center gap-2 rounded-[10px] border px-3.5 text-sm font-medium ${onlyMine ? 'border-gold bg-gold-soft text-gold' : 'border-line bg-panel text-ink'}`}
+                        className={`flex h-10 flex-1 items-center justify-center gap-2 rounded-[10px] border px-3.5 text-sm font-medium sm:flex-none ${onlyMine ? 'border-gold bg-gold-soft text-gold' : 'border-line bg-panel text-ink'}`}
                     >
                         <span className="grid h-5 min-w-5 place-items-center rounded-full bg-gold px-1 text-xs font-bold text-on-accent">
                             {mineCount}
