@@ -10,8 +10,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::services::Bitbucket;
 use crate::pull_request::entities::{
-    BuildStateEnum, BuildStatusEntity, BuildStatusEntityCollection, PullRequestEntity, PullRequestEntityCollection,
-    PullRequestId, PullRequestStateEnum,
+    BuildStateEnum, BuildStatusEntity, BuildStatusEntityCollection, CommentId, PullRequestCommentEntity,
+    PullRequestCommentEntityCollection, PullRequestEntity, PullRequestEntityCollection, PullRequestId,
+    PullRequestStateEnum,
 };
 use crate::pull_request::repositories::PullRequestRepository;
 use crate::worktree::entities::{CommitHash, RepositorySlug};
@@ -57,7 +58,59 @@ struct RawPullRequest {
     destination: Side,
     #[serde(default)]
     participants: Vec<Participant>,
+    #[serde(default)]
+    comment_count: u32,
     links: Links,
+}
+
+#[derive(Deserialize)]
+struct CommentPage {
+    #[serde(default)]
+    values: Vec<RawComment>,
+    next: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawComment {
+    id: u64,
+    #[serde(default)]
+    deleted: bool,
+    #[serde(default)]
+    pending: bool,
+    parent: Option<CommentParent>,
+    resolution: Option<CommentResolution>,
+    user: Person,
+    content: CommentContent,
+    inline: Option<CommentInline>,
+}
+
+#[derive(Deserialize)]
+struct CommentParent {}
+
+#[derive(Deserialize)]
+struct CommentResolution {}
+
+#[derive(Deserialize)]
+struct CommentContent {
+    #[serde(default)]
+    raw: String,
+}
+
+#[derive(Deserialize)]
+struct CommentInline {
+    path: String,
+    to: Option<u32>,
+    from: Option<u32>,
+}
+
+/// An open comment as it is kept in the cache.
+#[derive(Serialize, Deserialize)]
+struct OpenComment {
+    id: u64,
+    author: String,
+    text: String,
+    path: Option<String>,
+    line: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -208,6 +261,108 @@ impl PullRequestRepository for BitbucketPullRequestRepository {
                 .collect(),
         ))
     }
+
+    async fn open_comments(
+        &self,
+        repository: &RepositorySlug,
+        pull_request_id: PullRequestId,
+    ) -> laravel::Result<PullRequestCommentEntityCollection> {
+        let (Some(email), Some(token)) = (&self.email, &self.token) else {
+            return Ok(PullRequestCommentEntityCollection(Vec::new()));
+        };
+        let open_comments = cache::remember(
+            &comments_cache_key(repository, pull_request_id),
+            5.minutes(),
+            async || open_comments_of(repository, pull_request_id, email, token).await,
+        )
+        .await?;
+
+        Ok(PullRequestCommentEntityCollection(
+            open_comments
+                .into_iter()
+                .map(|open_comment| PullRequestCommentEntity {
+                    id: CommentId(open_comment.id),
+                    author: open_comment.author,
+                    text: open_comment.text,
+                    path: open_comment.path,
+                    line: open_comment.line,
+                })
+                .collect(),
+        ))
+    }
+
+    async fn resolve_comment(
+        &self,
+        repository: &RepositorySlug,
+        pull_request_id: PullRequestId,
+        comment_id: CommentId,
+    ) -> laravel::Result<()> {
+        let (Some(email), Some(token)) = (&self.email, &self.token) else {
+            return Err(laravel::Error::msg("Bitbucket is not connected"));
+        };
+        client::post(format!(
+            "https://api.bitbucket.org/2.0/repositories/{}/{}/pullrequests/{}/comments/{}/resolve",
+            repository.workspace, repository.slug, pull_request_id.0, comment_id.0
+        ))
+        .basic_auth(email, token)
+        .await?
+        .ensure_successful()?;
+        cache::forget(&comments_cache_key(repository, pull_request_id)).await?;
+        Ok(())
+    }
+}
+
+fn comments_cache_key(repository: &RepositorySlug, pull_request_id: PullRequestId) -> String {
+    format!(
+        "bitbucket-comments:{}:{}:{}",
+        repository.workspace, repository.slug, pull_request_id.0
+    )
+}
+
+/// A pull request's top-level comments that are not resolved, deleted or a draft, page after page.
+async fn open_comments_of(
+    repository: &RepositorySlug,
+    pull_request_id: PullRequestId,
+    email: &str,
+    token: &str,
+) -> laravel::Result<Vec<OpenComment>> {
+    let mut open_comments = Vec::new();
+    let mut next_url = Some(format!(
+        "https://api.bitbucket.org/2.0/repositories/{}/{}/pullrequests/{}/comments?pagelen=100",
+        repository.workspace, repository.slug, pull_request_id.0
+    ));
+
+    while let Some(url) = next_url.take() {
+        let comment_page: CommentPage = client::get(url)
+            .basic_auth(email, token)
+            .await?
+            .ensure_successful()?
+            .json()?;
+        open_comments.extend(
+            comment_page
+                .values
+                .into_iter()
+                .filter(|raw_comment| {
+                    !raw_comment.deleted
+                        && !raw_comment.pending
+                        && raw_comment.parent.is_none()
+                        && raw_comment.resolution.is_none()
+                })
+                .map(|raw_comment| OpenComment {
+                    id: raw_comment.id,
+                    author: raw_comment.user.display_name,
+                    text: raw_comment.content.raw,
+                    line: raw_comment
+                        .inline
+                        .as_ref()
+                        .and_then(|comment_inline| comment_inline.to.or(comment_inline.from)),
+                    path: raw_comment.inline.map(|comment_inline| comment_inline.path),
+                }),
+        );
+        next_url = comment_page.next;
+    }
+
+    Ok(open_comments)
 }
 
 /// A repository's open pull requests and those merged since a moment, page after page.
@@ -273,6 +428,7 @@ fn to_entity(repository_slug: &RepositorySlug, raw_pull_request: RawPullRequest)
         changes_requested: reviewers
             .iter()
             .any(|reviewer| reviewer.state.as_deref() == Some("changes_requested")),
+        comment_count: raw_pull_request.comment_count,
         url: raw_pull_request.links.html.href,
     })
 }

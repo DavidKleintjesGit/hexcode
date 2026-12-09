@@ -511,6 +511,15 @@ function BoardCard({ card, dimmed, onOpen }: { card: Card; dimmed: boolean; onOp
                         {card.archive.changed ? 'Gewijzigd' : 'Archief'}
                     </span>
                 )}
+                {card.openComments !== null && (
+                    <span
+                        title={`${card.openComments} open ${card.openComments === 1 ? 'opmerking' : 'opmerkingen'}`}
+                        className="flex items-center gap-1 rounded-full bg-gold-soft px-1.5 font-mono text-[10.5px] font-semibold text-gold"
+                    >
+                        <Icon name="session" size={11} />
+                        {card.openComments}
+                    </span>
+                )}
                 {card.build && (
                     <a
                         href={card.build.url ?? undefined}

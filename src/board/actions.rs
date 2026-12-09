@@ -142,6 +142,8 @@ struct Gathered<'a> {
     has_conflicts: Option<bool>,
     /// The builds on the open pull request's last commit; `None` when not looked at.
     builds: Option<BuildStatusEntityCollection>,
+    /// The number of open comments on the open pull request; `None` when not looked at.
+    open_comments: Option<u32>,
 }
 
 impl BuildBoardAction {
@@ -191,6 +193,7 @@ impl BuildBoardAction {
                 local_branch: None,
                 has_conflicts: None,
                 builds: None,
+                open_comments: None,
             })
             .collect();
 
@@ -209,6 +212,7 @@ impl BuildBoardAction {
                         local_branch: None,
                         has_conflicts: None,
                         builds: None,
+                        open_comments: None,
                     });
                     gathered.len() - 1
                 });
@@ -292,14 +296,26 @@ impl BuildBoardAction {
                         .map_err(|error| tracing::warn!(%error, "builds not checked"))
                         .ok()
                 };
-                let (has_conflicts, builds) = tokio::join!(conflicts, builds);
-                Ok::<_, laravel::Error>((position, has_conflicts, builds))
+                let open_comments = async {
+                    if pull_request_entity.comment_count == 0 {
+                        return Some(0);
+                    }
+                    pull_request_repository
+                        .open_comments(&pull_request_entity.repository, pull_request_entity.id)
+                        .await
+                        .map_err(|error| tracing::warn!(%error, "comments not checked"))
+                        .ok()
+                        .map(|pull_request_comment_entities| pull_request_comment_entities.count())
+                };
+                let (has_conflicts, builds, open_comments) = tokio::join!(conflicts, builds, open_comments);
+                Ok::<_, laravel::Error>((position, has_conflicts, builds, open_comments))
             },
         )
         .await?;
-        for (position, has_conflicts, builds) in pull_request_answers {
+        for (position, has_conflicts, builds, open_comments) in pull_request_answers {
             gathered[position].has_conflicts = has_conflicts;
             gathered[position].builds = builds;
+            gathered[position].open_comments = open_comments;
         }
 
         let loose_copies = working_copy_entities
@@ -383,6 +399,7 @@ fn card(
         local_branch,
         has_conflicts,
         builds,
+        open_comments,
     } = gathered_card;
 
     let column = CardColumnPolicy.decide(CardColumnFactsObject {
@@ -411,6 +428,7 @@ fn card(
                 changes_requested: pull_request_entity.changes_requested,
                 has_conflicts,
                 build_states: builds.as_ref().map(BuildStatusEntityCollection::states),
+                open_comments,
             }),
         copy: working_copy.map(copy_facts),
         local_branch: local_branch.map(|local_branch_entity| LocalBranchFactsObject {
@@ -486,6 +504,9 @@ fn card(
         ticket_url: ticket.map(|ticket_entity| ticket_entity.url.clone()),
         pull_request_url: pull_request.map(|pull_request_entity| pull_request_entity.url.clone()),
         build_url: builds.as_ref().and_then(BuildStatusEntityCollection::link),
+        pull_request_ref: pull_request
+            .filter(|pull_request_entity| pull_request_entity.state == PullRequestStateEnum::Open)
+            .map(|pull_request_entity| (pull_request_entity.repository.clone(), pull_request_entity.id)),
         key,
     }
 }

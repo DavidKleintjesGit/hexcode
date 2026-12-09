@@ -76,6 +76,8 @@ pub struct ReviewFactsObject {
     pub has_conflicts: Option<bool>,
     /// The states of the builds on the last commit; `None` when not looked at.
     pub build_states: Option<Vec<BuildStateEnum>>,
+    /// The number of comments nobody resolved yet; `None` when not looked at.
+    pub open_comments: Option<u32>,
 }
 
 /// Where the builds on a pull request's last commit stand together.
@@ -290,6 +292,7 @@ pub enum CardTaskEnum {
     Merge,
     CleanUp,
     Review,
+    ResolveComments,
 }
 
 impl CardTaskEnum {
@@ -313,6 +316,7 @@ pub enum CardCheckEnum {
     ConflictsUnchecked,
     NoMergeConflicts,
     Build(BuildOutcomeEnum),
+    OpenComments(u32),
     NoPullRequest,
     Merged { target: String },
     CheckedOutInProject,
@@ -335,6 +339,9 @@ impl CardCheckEnum {
             Self::ConflictsUnchecked => "Conflicten niet nagekeken".to_owned(),
             Self::NoMergeConflicts => "Geen conflicten".to_owned(),
             Self::Build(outcome) => outcome.label(),
+            Self::OpenComments(comments) => {
+                format!("{comments} open {}", plural(*comments, "opmerking", "opmerkingen"))
+            }
             Self::NoPullRequest => "Nog geen pull request".to_owned(),
             Self::Merged { target } => format!("Gemerged in {target}"),
             Self::CheckedOutInProject => "Uitgecheckt in de projectmap".to_owned(),
@@ -349,6 +356,7 @@ impl CardCheckEnum {
             Self::Unpushed(_) | Self::PullRequestOpen { .. } => "blue",
             Self::Conflicted { .. } => "red",
             Self::Build(outcome) => outcome.tone(),
+            Self::OpenComments(_) => "gold",
             Self::AllPushed | Self::UpToDate { .. } | Self::Merged { .. } | Self::NoMergeConflicts => "green",
             Self::NeverPushed | Self::NoPullRequest | Self::ConflictsUnchecked => "quiet",
         }
@@ -362,6 +370,7 @@ impl CardCheckEnum {
             Self::PullRequestOpen { .. } => "Open op Bitbucket",
             Self::Build(BuildOutcomeEnum::Unchecked) => "",
             Self::Build(_) => "Open in CircleCI",
+            Self::OpenComments(_) => "Nalopen en resolven",
             Self::NoPullRequest => "Maak pull request",
             Self::AllPushed
             | Self::UpToDate { .. }
@@ -380,6 +389,7 @@ impl CardCheckEnum {
             Self::Unpushed(_) | Self::NeverPushed => Some(CardTaskEnum::Push),
             Self::Behind { .. } | Self::Conflicted { .. } => Some(CardTaskEnum::Rebase),
             Self::NoPullRequest => Some(CardTaskEnum::CreatePullRequest),
+            Self::OpenComments(_) => Some(CardTaskEnum::ResolveComments),
             Self::LocalBranch => Some(CardTaskEnum::Summon),
             Self::PullRequestOpen { .. }
             | Self::Build(_)
@@ -525,6 +535,9 @@ fn checks(facts: &CardStateFactsObject) -> Vec<CardCheckEnum> {
             });
             if let Some(outcome) = BuildOutcomeEnum::of(review.build_states.as_deref()) {
                 checks.push(CardCheckEnum::Build(outcome));
+            }
+            if let Some(comments) = review.open_comments.filter(|comments| *comments > 0) {
+                checks.push(CardCheckEnum::OpenComments(comments));
             }
         }
         _ if facts.copy.is_some() => checks.push(CardCheckEnum::NoPullRequest),

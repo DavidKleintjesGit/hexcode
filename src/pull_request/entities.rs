@@ -1,3 +1,5 @@
+use serde::Serialize;
+
 use crate::worktree::entities::{CommitHash, RepositorySlug};
 
 /// A pull request's number within its repository.
@@ -25,10 +27,56 @@ pub struct PullRequestEntity {
     pub reviewers: u32,
     pub approvals: u32,
     pub changes_requested: bool,
+    /// The number of comments on the pull request, resolved ones included.
+    pub comment_count: u32,
     pub url: String,
 }
 
 pub struct PullRequestEntityCollection(pub Vec<PullRequestEntity>);
+
+/// A comment's number on Bitbucket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CommentId(pub u64);
+
+/// A comment on a pull request that nobody resolved yet, at a line of a file or on the pull request as a whole.
+pub struct PullRequestCommentEntity {
+    pub id: CommentId,
+    pub author: String,
+    pub text: String,
+    pub path: Option<String>,
+    pub line: Option<u32>,
+}
+
+pub struct PullRequestCommentEntityCollection(pub Vec<PullRequestCommentEntity>);
+
+/// An open comment as the API hands it to a Claude session.
+#[derive(Serialize)]
+pub struct PullRequestCommentView {
+    pub id: u64,
+    pub author: String,
+    pub text: String,
+    pub path: Option<String>,
+    pub line: Option<u32>,
+}
+
+impl PullRequestCommentEntityCollection {
+    pub fn count(&self) -> u32 {
+        u32::try_from(self.0.len()).unwrap_or(u32::MAX)
+    }
+
+    pub fn to_view(&self) -> Vec<PullRequestCommentView> {
+        self.0
+            .iter()
+            .map(|pull_request_comment_entity| PullRequestCommentView {
+                id: pull_request_comment_entity.id.0,
+                author: pull_request_comment_entity.author.clone(),
+                text: pull_request_comment_entity.text.clone(),
+                path: pull_request_comment_entity.path.clone(),
+                line: pull_request_comment_entity.line,
+            })
+            .collect()
+    }
+}
 
 /// Where a build on a commit stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

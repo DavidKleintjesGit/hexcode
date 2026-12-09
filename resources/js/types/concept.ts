@@ -66,6 +66,8 @@ export interface Card {
     archive: { changed: boolean; label: string } | null;
     /** The builds on the pull request's last commit; null when it has none. */
     build: { label: string; tone: string; url: string | null } | null;
+    /** The number of comments on the open pull request nobody resolved yet. */
+    openComments: number | null;
 }
 
 export interface LooseCopy {

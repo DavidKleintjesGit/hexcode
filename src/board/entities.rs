@@ -4,7 +4,9 @@ use serde::Serialize;
 use crate::archive::entities::{CardArchiveEntityCollection, CardArchiveView};
 use crate::board::policies::{BuildOutcomeEnum, CardCheckEnum, CardColumnEnum, CardStateDecisionObject, CardTaskEnum};
 use crate::labels::age_label;
+use crate::pull_request::entities::PullRequestId;
 use crate::session::entities::SessionId;
+use crate::worktree::entities::RepositorySlug;
 
 /// A card's key: its ticket key, or the working copy's or branch's name when no ticket is known.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +45,8 @@ pub struct CardEntity {
     pub pull_request_url: Option<String>,
     /// The CI page of the pull request's builds, a failed one first.
     pub build_url: Option<String>,
+    /// The open pull request's repository and number.
+    pub pull_request_ref: Option<(RepositorySlug, PullRequestId)>,
 }
 
 /// A working copy in a `.worktrees` folder that belongs to no card on the board.
@@ -110,6 +114,7 @@ pub struct CardView {
     pub session_age: Option<String>,
     pub archive: Option<CardArchiveView>,
     pub build: Option<BuildView>,
+    pub open_comments: Option<u32>,
 }
 
 #[derive(Serialize)]
@@ -228,6 +233,23 @@ impl CardEntity {
                     context.join("\n")
                 );
             }
+            CardTaskEnum::ResolveComments => match &self.pull_request_ref {
+                Some((repository, pull_request_id)) => {
+                    let api = laravel::url::to("/api");
+                    format!(
+                        "Loop de openstaande opmerkingen op de pull request na.\n\n\
+                         1. Haal ze op: curl -s \"{api}/open-opmerkingen?workspace={workspace}&repository={slug}&pull_request={id}\"\n\
+                         2. Kijk per opmerking in de code van {branch} of hij verwerkt is.\n\
+                         3. Verwerkt: resolve hem met curl -s -X POST {api}/opgeloste-opmerkingen -H \"Content-Type: application/json\" -d '{{\"workspace\":\"{workspace}\",\"repository\":\"{slug}\",\"pull_request\":{id},\"comment\":ID}}'\n\
+                         4. Niet verwerkt: laat hem open.\n\n\
+                         Geef aan het eind per opmerking wat je deed en wat er nog moet gebeuren.",
+                        workspace = repository.workspace,
+                        slug = repository.slug,
+                        id = pull_request_id.0,
+                    )
+                }
+                None => "Loop de openstaande opmerkingen op de pull request na.".to_owned(),
+            },
             CardTaskEnum::CleanUp => format!(
                 "Ruim de werkkopie {} op, en de lokale branch {branch} als die gemerged is. Controleer eerst dat er niets ongecommit of ongepusht is.",
                 self.copy
@@ -270,6 +292,10 @@ impl CardEntity {
                     tone: outcome.tone(),
                     url: self.build_url.clone(),
                 }),
+                _ => None,
+            }),
+            open_comments: self.state.checks.iter().find_map(|check| match check {
+                CardCheckEnum::OpenComments(comments) => Some(*comments),
                 _ => None,
             }),
             archive: card_archive_entities
