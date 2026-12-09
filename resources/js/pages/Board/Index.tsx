@@ -736,12 +736,12 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                                         ) : (
                                             <button
                                                 type="button"
-                                                title="Laat Herd deze werkkopie serveren en open hem in de browser"
+                                                title="Herd serveert deze werkkopie nog niet: Hexcode koppelt hem eerst"
                                                 onClick={() => makeSite(card.key)}
-                                                className="flex h-10 items-center gap-2 rounded-[10px] border border-line px-3.5 text-sm font-medium"
+                                                className="flex h-10 items-center gap-2 rounded-[10px] border border-accent-line bg-soft px-3.5 text-sm font-semibold text-accent-ink"
                                             >
                                                 <Icon name="globe" size={15} />
-                                                Maak site en open
+                                                Open in browser
                                             </button>
                                         )}
                                     </div>
