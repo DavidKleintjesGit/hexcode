@@ -62,17 +62,28 @@ impl WorktreeRepository for GitWorktreeRepository {
             if copy_paths.is_empty() {
                 continue;
             }
-            let target = target_branch(&project_entity.path).await?;
+            let default_target = target_branch(&project_entity.path).await?;
+            let long_lived = long_lived_branches(&project_entity.path).await?;
             for copy_path in copy_paths {
                 if tokio::fs::try_exists(copy_path.join(".git")).await? {
-                    places.push((project_entity.name.clone(), target.clone(), copy_path));
+                    places.push((
+                        project_entity.name.clone(),
+                        default_target.clone(),
+                        long_lived.clone(),
+                        copy_path,
+                    ));
                 }
             }
         }
 
-        let working_copy_entities = task::map(places, GIT_AT_ONCE, async |(project, target, copy_path)| {
-            working_copy(project, target, copy_path, false).await
-        })
+        let working_copy_entities = task::map(
+            places,
+            GIT_AT_ONCE,
+            async |(project, default_target, long_lived, copy_path)| {
+                let target = cut_from(&copy_path, &long_lived).await?.unwrap_or(default_target);
+                working_copy(project, target, copy_path, false).await
+            },
+        )
         .await?;
 
         Ok(WorkingCopyEntityCollection(working_copy_entities))
@@ -230,6 +241,47 @@ async fn working_copy(
         behind,
         changed_files,
     })
+}
+
+/// The names of the long-lived branches on `origin` a feature branch may be cut from, such as `release`.
+async fn long_lived_branches(project_path: &Path) -> laravel::Result<Vec<String>> {
+    let references = git(
+        project_path,
+        &["for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes/origin"],
+    )
+    .await?;
+    Ok(references
+        .lines()
+        .map(str::trim)
+        .filter(|name| ["main", "master", "release", "develop", "development", "staging"].contains(name))
+        .map(str::to_owned)
+        .collect())
+}
+
+/// The long-lived branch the working copy's branch was cut from: the one it has the fewest own commits
+/// against, and of those the one it lags least behind; `None` when there is none to compare with.
+async fn cut_from(copy_path: &Path, long_lived: &[String]) -> laravel::Result<Option<String>> {
+    let mut closest: Option<((u32, u32), String)> = None;
+    for branch_name in long_lived {
+        let counts = git(
+            copy_path,
+            &[
+                "rev-list",
+                "--left-right",
+                "--count",
+                &format!("origin/{branch_name}...HEAD"),
+            ],
+        )
+        .await?;
+        let mut numbers = counts.split_whitespace().map(|number| number.parse::<u32>().ok());
+        let (Some(Some(behind)), Some(Some(ahead))) = (numbers.next(), numbers.next()) else {
+            continue;
+        };
+        if closest.as_ref().is_none_or(|(distance, _)| (ahead, behind) < *distance) {
+            closest = Some(((ahead, behind), branch_name.clone()));
+        }
+    }
+    Ok(closest.map(|(_, branch_name)| branch_name))
 }
 
 /// The branch `origin/HEAD` points at, such as `master`; `master` when the remote does not say.
