@@ -53,6 +53,7 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
         return () => window.removeEventListener('hexcode:open-card', openChosen);
     }, []);
     const [onlyMine, setOnlyMine] = useState(false);
+    const [looseOpen, setLooseOpen] = useState(false);
 
     const closeCard = () => {
         const closedKey = openKey;
@@ -264,7 +265,12 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
 
                 {looseCopies.length > 0 && (
                     <section aria-label="Losse werkkopieën" className="flex flex-col gap-2.5 rounded-2xl bg-column p-3">
-                        <div className="flex items-center gap-2 px-1.5 py-1">
+                        <button
+                            type="button"
+                            aria-expanded={looseOpen}
+                            onClick={() => setLooseOpen((current) => !current)}
+                            className="flex items-center gap-2 rounded-lg px-1.5 py-1 text-left hover:bg-soft/40"
+                        >
                             <Icon name="hex" size={15} className="text-muted" />
                             <h2 className="text-sm font-semibold">Losse werkkopieën</h2>
                             <span className="grid h-[22px] min-w-[22px] place-items-center rounded-full bg-panel px-1.5 text-xs text-muted">
@@ -273,35 +279,51 @@ export default function Index({ columns, looseCopies }: { columns: Column[]; loo
                             <span className="hidden flex-1 text-right text-[12.5px] text-muted sm:block">
                                 Zonder ticket of pull request op jouw naam
                             </span>
-                        </div>
-                        <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
-                            {looseCopies.map((looseCopy) => (
-                                <div
-                                    key={looseCopy.folder}
-                                    className="flex min-w-0 items-center gap-3 rounded-xl border border-line bg-card px-3.5 py-2.5"
-                                >
-                                    <Rune tone={looseCopy.tone} />
-                                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                                        <span className="truncate text-[13px]">
-                                            <span className="font-mono text-accent-ink">{looseCopy.name}</span>
-                                            <span className="text-muted"> · {looseCopy.project}</span>
-                                        </span>
-                                        <span className="truncate text-[12px] text-muted">
-                                            {looseCopy.branch} · {looseCopy.status}
-                                        </span>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => cleanUpLooseCopy(looseCopy.project, looseCopy.name)}
-                                        title="Opruimen met Claude"
-                                        aria-label={`${looseCopy.name} opruimen met Claude`}
-                                        className="grid size-8 shrink-0 place-items-center rounded-lg text-red hover:bg-red/10"
+                            <svg
+                                viewBox="0 0 16 16"
+                                aria-hidden="true"
+                                className={`ml-auto size-4 shrink-0 text-muted transition-transform sm:ml-0 ${looseOpen ? 'rotate-180' : ''}`}
+                            >
+                                <path
+                                    d="M4 6l4 4 4-4"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="1.6"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                />
+                            </svg>
+                        </button>
+                        {looseOpen && (
+                            <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
+                                {looseCopies.map((looseCopy) => (
+                                    <div
+                                        key={looseCopy.folder}
+                                        className="flex min-w-0 items-center gap-3 rounded-xl border border-line bg-card px-3.5 py-2.5"
                                     >
-                                        <Icon name="flame" size={15} />
-                                    </button>
-                                </div>
-                            ))}
-                        </div>
+                                        <Rune tone={looseCopy.tone} />
+                                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                                            <span className="truncate text-[13px]">
+                                                <span className="font-mono text-accent-ink">{looseCopy.name}</span>
+                                                <span className="text-muted"> · {looseCopy.project}</span>
+                                            </span>
+                                            <span className="truncate text-[12px] text-muted">
+                                                {looseCopy.branch} · {looseCopy.status}
+                                            </span>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => cleanUpLooseCopy(looseCopy.project, looseCopy.name)}
+                                            title="Opruimen met Claude"
+                                            aria-label={`${looseCopy.name} opruimen met Claude`}
+                                            className="grid size-8 shrink-0 place-items-center rounded-lg text-red hover:bg-red/10"
+                                        >
+                                            <Icon name="flame" size={15} />
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                     </section>
                 )}
             </div>
