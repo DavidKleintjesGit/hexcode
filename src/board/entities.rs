@@ -220,7 +220,7 @@ impl CardEntity {
         let instruction = match task {
             CardTaskEnum::Summon => {
                 return format!(
-                    "/werkkopie-maken Maak een werkkopie voor dit ticket op branch {branch}, vanaf origin/{target}.
+                    "/werkkopie-maken Maak een werkkopie voor dit ticket op branch {branch}.
 
 {}",
                     context.join(
