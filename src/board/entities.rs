@@ -254,7 +254,7 @@ impl CardEntity {
         let instruction = match task {
             CardTaskEnum::Summon => {
                 return format!(
-                    "/werkkopie-maken Maak een werkkopie voor dit ticket op branch {branch}.
+                    "/werkkopie-maken Maak een werkkopie voor dit ticket op branch {branch}. Geef de sessie eerst een naam met de skill sessienaam.
 
 {}",
                     context.join(
@@ -836,9 +836,13 @@ impl CardEntity {
     fn copy_heading(&self) -> String {
         let branch = &self.branch;
         if self.pull_request_url.is_some() {
-            format!("/werkkopie-maken Maak een werkkopie voor dit ticket op de branch van de pull request, {branch}.")
+            format!(
+                "/werkkopie-maken Maak een werkkopie voor dit ticket op de branch van de pull request, {branch}. Geef de sessie eerst een naam met de skill sessienaam."
+            )
         } else {
-            format!("/werkkopie-maken Maak een werkkopie voor dit ticket op branch {branch}.")
+            format!(
+                "/werkkopie-maken Maak een werkkopie voor dit ticket op branch {branch}. Geef de sessie eerst een naam met de skill sessienaam."
+            )
         }
     }
 
