@@ -42,6 +42,7 @@ pub struct Jira {
 /// Bitbucket Cloud, read with the Atlassian e-mail address and an API token.
 #[derive(Debug, Clone, Section)]
 pub struct Bitbucket {
+    /// The workspaces to read, separated by commas, such as `first-workspace,second-workspace`.
     #[env("BITBUCKET_WORKSPACE")]
     pub workspace: Option<String>,
 

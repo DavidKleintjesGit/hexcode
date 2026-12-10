@@ -23,7 +23,8 @@ const REPOSITORIES_AT_ONCE: usize = 8;
 /// Reads pull requests from Bitbucket Cloud's REST API. Each repository's answer is kept for five minutes,
 /// because Bitbucket allows about a thousand requests an hour.
 pub struct BitbucketPullRequestRepository {
-    workspace: Option<String>,
+    /// The workspaces whose repositories are read; repositories in any other workspace are left out.
+    workspaces: Vec<String>,
     me: Option<String>,
     email: Option<String>,
     token: Option<String>,
@@ -34,7 +35,15 @@ async fn bitbucket_pull_request_repository(
     bitbucket: Section<Bitbucket>,
 ) -> laravel::Result<BitbucketPullRequestRepository> {
     Ok(BitbucketPullRequestRepository {
-        workspace: bitbucket.workspace.clone().filter(|workspace| !workspace.is_empty()),
+        workspaces: bitbucket
+            .workspace
+            .as_deref()
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|workspace| !workspace.is_empty())
+            .map(str::to_owned)
+            .collect(),
         me: bitbucket.me.clone().filter(|me| !me.is_empty()),
         email: bitbucket.email.clone(),
         token: bitbucket.token.clone().filter(|token| !token.is_empty()),
@@ -170,7 +179,7 @@ struct Link {
 #[async_trait]
 impl PullRequestRepository for BitbucketPullRequestRepository {
     fn is_connected(&self) -> bool {
-        self.workspace.is_some() && self.me.is_some() && self.email.is_some() && self.token.is_some()
+        !self.workspaces.is_empty() && self.me.is_some() && self.email.is_some() && self.token.is_some()
     }
 
     async fn mine(
@@ -178,14 +187,12 @@ impl PullRequestRepository for BitbucketPullRequestRepository {
         repositories: &[RepositorySlug],
         merged_since: Timestamp,
     ) -> laravel::Result<PullRequestEntityCollection> {
-        let (Some(workspace), Some(me), Some(email), Some(token)) =
-            (&self.workspace, &self.me, &self.email, &self.token)
-        else {
+        let (Some(me), Some(email), Some(token)) = (&self.me, &self.email, &self.token) else {
             return Ok(PullRequestEntityCollection(Vec::new()));
         };
         let in_workspace: Vec<RepositorySlug> = repositories
             .iter()
-            .filter(|repository_slug| &repository_slug.workspace == workspace)
+            .filter(|repository_slug| self.workspaces.contains(&repository_slug.workspace))
             .cloned()
             .collect();
 
