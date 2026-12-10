@@ -20,7 +20,7 @@ export default function Edit() {
 
     return (
         <AppLayout title="Instellingen" width="narrow">
-            <div className="grid gap-6 xl:grid-cols-2">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-2">
                 <div className="flex flex-col gap-1 xl:col-span-2">
                     <h1 className="font-serif text-3xl font-semibold">Instellingen</h1>
                     <span className="text-sm text-muted">Kies een kleur; het licht volgt de zon, of zet het vast.</span>
