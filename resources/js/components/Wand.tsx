@@ -1,22 +1,18 @@
-import { router } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { archiveCard } from '@/archive';
+import WandPicture from '@/components/WandPicture';
 import { continueSession, openSession, startClaude } from '@/desktop';
 import { toast } from '@/toast';
+import { useTheme } from '@/theme';
 import type { Card, ClaudeLaunch } from '@/types/concept';
+import { wandDesign } from '@/wand/designs';
 import { closes, encloses, type Point, recognise, type Shape, shapePath, span } from '@/wand/recognise';
 
-interface Spark {
-    x: number;
-    y: number;
-    velocityX: number;
-    velocityY: number;
-    age: number;
-    life: number;
-    colour: string;
-}
+/** A point of a stroke with the moment it was drawn, so the trail can fade behind the wand. */
+type Stamped = Point & { time: number };
 
 interface Ring {
     x: number;
@@ -35,7 +31,6 @@ interface Faded {
 type CardSpell = 'right' | 'triangle' | 'spiral' | 'check' | 'left';
 
 const gold = 'hsl(43 90% 66%)';
-const white = 'hsl(0 0% 100%)';
 const grey = 'hsl(222 16% 64%)';
 
 /** The spells, in the order the spell list shows them. `card` spells are drawn on a card or beside a choice. */
@@ -105,15 +100,16 @@ export default function Wand({
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const wandRef = useRef<HTMLDivElement>(null);
     const [typed, setTyped] = useState('');
-    const [listOpen, setListOpen] = useState(true);
+    const [panelOpen, setPanelOpen] = useState(false);
     const [lit, setLit] = useState<Shape | null>(null);
+    const design = wandDesign(useTheme().preferences.wand);
 
     // The handlers read the latest props through this ref, so the listeners are bound once per activation.
-    const latest = useRef({ cards, chosen, onChosenChange, onToggleWaiting, onActiveChange });
-    latest.current = { cards, chosen, onChosenChange, onToggleWaiting, onActiveChange };
+    const latest = useRef({ cards, chosen, onChosenChange, onToggleWaiting, onActiveChange, design, panelOpen });
+    latest.current = { cards, chosen, onChosenChange, onToggleWaiting, onActiveChange, design, panelOpen };
 
     const effects = useRef<{
-        burst: (point: Point, colour: string, count?: number) => void;
+        burst: (point: Point, colour: string) => void;
         fizzle: (point: Point) => void;
     }>({
         burst: () => undefined,
@@ -146,10 +142,10 @@ export default function Wand({
             return;
         }
         const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const sparks: Spark[] = [];
         const rings: Ring[] = [];
         const faded: Faded[] = [];
-        let stroke: Point[] | null = null;
+        const trailing: Stamped[][] = [];
+        let stroke: Stamped[] | null = null;
         let last: Point = { x: -100, y: -100 };
         let swallowClick = false;
         let questionAt = 0;
@@ -178,17 +174,52 @@ export default function Wand({
             context.lineCap = 'round';
             context.lineJoin = 'round';
 
-            if (stroke && stroke.length > 1) {
-                context.shadowColor = gold;
-                context.shadowBlur = 16;
-                context.strokeStyle = gold;
-                context.globalAlpha = 0.95;
-                context.lineWidth = 3;
-                strokePath(stroke);
+            const trail = latest.current.design.trail;
+            const ink = (points: Stamped[]) => {
+                for (let index = 1; index < points.length; index++) {
+                    const start = points[index - 1];
+                    const end = points[index];
+                    const age = (time - end.time) / trail.life;
+                    if (age >= 1) {
+                        continue;
+                    }
+                    const cooled = Math.min(1, age * 1.6);
+                    const colour = trail.from
+                        .map((channel, at) => Math.round(channel + (trail.to[at] - channel) * cooled))
+                        .join(',');
+                    const shake = trail.jag && !calm ? 7 * (1 - age) : 0;
+                    const endX = end.x + (Math.random() - 0.5) * shake;
+                    const endY = end.y + (Math.random() - 0.5) * shake;
+                    context.lineWidth = Math.max(0.5, trail.width * (trail.taper ? 1 - age : 1));
+                    if (trail.chisel) {
+                        context.strokeStyle = `rgba(0,0,0,${0.7 * (1 - age)})`;
+                        context.beginPath();
+                        context.moveTo(start.x + 1.5, start.y + 1.5);
+                        context.lineTo(end.x + 1.5, end.y + 1.5);
+                        context.stroke();
+                    }
+                    context.setLineDash(trail.dash ? [6, 5] : []);
+                    context.shadowColor = `rgb(${colour})`;
+                    context.shadowBlur = trail.glow * (1 - age);
+                    context.strokeStyle = `rgba(${colour},${1 - age * age})`;
+                    context.beginPath();
+                    context.moveTo(start.x, start.y);
+                    context.lineTo(endX, endY);
+                    context.stroke();
+                }
+                context.setLineDash([]);
                 context.shadowBlur = 0;
-                context.strokeStyle = white;
-                context.lineWidth = 1;
-                strokePath(stroke);
+            };
+            if (stroke) {
+                ink(stroke);
+            }
+            for (let index = trailing.length - 1; index >= 0; index--) {
+                const points = trailing[index];
+                if (time - points[points.length - 1].time >= trail.life) {
+                    trailing.splice(index, 1);
+                    continue;
+                }
+                ink(points);
             }
             for (let index = faded.length - 1; index >= 0; index--) {
                 const line = faded[index];
@@ -197,11 +228,11 @@ export default function Wand({
                     faded.splice(index, 1);
                     continue;
                 }
-                context.globalAlpha = 1 - line.age / 0.7;
+                context.globalAlpha = 0.8 * (1 - line.age / 0.7);
                 context.shadowColor = line.colour;
-                context.shadowBlur = 20;
+                context.shadowBlur = trail.glow;
                 context.strokeStyle = line.colour;
-                context.lineWidth = 3 + line.age * 8;
+                context.lineWidth = trail.width;
                 strokePath(line.points);
             }
             for (let index = rings.length - 1; index >= 0; index--) {
@@ -221,29 +252,9 @@ export default function Wand({
                 context.arc(ring.x, ring.y, 8 + grow * ring.radius, 0, Math.PI * 2);
                 context.stroke();
             }
-            for (let index = sparks.length - 1; index >= 0; index--) {
-                const spark = sparks[index];
-                spark.age += seconds;
-                if (spark.age >= spark.life) {
-                    sparks.splice(index, 1);
-                    continue;
-                }
-                const drag = Math.pow(0.05, seconds);
-                spark.velocityX *= drag;
-                spark.velocityY = spark.velocityY * drag + 160 * seconds;
-                spark.x += spark.velocityX * seconds;
-                spark.y += spark.velocityY * seconds;
-                context.globalAlpha = 1 - spark.age / spark.life;
-                context.shadowColor = spark.colour;
-                context.shadowBlur = 8;
-                context.fillStyle = spark.colour;
-                context.beginPath();
-                context.arc(spark.x, spark.y, 1.6, 0, Math.PI * 2);
-                context.fill();
-            }
             context.globalAlpha = 1;
             context.shadowBlur = 0;
-            const busy = stroke !== null || sparks.length + rings.length + faded.length > 0;
+            const busy = stroke !== null || trailing.length + rings.length + faded.length > 0;
             frame = busy ? requestAnimationFrame(draw) : 0;
             if (!busy) {
                 lastTime = 0;
@@ -255,30 +266,15 @@ export default function Wand({
             }
         };
 
-        const spawn = (point: Point, count: number, speed: number, colours: string[], life = 0.6) => {
+        const ring = (point: Point, colour: string, radius: number) => {
             if (calm) {
                 return;
             }
-            for (let index = 0; index < count; index++) {
-                const direction = Math.random() * Math.PI * 2;
-                const velocity = speed * (0.3 + Math.random());
-                sparks.push({
-                    x: point.x,
-                    y: point.y,
-                    velocityX: Math.cos(direction) * velocity,
-                    velocityY: Math.sin(direction) * velocity,
-                    age: 0,
-                    life: life * (0.5 + Math.random()),
-                    colour: colours[index % colours.length],
-                });
-            }
+            rings.push({ x: point.x, y: point.y, age: 0, radius, colour });
             wake();
         };
-        const burst = (point: Point, colour: string, count = 36) => {
-            rings.push({ x: point.x, y: point.y, age: 0, radius: 70, colour });
-            spawn(point, count, 260, [colour, white, gold]);
-        };
-        const fizzle = (point: Point) => spawn(point, 14, 90, [grey]);
+        const burst = (point: Point, colour: string) => ring(point, colour, 70);
+        const fizzle = (point: Point) => ring(point, grey, 24);
         effects.current = { burst, fizzle };
 
         const place = (point: Point) => {
@@ -288,13 +284,9 @@ export default function Wand({
         const move = (event: PointerEvent) => {
             const point = { x: event.clientX, y: event.clientY };
             place(point);
-            const travelled = Math.hypot(point.x - last.x, point.y - last.y);
-            if (travelled > 8 && travelled < 400) {
-                spawn(point, 1, 30, [gold, white], 0.5);
-            }
             last = point;
             if (stroke) {
-                stroke.push(point);
+                stroke.push({ ...point, time: event.timeStamp });
                 wake();
             }
         };
@@ -304,7 +296,12 @@ export default function Wand({
                 return;
             }
             event.preventDefault();
-            stroke = [{ x: event.clientX, y: event.clientY }];
+            if (latest.current.panelOpen) {
+                setPanelOpen(false);
+                swallowClick = true;
+                return;
+            }
+            stroke = [{ x: event.clientX, y: event.clientY, time: event.timeStamp }];
             wake();
         };
 
@@ -312,12 +309,12 @@ export default function Wand({
             if (!stroke) {
                 return;
             }
-            const points = [...stroke, { x: event.clientX, y: event.clientY }];
+            const points = [...stroke, { x: event.clientX, y: event.clientY, time: event.timeStamp }];
             stroke = null;
+            trailing.push(points);
             if (span(points) < 20) {
                 if (performance.now() - questionAt < 1500) {
                     swallowClick = true;
-                    spawn(points[0], 16, 120, ['hsl(196 95% 74%)', white]);
                 }
                 return;
             }
@@ -358,7 +355,7 @@ export default function Wand({
                     window.setTimeout(() => {
                         const centre = cardCentre(card.key);
                         if (centre) {
-                            spawn(centre, 24, 200, [gold, white]);
+                            ring(centre, gold, 40);
                         }
                     }, index * 80),
                 );
@@ -449,7 +446,10 @@ export default function Wand({
             }
             const current = words;
             if (event.key === 'Escape') {
-                if (current) {
+                if (latest.current.panelOpen) {
+                    setPanelOpen(false);
+                    event.stopPropagation();
+                } else if (current) {
                     write('');
                     event.stopPropagation();
                 } else {
@@ -461,7 +461,6 @@ export default function Wand({
                 event.preventDefault();
                 event.stopPropagation();
                 write('');
-                spawn(last, 50, 240, [gold, white]);
                 speak(current.trim());
                 return;
             }
@@ -475,7 +474,6 @@ export default function Wand({
                 event.preventDefault();
                 event.stopPropagation();
                 write(current + event.key);
-                spawn(last, 4, 60, [gold]);
             }
         };
 
@@ -613,7 +611,7 @@ export default function Wand({
             window.setTimeout(() => {
                 const centre = cardCentre(card.key);
                 if (centre) {
-                    effects.current.burst(centre, gold, 48);
+                    effects.current.burst(centre, design.accent);
                 }
             }, 350);
         };
@@ -667,100 +665,104 @@ export default function Wand({
                 <>
                     <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none fixed inset-0 z-[90]" />
                     <div ref={wandRef} aria-hidden="true" className="pointer-events-none fixed top-0 left-0 z-[100]">
-                        <svg
-                            width="46"
-                            height="46"
-                            viewBox="0 0 74 74"
-                            className="-translate-x-[3px] -translate-y-[3px]"
-                        >
-                            <defs>
-                                <radialGradient id="wand-tip">
-                                    <stop offset="0" stopColor="white" />
-                                    <stop offset="0.4" stopColor={gold} />
-                                    <stop offset="1" stopColor={gold} stopOpacity="0" />
-                                </radialGradient>
-                            </defs>
-                            <line
-                                x1="6"
-                                y1="6"
-                                x2="66"
-                                y2="66"
-                                stroke="hsl(30 35% 34%)"
-                                strokeWidth="6"
-                                strokeLinecap="round"
-                            />
-                            <line
-                                x1="6"
-                                y1="6"
-                                x2="60"
-                                y2="60"
-                                stroke="hsl(30 45% 52%)"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                            />
-                            <line x1="52" y1="52" x2="68" y2="68" stroke={gold} strokeWidth="8" strokeLinecap="round" />
-                            <circle cx="5" cy="5" r="8" fill="url(#wand-tip)" className="fx-wand-tip" />
-                        </svg>
+                        <WandPicture design={design} pose="held" className="-translate-x-2 -translate-y-2" />
                         {typed && (
-                            <span className="absolute top-[-36px] left-[52px] rounded-lg border border-gold bg-panel px-2.5 py-1 font-mono text-[14px] whitespace-pre text-gold shadow-[0_0_18px_-4px_var(--gold)]">
+                            <span
+                                className="absolute top-[-36px] left-[52px] rounded-lg border bg-panel px-2.5 py-1 font-mono text-[14px] whitespace-pre"
+                                style={{ borderColor: design.accent, color: design.accent }}
+                            >
                                 {typed}
                                 <span className="fx-wand-caret">▏</span>
                             </span>
                         )}
                     </div>
-                    <aside
+                    <div
                         data-wand-ignore
-                        aria-label="Spreuken van de toverstaf"
-                        className="fixed bottom-[84px] left-3 z-[56] hidden w-[236px] rounded-[14px] border border-gold/60 bg-panel/95 p-2 text-[12.5px] shadow-[0_0_30px_-12px_var(--gold)] backdrop-blur md:bottom-4 md:left-auto md:right-4 md:block"
+                        className="fixed right-4 bottom-[76px] z-[56] flex flex-col items-end gap-3 md:bottom-6"
+                        style={chosenCount > 0 ? { bottom: 'calc(var(--wand-bar-top, 160px) + 10px)' } : undefined}
                     >
+                        {panelOpen && (
+                            <section
+                                id="wand-spells"
+                                aria-label="Spreuken van de toverstaf"
+                                className={`fx-rise max-h-[calc(100vh-180px)] w-[min(300px,calc(100vw-32px))] origin-bottom-right overflow-y-auto rounded-[14px] border p-3 text-[12.5px] shadow-[0_18px_40px_-16px_#000] ${design.panel.mono ? 'font-mono' : ''}`}
+                                style={{
+                                    background: design.panel.background,
+                                    borderColor: design.panel.border,
+                                    color: design.panel.ink,
+                                }}
+                            >
+                                <h2
+                                    className="mb-2 flex items-center justify-between text-[14px] font-semibold"
+                                    style={{ color: design.panel.heading }}
+                                >
+                                    Spreuken
+                                    <span className="font-mono text-[11.5px] font-medium opacity-75">Alt+W · Esc</span>
+                                </h2>
+                                <ul className="flex flex-col gap-0.5">
+                                    {spells.map((spell) => (
+                                        <li
+                                            key={spell.shape}
+                                            className="flex items-center gap-2.5 rounded-lg px-1.5 py-1"
+                                            style={
+                                                lit === spell.shape
+                                                    ? {
+                                                          background: `color-mix(in srgb, ${design.accent} 18%, transparent)`,
+                                                      }
+                                                    : undefined
+                                            }
+                                        >
+                                            <svg
+                                                width="26"
+                                                height="26"
+                                                viewBox="0 0 26 26"
+                                                aria-hidden="true"
+                                                className="shrink-0"
+                                            >
+                                                <path
+                                                    d={shapePath(spell.shape, 26)}
+                                                    fill="none"
+                                                    stroke={design.panel.icon}
+                                                    strokeWidth="1.8"
+                                                    strokeLinecap="round"
+                                                    strokeLinejoin="round"
+                                                />
+                                            </svg>
+                                            <span className="min-w-0 flex-1 leading-tight">
+                                                <span className="font-semibold">{spell.does}</span>
+                                                <span className="block text-[11.5px] opacity-70">
+                                                    {spell.name}
+                                                    {spell.card ? ' · op een kaart' : ''}
+                                                </span>
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                                <p className="mx-1.5 mt-2 mb-1 text-[11.5px] opacity-70">
+                                    Ctrl+klik kiest kaarten. Typ een ticket, of bijvoorbeeld{' '}
+                                    <code style={{ color: design.panel.heading }}>oproepen QL-201</code>, en druk op
+                                    Enter.
+                                </p>
+                                <Link
+                                    href="/instellingen#toverstok"
+                                    className="mx-1.5 block text-[13px] font-semibold"
+                                    style={{ color: design.panel.heading }}
+                                >
+                                    Andere toverstok kiezen
+                                </Link>
+                            </section>
+                        )}
                         <button
                             type="button"
-                            onClick={() => setListOpen((open) => !open)}
-                            aria-expanded={listOpen}
-                            className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 font-semibold text-gold"
+                            onClick={() => setPanelOpen((open) => !open)}
+                            aria-expanded={panelOpen}
+                            aria-controls="wand-spells"
+                            aria-label={panelOpen ? 'Spreuken verbergen' : 'Spreuken tonen'}
+                            className="size-14 rounded-full shadow-[0_8px_22px_-8px_#000] transition-transform hover:-translate-y-0.5"
                         >
-                            ✦ Toverstaf · Alt+W
-                            <span className="text-muted">{listOpen ? '▾' : '▸'}</span>
+                            <WandPicture design={design} pose="button" className="size-14" />
                         </button>
-                        {listOpen && (
-                            <ul className="mt-1 flex flex-col">
-                                {spells.map((spell) => (
-                                    <li
-                                        key={spell.shape}
-                                        className={`flex items-center gap-2 rounded-lg px-1.5 py-1 ${lit === spell.shape ? 'bg-gold-soft' : ''}`}
-                                    >
-                                        <svg
-                                            width="26"
-                                            height="26"
-                                            viewBox="0 0 26 26"
-                                            aria-hidden="true"
-                                            className="shrink-0"
-                                        >
-                                            <path
-                                                d={shapePath(spell.shape, 26)}
-                                                fill="none"
-                                                stroke={spell.colour}
-                                                strokeWidth="1.8"
-                                                strokeLinecap="round"
-                                                strokeLinejoin="round"
-                                            />
-                                        </svg>
-                                        <span className="min-w-0 flex-1 leading-tight">
-                                            <span className="font-semibold">{spell.does}</span>
-                                            <span className="block text-[11.5px] text-muted">
-                                                {spell.name}
-                                                {spell.card ? ' · op een kaart' : ''}
-                                            </span>
-                                        </span>
-                                    </li>
-                                ))}
-                                <li className="mt-1 border-t border-line px-1.5 pt-1.5 text-[11.5px] text-muted">
-                                    Typ een ticket, of bijvoorbeeld <code className="text-gold">oproepen QL-201</code>,
-                                    en druk op Enter.
-                                </li>
-                            </ul>
-                        )}
-                    </aside>
+                    </div>
                 </>
             )}
             {chosenCount > 0 && (

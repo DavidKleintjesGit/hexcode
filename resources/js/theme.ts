@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
+import { defaultWand, type WandKey } from '@/wand/designs';
+
 /** Each family's hue for its surfaces and, where it differs, the hue of its light: buttons, links and glow. */
 export const families = {
     saffier: { base: 226, accent: 196 },
@@ -202,11 +204,12 @@ export interface Preferences {
     light: 'zon' | LightLevel;
     effects: boolean;
     previewHour: number | null;
+    wand: WandKey;
 }
 
 const storageKey = 'hexcode.preferences';
 const netherlands = { latitude: 52.1, longitude: 5.1 };
-const fallback: Preferences = { family: 'saffier', light: 'zon', effects: true, previewHour: null };
+const fallback: Preferences = { family: 'saffier', light: 'zon', effects: true, previewHour: null, wand: defaultWand };
 
 let preferences: Preferences = fallback;
 let minute = Date.now();

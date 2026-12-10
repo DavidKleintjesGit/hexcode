@@ -5,6 +5,7 @@ import Icon, { type IconName } from '@/components/Icon';
 import FetchStatus from '@/components/FetchStatus';
 import MagicLayer from '@/components/MagicLayer';
 import SearchSpell from '@/components/SearchSpell';
+import { WandGradients } from '@/components/WandPicture';
 import type { Fetch } from '@/types/concept';
 import { type Family, families, lightLevels, themeVariables, updatePreferences, useTheme } from '@/theme';
 
@@ -74,6 +75,7 @@ export default function AppLayout({
             <div className="fx-stars" aria-hidden="true" />
             {theme.preferences.effects && <MagicLayer accent={theme.variables['--accent']} />}
             <SearchSpell />
+            <WandGradients />
 
             <nav
                 className="side fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-line bg-panel/90 px-1 pt-1.5 pb-[max(6px,env(safe-area-inset-bottom))] whitespace-nowrap backdrop-blur-md md:sticky md:inset-x-auto md:top-0 md:bottom-auto md:z-10 md:h-screen md:flex-col md:items-stretch md:justify-start md:gap-1.5 md:overflow-hidden md:border-t-0 md:border-r md:bg-transparent md:px-3 md:py-6 md:backdrop-blur-none"

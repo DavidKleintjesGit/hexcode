@@ -1,4 +1,5 @@
 import Icon from '@/components/Icon';
+import WandPicture from '@/components/WandPicture';
 import AppLayout from '@/layouts/AppLayout';
 import {
     type Family,
@@ -9,10 +10,12 @@ import {
     updatePreferences,
     useTheme,
 } from '@/theme';
+import { wandDesign, wandDesigns, wandKeys } from '@/wand/designs';
 
 export default function Edit() {
     const theme = useTheme();
     const { preferences } = theme;
+    const wand = wandDesign(preferences.wand);
     const hour = preferences.previewHour ?? new Date().getHours() + new Date().getMinutes() / 60;
 
     return (
@@ -126,6 +129,46 @@ export default function Edit() {
                         />
                         <span className="sr-only">Effecten</span>
                     </button>
+                </section>
+
+                <section
+                    id="toverstok"
+                    className="flex scroll-mt-6 flex-col gap-4 rounded-2xl border bg-panel p-5 xl:col-span-2"
+                    style={{ borderColor: `color-mix(in srgb, ${wand.accent} 45%, var(--line))` }}
+                >
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <h2 className="text-[15px] font-semibold">Toverstok</h2>
+                        <span className="text-[13px] text-muted">Alt+W pakt hem op</span>
+                    </div>
+                    <div className="rounded-xl border border-line bg-[radial-gradient(ellipse_at_50%_40%,#232c3b,#0f141c_70%)] px-[5%] py-4">
+                        <WandPicture design={wand} pose="lying" className="block max-h-[150px] w-full" />
+                    </div>
+                    <div className="flex flex-col">
+                        <span className="text-base font-semibold">{wand.name}</span>
+                        <span className="text-[13.5px] text-muted">{wand.description}</span>
+                    </div>
+                    <div className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1.5">
+                        {wandKeys.map((key) => (
+                            <button
+                                key={key}
+                                type="button"
+                                aria-pressed={preferences.wand === key}
+                                onClick={() => updatePreferences({ wand: key })}
+                                className="flex w-[104px] shrink-0 snap-start flex-col items-center gap-1 rounded-xl border border-line bg-card p-2 text-center text-xs"
+                                style={
+                                    preferences.wand === key
+                                        ? {
+                                              borderColor: wandDesigns[key].accent,
+                                              boxShadow: `inset 0 0 0 1px ${wandDesigns[key].accent}`,
+                                          }
+                                        : undefined
+                                }
+                            >
+                                <WandPicture design={wandDesigns[key]} pose="tile" className="size-[84px]" />
+                                {wandDesigns[key].name}
+                            </button>
+                        ))}
+                    </div>
                 </section>
             </div>
         </AppLayout>
