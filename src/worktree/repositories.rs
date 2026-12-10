@@ -49,11 +49,11 @@ pub trait WorktreeRepository: Send + Sync {
     ) -> laravel::Result<LocalBranchEntityCollection>;
 
     /// Whether merging a source commit into a target commit conflicts, tried in a project's repository
-    /// without touching its branches or working copies.
+    /// without touching its branches or working copies. A commit the repository lacks is fetched from `origin` first.
     ///
     /// # Errors
     ///
-    /// Returns an error when git cannot try the merge, such as when a commit has not been fetched.
+    /// Returns an error when git cannot try the merge, such as when a commit is still missing after the fetch.
     async fn has_conflicts(
         &self,
         project_path: &Path,

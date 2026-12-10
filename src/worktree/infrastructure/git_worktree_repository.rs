@@ -163,6 +163,26 @@ impl WorktreeRepository for GitWorktreeRepository {
             &format!("git-merge-conflicts:{}:{}", target.0, source.0),
             30.days(),
             async || {
+                let commit_present = async |commit: &CommitHash| {
+                    Process::new(["git", "cat-file", "-e", &format!("{}^{{commit}}", commit.0)])
+                        .path(project_path)
+                        .run()
+                        .await
+                        .is_ok_and(|result| result.successful())
+                };
+                if !(commit_present(target).await && commit_present(source).await) {
+                    git(project_path, &["fetch", "--quiet", "--no-tags", "origin"]).await?;
+                }
+                for commit in [target, source] {
+                    if !commit_present(commit).await {
+                        return Err(laravel::Error::msg(format!(
+                            "commit {} not found in {}",
+                            commit.0,
+                            project_path.display()
+                        )));
+                    }
+                }
+
                 let result = Process::new([
                     "git",
                     "merge-tree",
