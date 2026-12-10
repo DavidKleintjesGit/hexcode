@@ -267,21 +267,35 @@ impl BuildBoardAction {
             .await
             .unwrap_or_else(|error| skipped("project folders", error, WorkingCopyEntityCollection(Vec::new())));
 
+        // When several projects have the card's branch, the project of its pull request comes first.
         for gathered_card in &mut gathered {
-            gathered_card.working_copy =
+            let key = &gathered_card.key;
+            let pull_request_project = gathered_card
+                .pull_request
+                .and_then(|pull_request_entity| project_entities.by_repository(&pull_request_entity.repository))
+                .map(|project_entity| project_entity.name.as_str());
+            let card_working_copies =
                 working_copy_entities
                     .0
                     .iter()
                     .chain(&main_copy_entities.0)
-                    .find(|working_copy_entity| {
-                        key_in(&[&working_copy_entity.branch, &working_copy_entity.name]).as_ref()
-                            == Some(&gathered_card.key)
-                            || working_copy_entity.branch == gathered_card.key.0
+                    .filter(|working_copy_entity| {
+                        key_in(&[&working_copy_entity.branch, &working_copy_entity.name]).as_ref() == Some(key)
+                            || working_copy_entity.branch == key.0
                     });
-            gathered_card.local_branch = local_branch_entities.0.iter().find(|local_branch_entity| {
-                key_in(&[&local_branch_entity.name]).as_ref() == Some(&gathered_card.key)
-                    || local_branch_entity.name == gathered_card.key.0
+            let card_local_branches = local_branch_entities.0.iter().filter(|local_branch_entity| {
+                key_in(&[&local_branch_entity.name]).as_ref() == Some(key) || local_branch_entity.name == key.0
             });
+            let working_copy = card_working_copies
+                .clone()
+                .find(|working_copy_entity| Some(working_copy_entity.project.as_str()) == pull_request_project)
+                .or_else(|| card_working_copies.clone().next());
+            let local_branch = card_local_branches
+                .clone()
+                .find(|local_branch_entity| Some(local_branch_entity.project.as_str()) == pull_request_project)
+                .or_else(|| card_local_branches.clone().next());
+            gathered_card.working_copy = working_copy;
+            gathered_card.local_branch = local_branch;
         }
 
         let open_pull_requests: Vec<(usize, &PullRequestEntity)> = gathered
