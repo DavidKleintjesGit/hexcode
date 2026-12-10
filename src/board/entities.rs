@@ -174,7 +174,7 @@ pub struct SignalView {
 
 /// A prepared prompt and the Claude Desktop link that opens a new session with it, unsent. Hexcode opens
 /// the link itself, so it stays on the server. `task` names the card's work it is for; a loose copy's
-/// clean-up has none.
+/// clean-up has none. Every prompt ends by asking Claude to name the session with the `sessienaam` skill.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaudeLaunchView {
@@ -186,6 +186,7 @@ pub struct ClaudeLaunchView {
 
 impl ClaudeLaunchView {
     fn new(prompt: String, folder: Option<&str>, task: Option<CardTaskEnum>) -> Self {
+        let prompt = format!("{prompt}\n\nGeef de sessie eerst een naam met de skill sessienaam.");
         let mut url = format!("claude://code/new?q={}", urlencoding::encode(&prompt));
         if let Some(folder) = folder {
             url.push_str("&folder=");
@@ -254,7 +255,7 @@ impl CardEntity {
         let instruction = match task {
             CardTaskEnum::Summon => {
                 return format!(
-                    "/werkkopie-maken Maak een werkkopie voor dit ticket op branch {branch}. Geef de sessie eerst een naam met de skill sessienaam.
+                    "/werkkopie-maken Maak een werkkopie voor dit ticket op branch {branch}.
 
 {}",
                     context.join(
@@ -836,13 +837,9 @@ impl CardEntity {
     fn copy_heading(&self) -> String {
         let branch = &self.branch;
         if self.pull_request_url.is_some() {
-            format!(
-                "/werkkopie-maken Maak een werkkopie voor dit ticket op de branch van de pull request, {branch}. Geef de sessie eerst een naam met de skill sessienaam."
-            )
+            format!("/werkkopie-maken Maak een werkkopie voor dit ticket op de branch van de pull request, {branch}.")
         } else {
-            format!(
-                "/werkkopie-maken Maak een werkkopie voor dit ticket op branch {branch}. Geef de sessie eerst een naam met de skill sessienaam."
-            )
+            format!("/werkkopie-maken Maak een werkkopie voor dit ticket op branch {branch}.")
         }
     }
 
