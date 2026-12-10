@@ -1,0 +1,32 @@
+# Starts Hexcode in the background: the web server on 127.0.0.1:8000 and the queue worker.
+# Runs the release build from a copy in target\live, so `cargo build --release` can replace the
+# build while Hexcode keeps running. Running it again restarts Hexcode on the newest build.
+# Output goes to storage\logs\server.log and storage\logs\queue.log.
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$build = Join-Path $root 'target\release\hexcode.exe'
+$live = Join-Path $root 'target\live'
+$exe = Join-Path $live 'hexcode.exe'
+$logs = Join-Path $root 'storage\logs'
+
+if (-not (Test-Path $build)) {
+    throw "No release build at $build. Run: cargo build --release"
+}
+
+# Stops only the Hexcode processes started from this copy.
+Get-Process -Name hexcode -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -eq $exe } |
+    Stop-Process -Force
+Start-Sleep -Milliseconds 500
+
+# public\hot holds the address of a Vite dev server; without one running, pages would load nothing.
+Remove-Item (Join-Path $root 'public\hot') -ErrorAction SilentlyContinue
+
+New-Item -ItemType Directory -Force -Path $live, $logs | Out-Null
+Copy-Item $build $exe -Force
+
+Start-Process -FilePath $exe -WorkingDirectory $root -WindowStyle Hidden `
+    -RedirectStandardOutput (Join-Path $logs 'server.log') -RedirectStandardError (Join-Path $logs 'server-error.log')
+Start-Process -FilePath $exe -ArgumentList 'queue:work' -WorkingDirectory $root -WindowStyle Hidden `
+    -RedirectStandardOutput (Join-Path $logs 'queue.log') -RedirectStandardError (Join-Path $logs 'queue-error.log')

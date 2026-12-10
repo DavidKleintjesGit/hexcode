@@ -22,6 +22,8 @@ Review rounds are reported by the `review-ronde` skill through `POST /api/review
 2. Install the frontend packages: `npm install`.
 3. Run the server, queue worker and Vite together: `npm run dev`.
 
+To have Hexcode running without a terminal: `cargo build --release`, `npm run build`, then once `powershell -ExecutionPolicy Bypass -File C:\Sites\hexcode\scripts\register-hexcode-task.ps1`. That registers the Windows task "Hexcode", which starts the server and queue worker hidden at every login (logs in `storage/logs/`). After a new release build, restart it with `schtasks /Run /TN Hexcode`; remove it with `Unregister-ScheduledTask -TaskName Hexcode`.
+
 Local state (archive, review rounds, board preference) lives in `storage/app/private/` and is not committed.
 
 ## Commands
