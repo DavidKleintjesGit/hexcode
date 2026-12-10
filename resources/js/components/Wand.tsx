@@ -69,7 +69,7 @@ const cardCentre = (key: string): Point | null => {
     return box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null;
 };
 
-/** Hands a prompt to Claude: in the ticket's session with the prompt on the clipboard, else in a new session. */
+/** Hands a prompt to Claude: in the ticket's session with the prompt in its message box, else in a new session. */
 function launch(card: Card, claude: ClaudeLaunch): void {
     if (card.sessionId && card.session) {
         void continueSession(card.sessionId, card.session, claude.prompt);
@@ -579,7 +579,7 @@ export default function Wand({
             toast('Oproepen en een sessie openen gaan per kaart: teken de spreuk op de kaart zelf');
             return;
         }
-        // Each card's prompt goes to its own session through the clipboard, so one card is handled per cast.
+        // Each card's prompt is pasted into its own session, so one card is handled per cast.
         const ready = chosenCards.filter((card) => (spell === 'review' ? card.review : card.next?.mine));
         const [first] = ready;
         if (!first) {

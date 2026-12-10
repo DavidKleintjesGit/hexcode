@@ -47,6 +47,21 @@ impl DesktopRepository for ProcessDesktopRepository {
             .await
     }
 
+    async fn paste_into_claude(&self, prompt: &str) -> laravel::Result<()> {
+        // The prompt travels in an environment variable, so no quoting of its text is needed. The pause lets
+        // Claude Desktop switch to the session first, whose message box then has the focus.
+        Process::new([
+            "powershell",
+            "-NoProfile",
+            "-Command",
+            "Set-Clipboard -Value $env:HEXCODE_PROMPT; Start-Sleep -Milliseconds 1500; $window = Get-Process claude -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1; if ($window) { $shell = New-Object -ComObject WScript.Shell; $shell.AppActivate($window.Id) | Out-Null; Start-Sleep -Milliseconds 300; $shell.SendKeys('^v') }",
+        ])
+        .env("HEXCODE_PROMPT", prompt)
+        .run()
+        .await?;
+        Ok(())
+    }
+
     async fn open_claude_link(&self, url: &str) -> laravel::Result<()> {
         // `rundll32` passes the link to the shell as is; `cmd` would split it at every `&`.
         Process::new(["rundll32", "url.dll,FileProtocolHandler", url])

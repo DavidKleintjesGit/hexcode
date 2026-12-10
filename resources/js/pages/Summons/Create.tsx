@@ -203,7 +203,7 @@ export default function Create({ summon }: { summon: Summon }) {
                     {sent && (
                         <p className="text-[13px] text-green">
                             {summon.session
-                                ? `✓ De opdracht staat op je klembord: plak hem in "${summon.session}" en druk op Enter.`
+                                ? `✓ De opdracht staat klaar in "${summon.session}" en druk op Enter.`
                                 : '✓ De opdracht staat in een nieuwe Claude-sessie. Druk daar op Enter.'}
                         </p>
                     )}

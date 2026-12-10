@@ -16,24 +16,25 @@ export async function copyPrompt(prompt: string): Promise<void> {
     field.remove();
 }
 
-/** Opens a Code session in Claude Desktop with the prompt on the clipboard, ready to paste. */
-export async function continueSession(sessionId: string, name: string, prompt: string): Promise<void> {
-    await copyPrompt(prompt);
-    openSession(sessionId, name, `Opdracht gekopieerd: plak hem met Ctrl+V in "${name}" en druk op Enter`);
+/** Opens a Code session in Claude Desktop with the prompt in its message box, unsent. */
+export function continueSession(sessionId: string, name: string, prompt: string): Promise<void> {
+    openSession(sessionId, name, `De opdracht staat klaar in "${name}": druk daar op Enter om te starten`, prompt);
+    return Promise.resolve();
 }
 
-/** Opens a Code session in Claude Desktop. */
-export function openSession(sessionId: string, name: string, message = `Opent "${name}" in Claude Desktop…`): void {
+/** Opens a Code session in Claude Desktop, with a prompt in its message box when one is given. */
+export function openSession(
+    sessionId: string,
+    name: string,
+    message = `Opent "${name}" in Claude Desktop…`,
+    prompt?: string,
+): void {
     toast(message);
-    router.post(
-        `/geopende-sessies/${encodeURIComponent(sessionId)}`,
-        {},
-        {
-            preserveScroll: true,
-            preserveState: true,
-            onError: () => toast(`"${name}" kon niet geopend worden`),
-        },
-    );
+    router.post(`/geopende-sessies/${encodeURIComponent(sessionId)}`, prompt ? { prompt } : {}, {
+        preserveScroll: true,
+        preserveState: true,
+        onError: () => toast(`"${name}" kon niet geopend worden`),
+    });
 }
 
 /** Starts a new Claude Desktop session for a card's work, with its prompt filled in. */

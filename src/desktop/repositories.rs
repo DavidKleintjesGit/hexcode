@@ -27,6 +27,13 @@ pub trait DesktopRepository: Send + Sync {
     /// Returns an error when Windows' link handler cannot be started.
     async fn open_session(&self, session_id: &SessionId) -> laravel::Result<()>;
 
+    /// Puts a prompt in the message box of the Claude Desktop window, unsent, through the clipboard.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when PowerShell cannot be started.
+    async fn paste_into_claude(&self, prompt: &str) -> laravel::Result<()>;
+
     /// Hands a `claude://` link to Windows, which opens it in Claude Desktop.
     ///
     /// # Errors

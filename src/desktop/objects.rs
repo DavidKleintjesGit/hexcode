@@ -172,3 +172,23 @@ impl From<CleanUpInput> for CleanUpObject {
         }
     }
 }
+
+/// The prompt to put in a session's message box when it opens, as the board sends it.
+#[laravel::input]
+#[validate(anyone)]
+pub struct SessionOpeningInput {
+    prompt: Option<String>,
+}
+
+/// What to hand a Code session when it opens: a prompt for its message box, or nothing.
+pub struct SessionOpeningObject {
+    pub prompt: Option<String>,
+}
+
+impl From<SessionOpeningInput> for SessionOpeningObject {
+    fn from(input: SessionOpeningInput) -> Self {
+        Self {
+            prompt: input.prompt.filter(|prompt| !prompt.trim().is_empty()),
+        }
+    }
+}

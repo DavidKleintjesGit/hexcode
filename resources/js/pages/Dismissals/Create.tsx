@@ -155,7 +155,7 @@ export default function Create({ dismissal }: { dismissal: Dismissal }) {
                     {sent && (
                         <p className="text-[13px] text-green">
                             {dismissal.session
-                                ? `✓ De opdracht staat op je klembord: plak hem in "${dismissal.session}" en druk op Enter.`
+                                ? `✓ De opdracht staat klaar in "${dismissal.session}" en druk op Enter.`
                                 : '✓ De opdracht staat in een nieuwe Claude-sessie. Druk daar op Enter.'}
                         </p>
                     )}

@@ -464,8 +464,8 @@ function EmptyColumn({ label }: { label: string }) {
 }
 
 /**
- * Hands a prompt to Claude: in the ticket's most recent session when it has one, with the prompt on the
- * clipboard, otherwise in a new session with the prompt filled in.
+ * Hands a prompt to Claude: in the ticket's most recent session when it has one, with the prompt in its
+ * message box, otherwise in a new session with the prompt filled in.
  */
 function ClaudeLink({
     claude,
@@ -486,7 +486,11 @@ function ClaudeLink({
     return (
         <button
             type="button"
-            title={sessionId && session ? `Ga verder in "${session}"; de opdracht gaat naar je klembord` : title}
+            title={
+                sessionId && session
+                    ? `Ga verder in "${session}"; de opdracht staat dan klaar in het berichtvak`
+                    : title
+            }
             onClick={(event) => {
                 event.stopPropagation();
                 if (sessionId && session) {
@@ -798,7 +802,7 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                             </div>
                             <span className="text-[12.5px] text-muted">
                                 {card.sessionId
-                                    ? `Opent "${card.session}" in Claude Desktop en zet de opdracht op je klembord; jij plakt en verstuurt hem.`
+                                    ? `Opent "${card.session}" in Claude Desktop en zet de opdracht in het berichtvak; jij verstuurt hem.`
                                     : 'Opent een nieuwe sessie in Claude Desktop met deze opdracht klaar; jij verstuurt hem.'}
                             </span>
                         </section>

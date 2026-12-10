@@ -10,7 +10,7 @@ use crate::board::entities::{
 };
 use crate::desktop::objects::{
     BundledCleanUpObject, BundledCleanUpPageObject, ClaudeStartObject, CleanUpObject, LooseCopyCleanUpObject,
-    LooseCopyObject, SummonObject,
+    LooseCopyObject, SessionOpeningObject, SummonObject,
 };
 use crate::desktop::repositories::DesktopRepository;
 use crate::session::entities::SessionId;
@@ -156,9 +156,10 @@ fn find_loose_copy<'a>(
         .ok_or_else(|| laravel::abort(404))
 }
 
-/// Opens a Code session in Claude Desktop.
+/// Opens a Code session in Claude Desktop, with a prompt in its message box when one is given.
 pub struct OpenSessionAction {
     pub session_id: SessionId,
+    pub session_opening_object: SessionOpeningObject,
 }
 
 impl OpenSessionAction {
@@ -177,7 +178,11 @@ impl OpenSessionAction {
             .iter()
             .find(|session_entity| session_entity.id == self.session_id)
             .ok_or_else(|| laravel::abort(404))?;
-        desktop_repository.open_session(&session_entity.id).await
+        desktop_repository.open_session(&session_entity.id).await?;
+        if let Some(prompt) = &self.session_opening_object.prompt {
+            desktop_repository.paste_into_claude(prompt).await?;
+        }
+        Ok(())
     }
 }
 
