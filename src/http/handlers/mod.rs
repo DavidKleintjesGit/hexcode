@@ -7,6 +7,7 @@ pub mod dismissals;
 pub mod folder_openings;
 pub mod git_client_openings;
 pub mod loose_copy_clean_ups;
+pub mod loose_database_clean_ups;
 pub mod open_comments;
 pub mod resolved_comments;
 pub mod restored_cards;

@@ -24,6 +24,10 @@ pub struct Sources {
     /// Herd's own folder, with its `bin` and `config\valet` folders.
     #[env("HEXCODE_HERD_PATH")]
     pub herd_path: Option<String>,
+
+    /// The MySQL command-line client that lists the databases on the local MySQL servers.
+    #[env("HEXCODE_MYSQL_CLIENT", default = "mysql")]
+    pub mysql_client: String,
 }
 
 /// Jira Cloud, read with the Atlassian e-mail address and an API token.

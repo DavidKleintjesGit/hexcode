@@ -24,6 +24,7 @@ pub async fn index(
         props! {
             columns => board_entity.to_view(now, &card_archive_entities),
             looseCopies => board_entity.loose_copies_view(),
+            looseDatabases => board_entity.loose_databases_view(),
             preference => board_preference_entity.map(|board_preference_entity| board_preference_entity.to_view()),
         },
     ))

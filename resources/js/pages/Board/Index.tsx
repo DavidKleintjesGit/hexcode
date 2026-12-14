@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import Icon from '@/components/Icon';
+import LooseDatabases from '@/components/LooseDatabases';
 import Rune from '@/components/Rune';
 import Select from '@/components/Select';
 import Sorter from '@/components/Sorter';
@@ -19,6 +20,7 @@ import type {
     ClaudeLaunch,
     Column,
     LooseCopy,
+    LooseDatabase,
     Next,
     Signal as SignalType,
 } from '@/types/concept';
@@ -41,10 +43,12 @@ const nextClasses: Record<string, string> = {
 export default function Index({
     columns,
     looseCopies,
+    looseDatabases,
     preference,
 }: {
     columns: Column[];
     looseCopies: LooseCopy[];
+    looseDatabases: LooseDatabase[];
     preference: BoardPreference | null;
 }) {
     const [search, setSearch] = useState('');
@@ -403,6 +407,8 @@ export default function Index({
                         )}
                     </section>
                 )}
+
+                {looseDatabases.length > 0 && <LooseDatabases looseDatabases={looseDatabases} />}
             </div>
 
             {openCard && <CardDrawer card={openCard} onClose={closeCard} />}

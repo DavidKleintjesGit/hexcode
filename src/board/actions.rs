@@ -15,6 +15,11 @@ use crate::board::policies::{
     TicketProjectPolicy,
 };
 use crate::board::repositories::BoardSnapshotRepository;
+use crate::database::entities::{DatabaseEntity, DatabaseEntityCollection, DatabaseName};
+use crate::database::policies::{
+    CopyDatabasesFactsObject, DatabaseOwnerEnum, DatabaseOwnerFactsObject, DatabaseOwnerPolicy, branch_code,
+};
+use crate::database::repositories::DatabaseRepository;
 use crate::pull_request::entities::{
     BuildStatusEntityCollection, PullRequestEntity, PullRequestEntityCollection, PullRequestStateEnum,
 };
@@ -49,6 +54,7 @@ pub struct BoardSourcesObject<'a> {
     pub session_repository: &'a dyn SessionRepository,
     pub site_repository: &'a dyn SiteRepository,
     pub review_round_repository: &'a dyn ReviewRoundRepository,
+    pub database_repository: &'a dyn DatabaseRepository,
 }
 
 /// Shows the board as it was last built in the background, or builds it when there is none yet.
@@ -116,18 +122,7 @@ impl RefreshBoardAction {
     ///
     /// Returns an error when the board cannot be built.
     pub async fn handle(self, sources: BoardSourcesObject<'_>) -> laravel::Result<Arc<BoardEntity>> {
-        let board_entity = Arc::new(
-            BuildBoardAction { now: self.now }
-                .handle(
-                    sources.ticket_repository,
-                    sources.pull_request_repository,
-                    sources.worktree_repository,
-                    sources.session_repository,
-                    sources.site_repository,
-                    sources.review_round_repository,
-                )
-                .await?,
-        );
+        let board_entity = Arc::new(BuildBoardAction { now: self.now }.handle(sources).await?);
         sources.snapshot_repository.keep(Arc::clone(&board_entity));
         Ok(board_entity)
     }
@@ -159,15 +154,17 @@ impl BuildBoardAction {
     /// # Errors
     ///
     /// Returns an error when the moment two weeks back cannot be expressed.
-    pub async fn handle(
-        self,
-        ticket_repository: &dyn TicketRepository,
-        pull_request_repository: &dyn PullRequestRepository,
-        worktree_repository: &dyn WorktreeRepository,
-        session_repository: &dyn SessionRepository,
-        site_repository: &dyn SiteRepository,
-        review_round_repository: &dyn ReviewRoundRepository,
-    ) -> laravel::Result<BoardEntity> {
+    pub async fn handle(self, sources: BoardSourcesObject<'_>) -> laravel::Result<BoardEntity> {
+        let BoardSourcesObject {
+            ticket_repository,
+            pull_request_repository,
+            worktree_repository,
+            session_repository,
+            site_repository,
+            review_round_repository,
+            database_repository,
+            ..
+        } = sources;
         let merged_since = Timestamp::from_second(self.now.as_second() - MERGED_DAYS * 24 * 60 * 60)?;
 
         let project_entities = worktree_repository
@@ -357,6 +354,8 @@ impl BuildBoardAction {
             gathered[position].open_comments = open_comments;
         }
 
+        let mut database_owners = database_owners(&project_entities, &working_copy_entities, database_repository).await;
+
         let loose_copies = working_copy_entities
             .0
             .iter()
@@ -371,8 +370,9 @@ impl BuildBoardAction {
                 project: working_copy_entity.project.clone(),
                 name: working_copy_entity.name.clone(),
                 branch: working_copy_entity.branch.clone(),
-                folder: working_copy_entity.path.to_string_lossy().replace('/', "\\"),
+                folder: copy_folder(working_copy_entity),
                 project_folder: project_entities.folder_of(&working_copy_entity.project),
+                databases: database_owners.take_for_copy(&copy_folder(working_copy_entity)),
                 site_url: site_entities
                     .for_folder(&working_copy_entity.path)
                     .map(|site_entity| site_entity.url.clone()),
@@ -400,8 +400,10 @@ impl BuildBoardAction {
                     });
                     in_copy || key_in(&[&session_entity.title]).as_ref() == Some(&gathered_card.key)
                 });
+                let databases = database_owners.take_for_card(&gathered_card);
                 card(
                     gathered_card,
+                    databases,
                     session_entity,
                     &project_entities,
                     &project_names,
@@ -411,7 +413,16 @@ impl BuildBoardAction {
             })
             .collect();
 
-        Ok(BoardEntity { cards, loose_copies })
+        Ok(BoardEntity {
+            cards,
+            loose_copies,
+            loose_databases: database_owners
+                .tickets
+                .into_iter()
+                .map(|(_, database_entity)| database_entity)
+                .collect(),
+            loose_test_databases: database_owners.loose_tests,
+        })
     }
 }
 
@@ -421,6 +432,121 @@ fn key_in(texts: &[&str]) -> Option<CardKey> {
         .iter()
         .find_map(|text| TicketKey::find_in(text))
         .map(|ticket_key| CardKey(ticket_key.0))
+}
+
+/// A working copy's folder as the board shows it, with Windows slashes.
+fn copy_folder(working_copy_entity: &WorkingCopyEntity) -> String {
+    working_copy_entity.path.to_string_lossy().replace('/', "\\")
+}
+
+/// The databases on the local servers sorted by whom they belong to, so each is handed out once.
+#[derive(Default)]
+struct DatabaseOwners {
+    copies: Vec<(String, DatabaseEntity)>,
+    tickets: Vec<(String, DatabaseEntity)>,
+    loose_tests: Vec<DatabaseEntity>,
+}
+
+impl DatabaseOwners {
+    /// Takes the databases of the working copy in this folder.
+    fn take_for_copy(&mut self, folder: &str) -> Vec<DatabaseEntity> {
+        let (taken, kept) = std::mem::take(&mut self.copies)
+            .into_iter()
+            .partition(|(copy_folder, _)| copy_folder == folder);
+        self.copies = kept;
+        taken.into_iter().map(|(_, database_entity)| database_entity).collect()
+    }
+
+    /// Takes the databases of a card: those of its working copy, and those named with its ticket's code.
+    fn take_for_card(&mut self, gathered_card: &Gathered) -> Vec<DatabaseEntity> {
+        let mut databases = gathered_card
+            .working_copy
+            .filter(|working_copy_entity| !working_copy_entity.is_main)
+            .map(|working_copy_entity| self.take_for_copy(&copy_folder(working_copy_entity)))
+            .unwrap_or_default();
+        let code = branch_code(&gathered_card.key.0);
+        let (taken, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.tickets)
+            .into_iter()
+            .partition(|(ticket_code, _)| *ticket_code == code);
+        self.tickets = kept;
+        databases.extend(taken.into_iter().map(|(_, database_entity)| database_entity));
+        databases
+    }
+}
+
+/// Reads the databases on the local servers and what every project folder and working copy names, and asks
+/// [`DatabaseOwnerPolicy`] whom each database belongs to. A failing server leaves the databases out.
+async fn database_owners(
+    project_entities: &ProjectEntityCollection,
+    working_copy_entities: &WorkingCopyEntityCollection,
+    database_repository: &dyn DatabaseRepository,
+) -> DatabaseOwners {
+    let project_folders: Vec<std::path::PathBuf> = project_entities
+        .0
+        .iter()
+        .map(|project_entity| project_entity.path.clone())
+        .collect();
+    let database_entities = database_repository
+        .on_servers(&project_folders)
+        .await
+        .unwrap_or_else(|error| skipped("databases", error, DatabaseEntityCollection(Vec::new())));
+    if database_entities.0.is_empty() {
+        return DatabaseOwners::default();
+    }
+
+    let mut project_names: Vec<DatabaseName> = Vec::new();
+    for project_folder in &project_folders {
+        match database_repository.named_in(project_folder).await {
+            Ok(folder_databases_entity) => project_names.extend(folder_databases_entity.names),
+            Err(error) => {
+                tracing::warn!(%error, "project databases not read");
+                return DatabaseOwners::default();
+            }
+        }
+    }
+
+    let mut copies: Vec<CopyDatabasesFactsObject> = Vec::new();
+    for working_copy_entity in working_copy_entities
+        .0
+        .iter()
+        .filter(|working_copy_entity| !working_copy_entity.is_main)
+    {
+        let names = match database_repository.named_in(&working_copy_entity.path).await {
+            Ok(folder_databases_entity) => folder_databases_entity.names,
+            Err(error) => {
+                tracing::warn!(%error, "working copy databases not read");
+                Vec::new()
+            }
+        };
+        let mut codes = vec![branch_code(&working_copy_entity.branch)];
+        codes.extend(names.iter().filter_map(|copy_name| {
+            project_names
+                .iter()
+                .filter_map(|project_name| copy_name.0.strip_prefix(project_name.0.as_str())?.strip_prefix('_'))
+                .min_by_key(|code| code.len())
+                .map(str::to_owned)
+        }));
+        copies.push(CopyDatabasesFactsObject {
+            folder: copy_folder(working_copy_entity),
+            names,
+            codes,
+        });
+    }
+
+    let mut database_owners = DatabaseOwners::default();
+    for database_entity in database_entities.0 {
+        match DatabaseOwnerPolicy.decide(DatabaseOwnerFactsObject {
+            name: &database_entity.name,
+            project_names: &project_names,
+            copies: &copies,
+        }) {
+            DatabaseOwnerEnum::Copy { folder } => database_owners.copies.push((folder, database_entity)),
+            DatabaseOwnerEnum::Ticket { code } => database_owners.tickets.push((code, database_entity)),
+            DatabaseOwnerEnum::LooseTest => database_owners.loose_tests.push(database_entity),
+            DatabaseOwnerEnum::Project | DatabaseOwnerEnum::Other => {}
+        }
+    }
+    database_owners
 }
 
 fn copy_facts(working_copy_entity: &WorkingCopyEntity) -> CopyFactsObject {
@@ -436,6 +562,7 @@ fn copy_facts(working_copy_entity: &WorkingCopyEntity) -> CopyFactsObject {
 
 fn card(
     gathered_card: Gathered,
+    databases: Vec<DatabaseEntity>,
     session_entity: Option<&SessionEntity>,
     project_entities: &ProjectEntityCollection,
     project_names: &[String],
@@ -555,12 +682,13 @@ fn card(
         column,
         state,
         copy: working_copy.map(|working_copy_entity| CardCopyEntity {
-            folder: working_copy_entity.path.to_string_lossy().replace('/', "\\"),
+            folder: copy_folder(working_copy_entity),
             is_main: working_copy_entity.is_main,
             site_url: site_entities
                 .for_folder(&working_copy_entity.path)
                 .map(|site_entity| site_entity.url.clone()),
         }),
+        databases,
         session: session_entity.map(|session_entity| CardSessionEntity {
             id: session_entity.id.clone(),
             title: session_entity.title.clone(),

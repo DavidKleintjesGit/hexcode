@@ -1,5 +1,6 @@
 use crate::board::entities::CardKey;
 use crate::board::policies::{CardTaskEnum, CleanUpItemEnum, SummonKindEnum, SummonOptionEnum};
+use crate::database::entities::DatabaseKey;
 
 /// A card's work to start a Claude session for, as the board sends it.
 #[laravel::input]
@@ -189,6 +190,26 @@ impl From<SessionOpeningInput> for SessionOpeningObject {
     fn from(input: SessionOpeningInput) -> Self {
         Self {
             prompt: input.prompt.filter(|prompt| !prompt.trim().is_empty()),
+        }
+    }
+}
+
+/// The loose databases chosen at the bottom of the board, each as `host:port/name`.
+#[laravel::input]
+#[validate(anyone)]
+pub struct LooseDatabaseCleanUpInput {
+    databases: Vec<String>,
+}
+
+/// The loose databases to remove.
+pub struct LooseDatabaseCleanUpObject {
+    pub databases: Vec<DatabaseKey>,
+}
+
+impl From<LooseDatabaseCleanUpInput> for LooseDatabaseCleanUpObject {
+    fn from(input: LooseDatabaseCleanUpInput) -> Self {
+        Self {
+            databases: input.databases.into_iter().map(DatabaseKey).collect(),
         }
     }
 }

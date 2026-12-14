@@ -4,6 +4,7 @@ use laravel::container::singleton;
 
 use crate::board::actions::BoardSourcesObject;
 use crate::board::repositories::BoardSnapshotRepository;
+use crate::database::repositories::DatabaseRepository;
 use crate::pull_request::repositories::PullRequestRepository;
 use crate::review::repositories::ReviewRoundRepository;
 use crate::session::repositories::SessionRepository;
@@ -20,6 +21,7 @@ pub struct BoardSources {
     session_repository: Inject<dyn SessionRepository>,
     site_repository: Inject<dyn SiteRepository>,
     review_round_repository: Inject<dyn ReviewRoundRepository>,
+    database_repository: Inject<dyn DatabaseRepository>,
 }
 
 #[singleton]
@@ -32,6 +34,7 @@ async fn board_sources() -> laravel::Result<BoardSources> {
         session_repository: laravel::resolve::<dyn SessionRepository>().await?,
         site_repository: laravel::resolve::<dyn SiteRepository>().await?,
         review_round_repository: laravel::resolve::<dyn ReviewRoundRepository>().await?,
+        database_repository: laravel::resolve::<dyn DatabaseRepository>().await?,
     })
 }
 
@@ -45,6 +48,7 @@ impl BoardSources {
             session_repository: &*self.session_repository,
             site_repository: &*self.site_repository,
             review_round_repository: &*self.review_round_repository,
+            database_repository: &*self.database_repository,
         }
     }
 }

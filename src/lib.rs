@@ -3,6 +3,7 @@ pub mod archive;
 pub mod board;
 pub mod config;
 mod console;
+pub mod database;
 pub mod desktop;
 pub mod disk;
 pub mod events;

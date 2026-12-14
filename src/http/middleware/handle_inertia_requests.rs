@@ -5,6 +5,7 @@ use crate::archive::repositories::ArchiveRepository;
 use crate::board::actions::{BoardSourcesObject, ListSourcesAction, ShowBoardPageAction};
 use crate::board::entities::FetchView;
 use crate::board::repositories::BoardSnapshotRepository;
+use crate::database::repositories::DatabaseRepository;
 use crate::pull_request::repositories::PullRequestRepository;
 use crate::review::repositories::ReviewRoundRepository;
 use crate::session::repositories::SessionRepository;
@@ -27,6 +28,7 @@ impl inertia::Middleware for HandleInertiaRequests {
         let archive_repository = laravel::resolve::<dyn ArchiveRepository>().await?;
         let site_repository = laravel::resolve::<dyn SiteRepository>().await?;
         let review_round_repository = laravel::resolve::<dyn ReviewRoundRepository>().await?;
+        let database_repository = laravel::resolve::<dyn DatabaseRepository>().await?;
         let now = laravel::now();
 
         let source_entities = ListSourcesAction.handle(
@@ -45,6 +47,7 @@ impl inertia::Middleware for HandleInertiaRequests {
                     session_repository: &*session_repository,
                     site_repository: &*site_repository,
                     review_round_repository: &*review_round_repository,
+                    database_repository: &*database_repository,
                 },
                 &*archive_repository,
             )

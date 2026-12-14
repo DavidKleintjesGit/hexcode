@@ -7,6 +7,7 @@ use crate::board::policies::{
     CardTaskEnum, CleanUpItemDecisionEnum, CleanUpItemEnum, CleanUpItemFactsObject, CleanUpItemPolicy, ReviewRoundEnum,
     SummonKindEnum, SummonOptionDecisionEnum, SummonOptionEnum,
 };
+use crate::database::entities::{DatabaseEntity, DatabaseKey, DatabaseServer};
 use crate::labels::age_label;
 use crate::pull_request::entities::PullRequestId;
 use crate::session::entities::SessionId;
@@ -47,6 +48,8 @@ pub struct CardEntity {
     pub copy: Option<CardCopyEntity>,
     /// The project's own folder, when the card's project is known.
     pub project_folder: Option<String>,
+    /// The databases of the card's working copy, and those named with its ticket's code.
+    pub databases: Vec<DatabaseEntity>,
     pub session: Option<CardSessionEntity>,
     pub ticket_url: Option<String>,
     pub priority: Option<TicketPriorityEnum>,
@@ -67,12 +70,32 @@ pub struct LooseCopyEntity {
     pub project_folder: Option<String>,
     /// The address Herd serves the working copy at, when it has a site.
     pub site_url: Option<String>,
+    /// The databases the working copy names or names with its code.
+    pub databases: Vec<DatabaseEntity>,
     pub state: CardStateDecisionObject,
 }
 
 pub struct BoardEntity {
     pub cards: Vec<CardEntity>,
     pub loose_copies: Vec<LooseCopyEntity>,
+    /// Databases named with a ticket's code whose working copy and card are gone.
+    pub loose_databases: Vec<DatabaseEntity>,
+    /// Test databases of no project and no working copy.
+    pub loose_test_databases: Vec<DatabaseEntity>,
+}
+
+/// A database of no working copy and no card, at the bottom of the board.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LooseDatabaseView {
+    pub key: String,
+    pub name: String,
+    pub server: String,
+    pub megabytes: u64,
+    /// Whether it is a test database rather than one named with a ticket's code.
+    pub test: bool,
+    /// Whether it is chosen when the board opens.
+    pub chosen: bool,
 }
 
 #[derive(Serialize)]
@@ -481,6 +504,7 @@ impl LooseCopyEntity {
             &self.branch,
             true,
             true,
+            &self.databases,
         )
     }
 
@@ -561,6 +585,50 @@ impl BoardEntity {
             .iter()
             .filter(|card_entity| card_entity.waits_on_me() && !card_archive_entities.is_archived(&card_entity.key))
             .count()
+    }
+
+    /// The loose databases, those with a ticket's code first and chosen, then the loose test databases.
+    pub fn loose_databases_view(&self) -> Vec<LooseDatabaseView> {
+        let view = |database_entity: &DatabaseEntity, test: bool| LooseDatabaseView {
+            key: database_entity.key().0,
+            name: database_entity.name.0.clone(),
+            server: database_entity.server.address(),
+            megabytes: database_entity.megabytes,
+            test,
+            chosen: !test,
+        };
+        self.loose_databases
+            .iter()
+            .map(|database_entity| view(database_entity, false))
+            .chain(
+                self.loose_test_databases
+                    .iter()
+                    .map(|database_entity| view(database_entity, true)),
+            )
+            .collect()
+    }
+
+    /// The Claude session that drops these loose databases; `None` when nothing is chosen or a chosen
+    /// database is not one of the board's loose databases.
+    pub fn loose_database_clean_up_launch_view(&self, chosen: &[DatabaseKey]) -> Option<ClaudeLaunchView> {
+        let loose: Vec<&DatabaseEntity> = self.loose_databases.iter().chain(&self.loose_test_databases).collect();
+        let databases: Vec<DatabaseEntity> = chosen
+            .iter()
+            .map(|database_key| {
+                loose
+                    .iter()
+                    .find(|database_entity| database_entity.key() == *database_key)
+                    .map(|database_entity| (*database_entity).clone())
+            })
+            .collect::<Option<_>>()?;
+        if databases.is_empty() {
+            return None;
+        }
+        let prompt = format!(
+            "Ruim precies deze losse databases op, en niets anders:\n- {}\n\nGeen werkkopie gebruikt ze nog. Noem eerst per database de tabellen en hun aantal rijen, en vraag of hij weg mag.",
+            databases_instruction(&databases)
+        );
+        Some(ClaudeLaunchView::new(prompt, None, None))
     }
 
     pub fn loose_copies_view(&self) -> Vec<LooseCopyView> {
@@ -732,6 +800,7 @@ fn clean_up_item_views(
     branch: &str,
     branch_on_disk: bool,
     branch_can_be_on_remote: bool,
+    databases: &[DatabaseEntity],
 ) -> Vec<CleanUpItemView> {
     let count = |pick: fn(&CardCheckEnum) -> Option<u32>| checks.iter().find_map(pick).unwrap_or(0);
     let changed_files = count(|check| match check {
@@ -790,6 +859,14 @@ fn clean_up_item_views(
             "Branch op Bitbucket",
             format!("origin/{branch}"),
             format!("de branch {branch} op origin"),
+        ));
+    }
+    if !databases.is_empty() {
+        found.push((
+            CleanUpItemEnum::Databases,
+            if databases.len() == 1 { "Database" } else { "Databases" },
+            databases_summary(databases),
+            databases_instruction(databases),
         ));
     }
 
@@ -929,6 +1006,7 @@ impl CardEntity {
             &self.branch,
             branch_on_disk,
             self.pull_request_url.is_some() || branch_on_disk,
+            &self.databases,
         )
     }
 
@@ -994,4 +1072,40 @@ impl CardEntity {
         );
         ClaudeLaunchView::new(prompt, self.project_folder.as_deref(), Some(CardTaskEnum::CleanUp))
     }
+}
+
+/// The databases in a line: one by name, more by their number, each with the space they take together.
+fn databases_summary(databases: &[DatabaseEntity]) -> String {
+    let megabytes: u64 = databases.iter().map(|database_entity| database_entity.megabytes).sum();
+    match databases {
+        [database_entity] => format!("{} · {megabytes} MB", database_entity.name.0),
+        _ => format!("{} databases · {megabytes} MB", databases.len()),
+    }
+}
+
+/// The clean-up instruction for databases: every name, per server, dropped one by one.
+pub fn databases_instruction(databases: &[DatabaseEntity]) -> String {
+    let mut servers: Vec<&DatabaseServer> = databases
+        .iter()
+        .map(|database_entity| &database_entity.server)
+        .collect();
+    servers.sort();
+    servers.dedup();
+    servers
+        .into_iter()
+        .map(|server| {
+            let names: Vec<String> = databases
+                .iter()
+                .filter(|database_entity| &database_entity.server == server)
+                .map(|database_entity| format!("`{}`", database_entity.name.0))
+                .collect();
+            format!(
+                "de {} op {}: {} (DROP DATABASE per naam; de inloggegevens staan in de .env van het project)",
+                if names.len() == 1 { "database" } else { "databases" },
+                server.address(),
+                names.join(", ")
+            )
+        })
+        .collect::<Vec<String>>()
+        .join("; ")
 }

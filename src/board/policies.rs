@@ -856,6 +856,7 @@ pub enum CleanUpItemEnum {
     Site,
     LocalBranch,
     RemoteBranch,
+    Databases,
 }
 
 /// What is known about one thing a clean-up can remove.
@@ -935,7 +936,7 @@ impl CleanUpItemPolicy {
                 None => CleanUpItemDecisionEnum::Safe,
             },
             CleanUpItemEnum::RemoteBranch if facts.pull_request_open => CleanUpItemDecisionEnum::PullRequestOpen,
-            CleanUpItemEnum::RemoteBranch => match facts.merged_into {
+            CleanUpItemEnum::RemoteBranch | CleanUpItemEnum::Databases => match facts.merged_into {
                 Some(target) => CleanUpItemDecisionEnum::Merged { target },
                 None => CleanUpItemDecisionEnum::NotMerged,
             },

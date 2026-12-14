@@ -81,6 +81,19 @@ export interface Card {
     signals: Signal[];
 }
 
+/** A database of no working copy and no card on the board. */
+export interface LooseDatabase {
+    /** The database with its server, as `host:port/name`. */
+    key: string;
+    name: string;
+    server: string;
+    megabytes: number;
+    /** Whether it is a test database rather than one named with a ticket's code. */
+    test: boolean;
+    /** Whether it is chosen when the board opens. */
+    chosen: boolean;
+}
+
 export interface LooseCopy {
     project: string;
     name: string;

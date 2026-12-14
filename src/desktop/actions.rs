@@ -10,7 +10,7 @@ use crate::board::entities::{
 };
 use crate::desktop::objects::{
     BundledCleanUpObject, BundledCleanUpPageObject, ClaudeStartObject, CleanUpObject, LooseCopyCleanUpObject,
-    LooseCopyObject, SessionOpeningObject, SummonObject,
+    LooseCopyObject, LooseDatabaseCleanUpObject, SessionOpeningObject, SummonObject,
 };
 use crate::desktop::repositories::DesktopRepository;
 use crate::session::entities::SessionId;
@@ -140,6 +140,31 @@ impl StartLooseCopyCleanUpAction {
                     .url,
             )
             .await
+    }
+}
+
+/// Starts a new Claude Desktop session that drops the chosen loose databases, with its prompt unsent. Only
+/// databases the board lists as loose can be chosen.
+pub struct StartLooseDatabaseCleanUpAction {
+    pub loose_database_clean_up_object: LooseDatabaseCleanUpObject,
+    pub now: Timestamp,
+}
+
+impl StartLooseDatabaseCleanUpAction {
+    /// # Errors
+    ///
+    /// Returns a 404 when nothing is chosen or a chosen database is not a loose database on the board, and
+    /// an error when the board cannot be built or the link cannot be handed to Windows.
+    pub async fn handle(
+        self,
+        board_sources: BoardSourcesObject<'_>,
+        desktop_repository: &dyn DesktopRepository,
+    ) -> laravel::Result<()> {
+        let board_entity = ShowBoardAction { now: self.now }.handle(board_sources).await?;
+        let launch_view = board_entity
+            .loose_database_clean_up_launch_view(&self.loose_database_clean_up_object.databases)
+            .ok_or_else(|| laravel::abort(404))?;
+        desktop_repository.open_claude_link(&launch_view.url).await
     }
 }
 
