@@ -93,7 +93,7 @@ fn carries_code(name: &str, code: &str) -> bool {
             .any(|(position, needle)| position > 0 && is_test_suffix(&name[position + needle.len()..]))
 }
 
-/// The ticket code a database name ends with, such as `ql_175` in `ql_175_2`: letters, `_` and a number,
+/// The ticket code a database name ends with, such as `ql_175` in `ql_175_2`: letters, `_` and a number of at least two digits,
 /// followed only by parallel-test suffixes.
 fn ticket_code(rest: &str) -> Option<String> {
     let (letters, after_letters) = rest.split_once('_')?;
@@ -101,7 +101,7 @@ fn ticket_code(rest: &str) -> Option<String> {
         return None;
     }
     let digits = after_letters.chars().take_while(char::is_ascii_digit).count();
-    if digits == 0 || !is_test_suffix(&after_letters[digits..]) {
+    if digits < 2 || !is_test_suffix(&after_letters[digits..]) {
         return None;
     }
     Some(format!("{letters}_{}", &after_letters[..digits]))
