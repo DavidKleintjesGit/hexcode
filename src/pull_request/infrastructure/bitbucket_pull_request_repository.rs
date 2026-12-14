@@ -197,12 +197,27 @@ impl PullRequestRepository for BitbucketPullRequestRepository {
             .collect();
 
         let answers = task::map(in_workspace, REPOSITORIES_AT_ONCE, async |repository_slug| {
-            let raw_pull_requests = cache::remember(
-                &format!("bitbucket:{}:{}", repository_slug.workspace, repository_slug.slug),
-                5.minutes(),
-                async || pull_requests_of(&repository_slug, merged_since, email, token).await,
-            )
-            .await?;
+            let cache_key = format!("bitbucket:{}:{}", repository_slug.workspace, repository_slug.slug);
+            let last_known_key = format!("{cache_key}:last-known");
+            // A request that fails falls back to the last answer Bitbucket gave, so one slow repository
+            // leaves the pull requests on the board.
+            let raw_pull_requests = match cache::remember(&cache_key, 5.minutes(), async || {
+                pull_requests_of(&repository_slug, merged_since, email, token).await
+            })
+            .await
+            {
+                Ok(raw_pull_requests) => {
+                    cache::put(&last_known_key, &raw_pull_requests, 7.days()).await?;
+                    raw_pull_requests
+                }
+                Err(error) => match cache::get::<Vec<RawPullRequest>>(&last_known_key).await? {
+                    Some(raw_pull_requests) => {
+                        tracing::warn!(repository = %repository_slug.slug, %error, "pull requests kept from the last answer");
+                        raw_pull_requests
+                    }
+                    None => return Err(error),
+                },
+            };
             Ok::<_, laravel::Error>((repository_slug, raw_pull_requests))
         })
         .await?;
