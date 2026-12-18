@@ -285,6 +285,7 @@ impl UsageLimitEntity {
                 token_label(total),
                 percent.round()
             ),
+            (Some(_), _) => format!("gebruikt sinds de reset om {}", clock_label(self.window_start)),
             _ if self.name == "Week" => "gebruikt in de laatste 7 dagen".to_owned(),
             _ => "gebruikt in de laatste 5 uur".to_owned(),
         };
