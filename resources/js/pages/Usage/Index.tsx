@@ -1,15 +1,9 @@
-import { useForm } from '@inertiajs/react';
-import { useState } from 'react';
-
 import UsageMeter, { shareColours } from '@/components/UsageMeter';
 import UsageWeekChart from '@/components/UsageWeekChart';
-import WorkDialog from '@/components/WorkDialog';
 import AppLayout from '@/layouts/AppLayout';
 import type { Usage, UsageShare } from '@/types/concept';
 
 export default function Index({ usage }: { usage: Usage }) {
-    const [measuring, setMeasuring] = useState(false);
-
     return (
         <AppLayout title="Verbruik" width="normal">
             <div className="flex flex-col gap-5 pb-16">
@@ -28,13 +22,6 @@ export default function Index({ usage }: { usage: Usage }) {
                             )}
                         </p>
                     </div>
-                    <button
-                        type="button"
-                        onClick={() => setMeasuring(true)}
-                        className="h-9 rounded-[10px] border border-line bg-panel px-3 text-[13px] font-semibold hover:bg-soft md:ml-auto"
-                    >
-                        Percentage invullen
-                    </button>
                 </header>
 
                 <div className="grid gap-3.5 lg:grid-cols-2">
@@ -62,7 +49,6 @@ export default function Index({ usage }: { usage: Usage }) {
                     </section>
                 </div>
             </div>
-            {measuring && <MeasurementForm usage={usage} onClose={() => setMeasuring(false)} />}
         </AppLayout>
     );
 }
@@ -89,97 +75,5 @@ function ShareList({ shares, swatches = false }: { shares: UsageShare[]; swatche
                 </li>
             ))}
         </ul>
-    );
-}
-
-function MeasurementForm({ usage, onClose }: { usage: Usage; onClose: () => void }) {
-    const form = useForm({
-        week_percent: '',
-        week_resets_at: usage.weekResetsAtDefault,
-        five_hour_percent: '',
-        five_hour_resets_at: '',
-    });
-    const field = 'rounded-lg border border-line bg-work px-3 py-2';
-
-    return (
-        <WorkDialog title="Percentage invullen" onClose={onClose}>
-            <form
-                className="grid gap-4"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    form.transform((data) => ({
-                        ...data,
-                        week_percent: Number(data.week_percent),
-                        five_hour_percent: Number(data.five_hour_percent),
-                    }));
-                    form.post('/verbruiksmetingen', { preserveScroll: true, onSuccess: onClose });
-                }}
-            >
-                <p className="text-sm text-muted">Claude › Instellingen › Gebruik</p>
-                <fieldset className="grid grid-cols-2 gap-3">
-                    <legend className="mb-1 text-sm font-semibold">5 uur</legend>
-                    <label className="grid gap-1.5 text-sm">
-                        Gebruikt (%)
-                        <input
-                            type="number"
-                            min={0}
-                            max={100}
-                            step="any"
-                            required
-                            value={form.data.five_hour_percent}
-                            onChange={(event) => form.setData('five_hour_percent', event.target.value)}
-                            className={field}
-                        />
-                    </label>
-                    <label className="grid gap-1.5 text-sm">
-                        Reset om
-                        <input
-                            type="time"
-                            required
-                            value={form.data.five_hour_resets_at}
-                            onChange={(event) => form.setData('five_hour_resets_at', event.target.value)}
-                            className={field}
-                        />
-                    </label>
-                </fieldset>
-                <fieldset className="grid grid-cols-2 gap-3">
-                    <legend className="mb-1 text-sm font-semibold">Week</legend>
-                    <label className="grid gap-1.5 text-sm">
-                        Gebruikt (%)
-                        <input
-                            type="number"
-                            min={0}
-                            max={100}
-                            step="any"
-                            required
-                            value={form.data.week_percent}
-                            onChange={(event) => form.setData('week_percent', event.target.value)}
-                            className={field}
-                        />
-                    </label>
-                    <label className="grid gap-1.5 text-sm">
-                        Reset op
-                        <input
-                            type="datetime-local"
-                            required
-                            value={form.data.week_resets_at}
-                            onChange={(event) => form.setData('week_resets_at', event.target.value)}
-                            className={field}
-                        />
-                    </label>
-                </fieldset>
-                {Object.values(form.errors).map((error) => (
-                    <p key={error} role="alert" className="text-sm text-red">
-                        {error}
-                    </p>
-                ))}
-                <button
-                    disabled={form.processing}
-                    className="justify-self-end rounded-lg border border-accent-line bg-soft px-4 py-2 text-sm font-semibold text-accent-ink disabled:opacity-50"
-                >
-                    Opslaan
-                </button>
-            </form>
-        </WorkDialog>
     );
 }

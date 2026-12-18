@@ -3,6 +3,5 @@
 pub mod actions;
 pub mod entities;
 pub mod infrastructure;
-pub mod objects;
 pub mod policies;
 pub mod repositories;

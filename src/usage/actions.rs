@@ -1,14 +1,12 @@
 use std::path::{Component, Path};
 
-use laravel::time::{SignedDuration, Timestamp, tz};
-use laravel::validation::InvalidInput;
+use laravel::time::{SignedDuration, Timestamp};
 
 use crate::personal_work::PersonalWork;
 use crate::ticket::entities::TicketKey;
 use crate::usage::entities::{
     ClaudeRateLimitEntity, TokenRecordEntity, UsageLimitEntity, UsageMeasurementEntity, UsageOverviewEntity, tally,
 };
-use crate::usage::objects::UsageMeasurementObject;
 use crate::usage::policies::{
     UsageEstimateFactsObject, UsageEstimatePolicy, UsagePaceFactsObject, UsagePacePolicy, UsageReadingEnum,
     UsageReadingFactsObject, UsageReadingObject, UsageReadingPolicy, UsageSampleObject,
@@ -208,66 +206,6 @@ impl TakeClaudeRateLimitAction {
             })
             .await?;
         Ok(())
-    }
-}
-
-/// Stores one reading of Claude's usage screen, with the tokens counted in both windows at this moment.
-pub struct RecordUsageMeasurementAction {
-    pub usage_measurement_object: UsageMeasurementObject,
-    pub now: Timestamp,
-}
-
-impl RecordUsageMeasurementAction {
-    /// # Errors
-    ///
-    /// Returns an error when a reset moment is not a valid date or time, or the logs or measurements cannot be
-    /// read or written.
-    pub async fn handle(
-        self,
-        usage_measurement_repository: &dyn UsageMeasurementRepository,
-        token_log_repository: &dyn TokenLogRepository,
-    ) -> laravel::Result<UsageMeasurementEntity> {
-        let zone = tz::TimeZone::system();
-        let week_resets_at = self
-            .usage_measurement_object
-            .week_resets_at
-            .and_then(|moment| moment.to_zoned_datetime(zone.clone()).ok())
-            .map(|zoned| zoned.timestamp())
-            .ok_or_else(|| InvalidInput::new().with("week_resets_at", "Vul een datum en tijd in."))?;
-        let five_hour_resets_at = self
-            .usage_measurement_object
-            .five_hour_resets_at
-            .and_then(|time| {
-                let today = self
-                    .now
-                    .to_zoned_datetime(zone.clone())
-                    .date()
-                    .to_datetime(time)
-                    .to_zoned_datetime(zone.clone())
-                    .ok()?;
-                let moment = today.timestamp();
-                Some(if moment <= self.now {
-                    moment.checked_add(SignedDuration::from_hours(24)).ok()?
-                } else {
-                    moment
-                })
-            })
-            .ok_or_else(|| InvalidInput::new().with("five_hour_resets_at", "Vul een tijd in."))?;
-
-        let week_start = minus(week_resets_at, WEEK);
-        let five_hour_start = minus(five_hour_resets_at, FIVE_HOURS);
-        let records = token_log_repository.since(week_start.min(five_hour_start)).await?;
-        usage_measurement_repository
-            .create(UsageCountObject {
-                taken_at: self.now,
-                week_percent: self.usage_measurement_object.week_percent,
-                five_hour_percent: self.usage_measurement_object.five_hour_percent,
-                week_resets_at,
-                five_hour_resets_at,
-                week_tokens: records.total_between(week_start, self.now),
-                five_hour_tokens: records.total_between(five_hour_start, self.now),
-            })
-            .await
     }
 }
 

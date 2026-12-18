@@ -7,7 +7,7 @@ use crate::http::handlers::{
     sessions, settings, spellbook, summons,
 };
 use crate::http::handlers::{personal_projects, personal_tasks, project_folder_choices, session_tasks};
-use crate::http::handlers::{usage, usage_measurements, usage_summaries};
+use crate::http::handlers::{usage, usage_summaries};
 
 pub fn routes(route: &mut Router) {
     route.get("/", board::index);
@@ -21,7 +21,6 @@ pub fn routes(route: &mut Router) {
     route.post("/gebundelde-opruimingen", bundled_clean_ups::store);
     route.get("/sessies", sessions::index);
     route.get("/verbruik", usage::index);
-    route.post("/verbruiksmetingen", usage_measurements::store);
     route.get("/verbruiksoverzichten", usage_summaries::index);
     route.get("/projectmapkeuzes/create", project_folder_choices::create);
     route.get("/eigen-projecten/voorvertoning", personal_projects::show);

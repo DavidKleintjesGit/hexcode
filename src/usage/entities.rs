@@ -170,8 +170,6 @@ pub struct UsageView {
     pub tickets: Vec<UsageShareView>,
     pub models: Vec<UsageShareView>,
     pub week_chart: UsageWeekChartView,
-    /// The value of the form's week reset field, a week after the last known reset.
-    pub week_resets_at_default: String,
 }
 
 /// The two meters in the sidebar.
@@ -203,20 +201,6 @@ impl UsageOverviewEntity {
             tickets: shares(&self.tickets, share_base).into_iter().take(5).collect(),
             models: shares(&self.models, self.week.used.max(1)),
             week_chart: self.week_chart(),
-            week_resets_at_default: self
-                .week
-                .window_end
-                .map(|end| {
-                    let end = if end <= self.now {
-                        end.checked_add(SignedDuration::from_hours(24 * 7)).unwrap_or(end)
-                    } else {
-                        end
-                    };
-                    end.to_zoned_datetime(tz::TimeZone::system())
-                        .strftime("%Y-%m-%dT%H:%M")
-                        .to_string()
-                })
-                .unwrap_or_default(),
         }
     }
 
@@ -354,7 +338,7 @@ impl UsageLimitEntity {
         };
         let pace_label = match self.pace.pace {
             UsagePaceEnum::Unknown => match self.estimate.total {
-                None => "Vul je percentage in voor een schatting".to_owned(),
+                None => "Nog geen meting van Claude".to_owned(),
                 Some(_) => "Geen meting voor dit venster".to_owned(),
             },
             UsagePaceEnum::Calm | UsagePaceEnum::Tight => format!(

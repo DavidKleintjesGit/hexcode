@@ -318,7 +318,6 @@ export interface Usage {
     tickets: UsageShare[];
     models: UsageShare[];
     weekChart: UsageWeekChart;
-    weekResetsAtDefault: string;
 }
 
 /** The two meters in the sidebar; mirrors `UsageSummaryView`. */
