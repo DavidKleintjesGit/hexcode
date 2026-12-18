@@ -3,6 +3,7 @@ use laravel::time::Timestamp;
 
 use crate::usage::entities::{
     ClaudeRateLimitEntity, TokenRecordEntityCollection, UsageMeasurementEntity, UsageMeasurementEntityCollection,
+    UsageShareEntity, UsageWeekEntity, UsageWeekEntityCollection,
 };
 
 /// One measurement: what Claude reported and what was counted in the logs at that moment.
@@ -51,4 +52,38 @@ pub trait TokenLogRepository: Send + Sync {
     ///
     /// Returns an error when the log folder exists but cannot be read.
     async fn since(&self, since: Timestamp) -> laravel::Result<TokenRecordEntityCollection>;
+}
+
+/// The summary of one finished week, from reset to reset.
+pub struct UsageWeekObject {
+    pub start: Timestamp,
+    pub end: Timestamp,
+    pub tokens: u64,
+    /// The share of the limit Claude last reported for this week; `None` when it was not measured.
+    pub final_percent: Option<f64>,
+    pub projects: Vec<UsageShareEntity>,
+    pub tickets: Vec<UsageShareEntity>,
+    pub models: Vec<UsageShareEntity>,
+    pub busiest_start: Option<Timestamp>,
+    pub busiest_tokens: u64,
+    pub busiest_projects: Vec<UsageShareEntity>,
+    /// The tokens used since the start, counted up every hour until the end.
+    pub timeline: Vec<(Timestamp, u64)>,
+}
+
+#[async_trait]
+pub trait UsageWeekRepository: Send + Sync {
+    /// Every stored week, newest first.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the stored weeks cannot be read.
+    async fn all(&self) -> laravel::Result<UsageWeekEntityCollection>;
+
+    /// Stores the summary of a finished week.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the weeks cannot be read or written.
+    async fn create(&self, usage_week_object: UsageWeekObject) -> laravel::Result<UsageWeekEntity>;
 }

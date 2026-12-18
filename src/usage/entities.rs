@@ -68,10 +68,30 @@ pub struct UsageLimitEntity {
 }
 
 /// A share of the week's tokens, by project, ticket or model.
+#[derive(Clone)]
 pub struct UsageShareEntity {
     pub name: String,
     pub tokens: u64,
 }
+
+/// One finished week, from reset to reset, as it was stored.
+pub struct UsageWeekEntity {
+    pub start: Timestamp,
+    pub end: Timestamp,
+    pub tokens: u64,
+    /// The share of the limit Claude last reported for this week; `None` when it was not measured.
+    pub final_percent: Option<f64>,
+    pub projects: Vec<UsageShareEntity>,
+    pub tickets: Vec<UsageShareEntity>,
+    pub models: Vec<UsageShareEntity>,
+    pub busiest_start: Option<Timestamp>,
+    pub busiest_tokens: u64,
+    pub busiest_projects: Vec<UsageShareEntity>,
+    /// The tokens used since the start, counted up every hour until the end.
+    pub timeline: Vec<(Timestamp, u64)>,
+}
+
+pub struct UsageWeekEntityCollection(pub Vec<UsageWeekEntity>);
 
 /// Everything the usage page shows.
 pub struct UsageOverviewEntity {
@@ -90,6 +110,10 @@ pub struct UsageOverviewEntity {
     pub timeline: Vec<(Timestamp, u64)>,
     /// The project of each five-hour token, for the colours of the five-hour bar.
     pub five_hour_projects: Vec<UsageShareEntity>,
+    /// The finished weeks before the running one, newest first.
+    pub weeks: Vec<UsageWeekEntity>,
+    /// The index in `weeks` of the week to show; `None` shows the running week.
+    pub chosen_week: Option<usize>,
 }
 
 #[derive(Serialize)]
@@ -142,7 +166,11 @@ pub struct UsageChartTickView {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageWeekChartView {
+    pub title: String,
     pub used: Vec<UsageChartPointView>,
+    /// The week before, on the same scale; empty when it is not known.
+    pub previous: Vec<UsageChartPointView>,
+    pub previous_label: String,
     pub now: UsageChartPointView,
     pub now_label: String,
     /// Where the limit sits; `None` without an estimated total.
@@ -158,9 +186,26 @@ pub struct UsageWeekChartView {
     pub ticks: Vec<UsageChartTickView>,
 }
 
+/// One week in the strip of weeks above the usage page.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageWeekBarView {
+    pub weeks_back: usize,
+    pub label: String,
+    pub tokens_label: String,
+    /// The height of the bar, from 0 to 100.
+    pub height: f64,
+    pub chosen: bool,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageView {
+    pub week_label: String,
+    pub older: Option<usize>,
+    pub newer: Option<usize>,
+    pub strip: Vec<UsageWeekBarView>,
+    pub past: bool,
     pub measured_label: String,
     pub confidence_label: &'static str,
     pub reliable: bool,
@@ -186,9 +231,63 @@ pub struct UsageSummaryView {
 
 impl UsageOverviewEntity {
     pub fn to_view(&self) -> UsageView {
+        let chosen = self.chosen_week.map(|index| index + 1).unwrap_or(0);
+        let strip_weeks: Vec<(usize, Timestamp, u64)> = self
+            .weeks
+            .iter()
+            .enumerate()
+            .take(7)
+            .map(|(index, week)| (index + 1, week.start, week.tokens))
+            .rev()
+            .chain(std::iter::once((0, self.week.window_start, self.week.used)))
+            .collect();
+        let highest = strip_weeks
+            .iter()
+            .map(|(_, _, tokens)| *tokens)
+            .max()
+            .unwrap_or(0)
+            .max(1);
+        let strip = strip_weeks
+            .iter()
+            .map(|(weeks_back, start, tokens)| UsageWeekBarView {
+                weeks_back: *weeks_back,
+                label: format!("wk {}", week_number(*start)),
+                tokens_label: token_label(*tokens),
+                height: (*tokens as f64 / highest as f64 * 100.0).max(4.0),
+                chosen: *weeks_back == chosen,
+            })
+            .collect();
+        let older = (chosen < self.weeks.len()).then_some(chosen + 1);
+        let newer = chosen.checked_sub(1);
+
+        if let Some(index) = self.chosen_week {
+            let week = &self.weeks[index];
+            let previous = self.weeks.get(index + 1);
+            return UsageView {
+                week_label: week_label(week.start, week.end),
+                older,
+                newer,
+                strip,
+                past: true,
+                ..self.past_view(week, previous)
+            };
+        }
+
         let week_total = self.week.estimate.total;
         let share_base = week_total.unwrap_or(self.week.used).max(1);
+        let end = self.week.window_end.unwrap_or_else(|| {
+            self.week
+                .window_start
+                .checked_add(SignedDuration::from_hours(24 * 7))
+                .unwrap_or(self.now)
+        });
+        let total = week_total.filter(|_| self.week.window_end.is_some());
         UsageView {
+            week_label: week_label(self.week.window_start, end),
+            older,
+            newer,
+            strip,
+            past: false,
             measured_label: match self.last_measured_at {
                 Some(last) => format!("{} metingen · laatst {}", self.measurement_count, clock_label(last)),
                 None => "Nog geen meting".to_owned(),
@@ -200,85 +299,124 @@ impl UsageOverviewEntity {
             projects: shares(&self.projects, share_base),
             tickets: shares(&self.tickets, share_base).into_iter().take(5).collect(),
             models: shares(&self.models, self.week.used.max(1)),
-            week_chart: self.week_chart(),
+            week_chart: week_chart(WeekChartFacts {
+                title: "Deze week".to_owned(),
+                start: self.week.window_start,
+                end,
+                timeline: &self.timeline,
+                used: self.week.used,
+                at: self.now,
+                at_label: format!("nu {}", token_label(self.week.used)),
+                total,
+                projected: total
+                    .zip(self.week.pace.projected_share)
+                    .map(|(total, share)| (share * total as f64) as u64),
+                previous: self.weeks.first(),
+            }),
         }
     }
 
-    fn week_chart(&self) -> UsageWeekChartView {
-        let start = self.week.window_start;
-        let end = self.week.window_end.unwrap_or_else(|| {
-            start
-                .checked_add(SignedDuration::from_hours(24 * 7))
-                .unwrap_or(self.now)
-        });
-        let span = end.duration_since(start).as_secs_f64().max(1.0);
-        let x_of = |moment: Timestamp| (moment.duration_since(start).as_secs_f64() / span * 100.0).clamp(0.0, 100.0);
-        let total = self.week.estimate.total.filter(|_| self.week.window_end.is_some());
-        let projected = total
-            .zip(self.week.pace.projected_share)
-            .map(|(total, share)| (share * total as f64) as u64);
-        let top = [Some(self.week.used), total, projected]
-            .into_iter()
-            .flatten()
-            .max()
-            .unwrap_or(0)
-            .max(1) as f64
-            * 1.12;
-        let y_of = |tokens: u64| tokens as f64 / top * 100.0;
-        let now = UsageChartPointView {
-            x: x_of(self.now),
-            y: y_of(self.week.used),
-        };
-        let even_now = total.map(|total| (total as f64 * now.x / 100.0) as u64);
-
-        let zone = tz::TimeZone::system();
-        let mut ticks = Vec::new();
-        let mut day = local_date(start);
-        while let Ok(next) = day.tomorrow() {
-            day = next;
-            let Ok(midnight) = day.to_zoned_datetime(zone.clone()) else {
-                break;
-            };
-            let midnight = midnight.timestamp();
-            if midnight >= end {
-                break;
-            }
-            ticks.push(UsageChartTickView {
-                x: x_of(midnight),
-                label: weekday_label(day.weekday()),
+    fn past_view(&self, week: &UsageWeekEntity, previous: Option<&UsageWeekEntity>) -> UsageView {
+        let total = week
+            .final_percent
+            .filter(|percent| *percent > 0.0)
+            .map(|percent| (week.tokens as f64 / (percent / 100.0)) as u64);
+        let share_base = total.unwrap_or(week.tokens).max(1);
+        let delta_label = previous
+            .filter(|previous| previous.tokens > 0)
+            .map_or_else(String::new, |previous| {
+                let change = (week.tokens as f64 / previous.tokens as f64 - 1.0) * 100.0;
+                format!(
+                    " · {}{}% t.o.v. wk {}",
+                    if change >= 0.0 { "+" } else { "−" },
+                    change.abs().round(),
+                    week_number(previous.start)
+                )
             });
-        }
-
-        UsageWeekChartView {
-            used: self
-                .timeline
+        let segments = |projects: &[UsageShareEntity], base: u64| -> Vec<UsageSegmentView> {
+            projects
                 .iter()
-                .map(|(moment, tokens)| UsageChartPointView {
-                    x: x_of(*moment),
-                    y: y_of(*tokens),
+                .enumerate()
+                .map(|(index, project)| UsageSegmentView {
+                    name: format!("{} {}", project.name, token_label(project.tokens)),
+                    width: project.tokens as f64 / base.max(1) as f64 * 100.0,
+                    tone: index.min(4),
                 })
-                .collect(),
-            now,
-            now_label: token_label(self.week.used),
-            limit_y: total.map(y_of),
-            limit_label: total.map_or_else(String::new, |total| format!("limiet ≈ {}", token_label(total))),
-            projection: projected.map(|projected| UsageChartPointView {
-                x: 100.0,
-                y: y_of(projected),
-            }),
-            projection_label: projected.map_or_else(String::new, |projected| {
-                format!("Bij dit tempo ≈ {} bij de reset", token_label(projected))
-            }),
-            projection_over: matches!((projected, total), (Some(projected), Some(total)) if projected > total),
-            pace_label: match even_now {
-                Some(even) if self.week.used > even => {
-                    format!("{} boven gelijkmatig tempo", token_label(self.week.used - even))
-                }
-                Some(even) => format!("{} onder gelijkmatig tempo", token_label(even - self.week.used)),
-                None => String::new(),
+                .collect()
+        };
+        let busiest_end = week
+            .busiest_start
+            .and_then(|start| start.checked_add(SignedDuration::from_hours(5)).ok());
+        UsageView {
+            week_label: String::new(),
+            older: None,
+            newer: None,
+            strip: Vec::new(),
+            past: true,
+            measured_label: if week.final_percent.is_some() {
+                "Gemeten door Claude, opgeslagen na de reset".to_owned()
+            } else {
+                "Teruggerekend uit de logboeken".to_owned()
             },
-            ahead: even_now.is_some_and(|even| self.week.used > even),
-            ticks,
+            confidence_label: "",
+            reliable: false,
+            five_hour: UsageMeterView {
+                name: "Drukste 5 uur",
+                left_label: token_label(week.busiest_tokens),
+                used_label: match (week.busiest_start, busiest_end) {
+                    (Some(start), Some(end)) => format!(
+                        "{} {}–{}",
+                        weekday_label(day_weekday(start)),
+                        clock_label(start),
+                        clock_label(end)
+                    ),
+                    _ => String::new(),
+                },
+                reset_label: String::new(),
+                percent: None,
+                segments: segments(&week.busiest_projects, week.busiest_tokens),
+                pace_label: format!(
+                    "{}% van deze week",
+                    (week.busiest_tokens as f64 / week.tokens.max(1) as f64 * 100.0).round()
+                ),
+                tone: "quiet",
+            },
+            week: UsageMeterView {
+                name: "Week",
+                left_label: token_label(week.tokens),
+                used_label: match week.final_percent {
+                    Some(percent) => format!("Eindigde op {}% van de limiet{delta_label}", percent.round()),
+                    None => format!("Limiet niet gemeten{delta_label}"),
+                },
+                reset_label: week_label(week.start, week.end),
+                percent: week.final_percent.map(|percent| percent.min(100.0)),
+                segments: segments(&week.projects, share_base),
+                pace_label: match week.final_percent {
+                    Some(percent) if percent >= 90.0 => "Bijna op".to_owned(),
+                    Some(_) => "Ruim binnen de limiet".to_owned(),
+                    None => String::new(),
+                },
+                tone: match week.final_percent {
+                    Some(percent) if percent >= 90.0 => "gold",
+                    Some(_) => "green",
+                    None => "quiet",
+                },
+            },
+            projects: shares(&week.projects, share_base),
+            tickets: shares(&week.tickets, share_base).into_iter().take(5).collect(),
+            models: shares(&week.models, week.tokens.max(1)),
+            week_chart: week_chart(WeekChartFacts {
+                title: format!("Week {}", week_number(week.start)),
+                start: week.start,
+                end: week.end,
+                timeline: &week.timeline,
+                used: week.tokens,
+                at: week.end,
+                at_label: token_label(week.tokens),
+                total,
+                projected: None,
+                previous,
+            }),
         }
     }
 
@@ -381,6 +519,128 @@ impl UsageLimitEntity {
             tone: self.pace.pace.tone(),
         }
     }
+}
+
+/// What the week chart is drawn from.
+struct WeekChartFacts<'a> {
+    title: String,
+    start: Timestamp,
+    end: Timestamp,
+    timeline: &'a [(Timestamp, u64)],
+    used: u64,
+    /// The moment the use is shown at: now in the running week, the reset in a finished one.
+    at: Timestamp,
+    at_label: String,
+    total: Option<u64>,
+    projected: Option<u64>,
+    previous: Option<&'a UsageWeekEntity>,
+}
+
+fn week_chart(facts: WeekChartFacts<'_>) -> UsageWeekChartView {
+    let span = facts.end.duration_since(facts.start).as_secs_f64().max(1.0);
+    let x_from = |start: Timestamp, moment: Timestamp| {
+        (moment.duration_since(start).as_secs_f64() / span * 100.0).clamp(0.0, 100.0)
+    };
+    let previous_tokens = facts.previous.map_or(0, |previous| previous.tokens);
+    let top = [Some(facts.used), facts.total, facts.projected, Some(previous_tokens)]
+        .into_iter()
+        .flatten()
+        .max()
+        .unwrap_or(0)
+        .max(1) as f64
+        * 1.12;
+    let y_of = |tokens: u64| tokens as f64 / top * 100.0;
+    let at = UsageChartPointView {
+        x: x_from(facts.start, facts.at),
+        y: y_of(facts.used),
+    };
+    let even_at = facts.total.map(|total| (total as f64 * at.x / 100.0) as u64);
+
+    let zone = tz::TimeZone::system();
+    let mut ticks = Vec::new();
+    let mut day = local_date(facts.start);
+    while let Ok(next) = day.tomorrow() {
+        day = next;
+        let Ok(midnight) = day.to_zoned_datetime(zone.clone()) else {
+            break;
+        };
+        let midnight = midnight.timestamp();
+        if midnight >= facts.end {
+            break;
+        }
+        ticks.push(UsageChartTickView {
+            x: x_from(facts.start, midnight),
+            label: weekday_label(day.weekday()),
+        });
+    }
+
+    UsageWeekChartView {
+        title: facts.title,
+        used: facts
+            .timeline
+            .iter()
+            .map(|(moment, tokens)| UsageChartPointView {
+                x: x_from(facts.start, *moment),
+                y: y_of(*tokens),
+            })
+            .collect(),
+        previous: facts.previous.map_or_else(Vec::new, |previous| {
+            previous
+                .timeline
+                .iter()
+                .map(|(moment, tokens)| UsageChartPointView {
+                    x: x_from(previous.start, *moment),
+                    y: y_of(*tokens),
+                })
+                .collect()
+        }),
+        previous_label: facts
+            .previous
+            .map_or_else(String::new, |previous| format!("Week {}", week_number(previous.start))),
+        now: at,
+        now_label: facts.at_label,
+        limit_y: facts.total.map(y_of),
+        limit_label: facts
+            .total
+            .map_or_else(String::new, |total| format!("limiet ≈ {}", token_label(total))),
+        projection: facts.projected.map(|projected| UsageChartPointView {
+            x: 100.0,
+            y: y_of(projected),
+        }),
+        projection_label: facts.projected.map_or_else(String::new, |projected| {
+            format!("Bij dit tempo ≈ {} bij de reset", token_label(projected))
+        }),
+        projection_over: matches!((facts.projected, facts.total), (Some(projected), Some(total)) if projected > total),
+        pace_label: match (even_at, facts.projected) {
+            (Some(even), Some(_)) if facts.used > even => {
+                format!("{} boven gelijkmatig tempo", token_label(facts.used - even))
+            }
+            (Some(even), Some(_)) => format!("{} onder gelijkmatig tempo", token_label(even - facts.used)),
+            _ => String::new(),
+        },
+        ahead: even_at.is_some_and(|even| facts.used > even),
+        ticks,
+    }
+}
+
+/// The ISO week number of the day a week starts on.
+fn week_number(start: Timestamp) -> i8 {
+    local_date(start).iso_week_date().week()
+}
+
+/// A week as `Week 51 · 17–24 dec`, or `Week 1 · 31 dec – 7 jan` across months.
+fn week_label(start: Timestamp, end: Timestamp) -> String {
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec",
+    ];
+    let (first, last) = (local_date(start), local_date(end));
+    let month = |date: laravel::time::civil::Date| MONTHS[(date.month() - 1) as usize];
+    let range = if first.month() == last.month() {
+        format!("{}–{} {}", first.day(), last.day(), month(last))
+    } else {
+        format!("{} {} – {} {}", first.day(), month(first), last.day(), month(last))
+    };
+    format!("Week {} · {range}", week_number(start))
 }
 
 fn shares(shares: &[UsageShareEntity], base: u64) -> Vec<UsageShareView> {

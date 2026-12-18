@@ -3,13 +3,14 @@ import type { UsageWeekChart as Chart } from '@/types/concept';
 /** The week from reset to reset: tokens used so far, an even pace up to the limit, and where today's pace ends. */
 export default function UsageWeekChart({ chart }: { chart: Chart }) {
     const used = chart.used.map((point) => `${point.x},${100 - point.y}`).join(' ');
+    const previous = chart.previous.map((point) => `${point.x},${100 - point.y}`).join(' ');
     const area = `0,100 ${used} ${chart.now.x},100`;
     const overTone = chart.projectionOver ? 'var(--red)' : 'var(--gold)';
 
     return (
         <section className="flex flex-col gap-3 rounded-2xl bg-column p-4 md:p-5">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <h2 className="text-[15px] font-semibold">Deze week</h2>
+                <h2 className="text-[15px] font-semibold">{chart.title}</h2>
                 {chart.paceLabel && (
                     <span className={`text-sm font-medium ${chart.ahead ? 'text-gold' : 'text-green'}`}>
                         {chart.paceLabel}
@@ -79,6 +80,17 @@ export default function UsageWeekChart({ chart }: { chart: Chart }) {
                             vectorEffect="non-scaling-stroke"
                         />
                     )}
+                    {previous && (
+                        <polyline
+                            points={previous}
+                            fill="none"
+                            stroke="var(--muted)"
+                            strokeOpacity="0.55"
+                            strokeWidth="1.5"
+                            strokeLinejoin="round"
+                            vectorEffect="non-scaling-stroke"
+                        />
+                    )}
                     <polygon points={area} fill="url(#usage-week-fill)" />
                     <polyline
                         points={used}
@@ -106,7 +118,7 @@ export default function UsageWeekChart({ chart }: { chart: Chart }) {
                     className="absolute -translate-x-1/2 -translate-y-[calc(100%+10px)] rounded-md bg-panel px-1.5 py-0.5 font-mono text-xs font-semibold whitespace-nowrap text-accent-ink"
                     style={{ left: `${Math.min(Math.max(chart.now.x, 6), 94)}%`, top: `${100 - chart.now.y}%` }}
                 >
-                    nu {chart.nowLabel}
+                    {chart.nowLabel}
                 </span>
             </div>
 
@@ -131,6 +143,12 @@ export default function UsageWeekChart({ chart }: { chart: Chart }) {
                     <i className="inline-block h-[3px] w-5 rounded-full bg-accent" />
                     Gebruikt
                 </span>
+                {previous && (
+                    <span className="flex items-center gap-1.5">
+                        <i className="inline-block h-[2px] w-5 rounded-full bg-muted opacity-60" />
+                        {chart.previousLabel}
+                    </span>
+                )}
                 {chart.limitY !== null && (
                     <span className="flex items-center gap-1.5">
                         <i className="inline-block w-5 border-t-2 border-dashed border-green" />

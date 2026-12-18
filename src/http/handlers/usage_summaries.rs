@@ -3,12 +3,15 @@ use laravel::prelude::*;
 use crate::personal_work::PersonalWorkStore;
 use crate::usage::actions::ShowUsageAction;
 use crate::usage::entities::UsageSummaryView;
-use crate::usage::repositories::{ClaudeRateLimitRepository, TokenLogRepository, UsageMeasurementRepository};
+use crate::usage::repositories::{
+    ClaudeRateLimitRepository, TokenLogRepository, UsageMeasurementRepository, UsageWeekRepository,
+};
 use crate::worktree::repositories::WorktreeRepository;
 
 pub async fn index(
     claude_rate_limit_repository: Inject<dyn ClaudeRateLimitRepository>,
     usage_measurement_repository: Inject<dyn UsageMeasurementRepository>,
+    usage_week_repository: Inject<dyn UsageWeekRepository>,
     token_log_repository: Inject<dyn TokenLogRepository>,
     worktree_repository: Inject<dyn WorktreeRepository>,
     personal_work: Inject<PersonalWorkStore>,
@@ -16,10 +19,12 @@ pub async fn index(
     let (project_entities, personal_work) = tokio::try_join!(worktree_repository.projects(), personal_work.read())?;
     let usage_overview_entity = ShowUsageAction {
         now: laravel::now().timestamp(),
+        weeks_back: 0,
     }
     .handle(
         &*claude_rate_limit_repository,
         &*usage_measurement_repository,
+        &*usage_week_repository,
         &*token_log_repository,
         &project_entities,
         &personal_work,

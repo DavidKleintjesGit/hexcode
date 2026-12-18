@@ -6,23 +6,29 @@ use crate::personal_work::PersonalWork;
 use crate::ticket::entities::TicketKey;
 use crate::usage::entities::{
     ClaudeRateLimitEntity, TokenRecordEntity, UsageLimitEntity, UsageMeasurementEntity, UsageOverviewEntity,
-    model_family, tally,
+    UsageShareEntity, model_family, tally,
 };
 use crate::usage::policies::{
     UsageEstimateFactsObject, UsageEstimatePolicy, UsagePaceFactsObject, UsagePacePolicy, UsageReadingEnum,
     UsageReadingFactsObject, UsageReadingObject, UsageReadingPolicy, UsageSampleObject,
 };
 use crate::usage::repositories::{
-    ClaudeRateLimitRepository, TokenLogRepository, UsageCountObject, UsageMeasurementRepository,
+    ClaudeRateLimitRepository, TokenLogRepository, UsageCountObject, UsageMeasurementRepository, UsageWeekObject,
+    UsageWeekRepository,
 };
 use crate::worktree::entities::ProjectEntityCollection;
 
 const WEEK: SignedDuration = SignedDuration::from_hours(24 * 7);
 const FIVE_HOURS: SignedDuration = SignedDuration::from_hours(5);
+/// How many finished weeks the usage page offers to look back on.
+const WEEKS_SHOWN: usize = 7;
 
-/// Shows what Claude Code used in the current five-hour and week windows, against the estimated limits.
+/// Shows what Claude Code used in the current five-hour and week windows, against the estimated limits, next to
+/// the finished weeks before them.
 pub struct ShowUsageAction {
     pub now: Timestamp,
+    /// How many weeks back the chosen week lies; `0` is the running week.
+    pub weeks_back: usize,
 }
 
 impl ShowUsageAction {
@@ -33,6 +39,7 @@ impl ShowUsageAction {
         self,
         claude_rate_limit_repository: &dyn ClaudeRateLimitRepository,
         usage_measurement_repository: &dyn UsageMeasurementRepository,
+        usage_week_repository: &dyn UsageWeekRepository,
         token_log_repository: &dyn TokenLogRepository,
         project_entities: &ProjectEntityCollection,
         personal_work: &PersonalWork,
@@ -66,7 +73,56 @@ impl ShowUsageAction {
             (None, None) => minus(now, FIVE_HOURS),
         };
 
-        let records = token_log_repository.since(week_start.min(five_hour_start)).await?;
+        // A finished week is stored once; one the store lacks is counted again from the logs.
+        let mut weeks = usage_week_repository.all().await?.0;
+        let missing_weeks: Vec<(Timestamp, Timestamp)> = match week_end {
+            Some(_) => (1..=WEEKS_SHOWN)
+                .filter_map(|back| {
+                    let end = minus(week_start, WEEK * (back as i32 - 1));
+                    let start = minus(end, WEEK);
+                    let stored = weeks
+                        .iter()
+                        .any(|week| week.end.duration_since(end).abs() < SignedDuration::from_hours(1));
+                    (!stored).then_some((start, end))
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        let earliest = missing_weeks
+            .last()
+            .map_or(week_start, |(start, _)| *start)
+            .min(five_hour_start);
+        let records = token_log_repository.since(earliest).await?;
+
+        for (start, end) in missing_weeks {
+            let week_records: Vec<&TokenRecordEntity> = records
+                .0
+                .iter()
+                .filter(|record| record.at >= start && record.at < end)
+                .collect();
+            if week_records.is_empty() {
+                continue;
+            }
+            let summary = summarise(&week_records, start, end, project_entities, personal_work);
+            let final_percent = measurements
+                .iter()
+                .rev()
+                .find(|measurement| {
+                    measurement.week_resets_at.duration_since(end).abs() < SignedDuration::from_hours(1)
+                })
+                .map(|measurement| measurement.week_percent);
+            weeks.push(
+                usage_week_repository
+                    .create(UsageWeekObject {
+                        final_percent,
+                        ..summary
+                    })
+                    .await?,
+            );
+        }
+        weeks.sort_by_key(|week| std::cmp::Reverse(week.end));
+        weeks.retain(|week| week.end <= week_start);
+
         let week_records: Vec<&TokenRecordEntity> = records
             .0
             .iter()
@@ -96,52 +152,104 @@ impl ShowUsageAction {
             |measurement| (measurement.five_hour_tokens, measurement.five_hour_percent),
             now,
         );
-
-        let mut ordered: Vec<&TokenRecordEntity> = week_records.clone();
-        ordered.sort_by_key(|record| record.at);
-        let mut timeline = vec![(week_start, 0)];
-        let mut running = 0;
-        let mut records_left = ordered.iter().peekable();
-        let mut step = week_start;
-        while step < now {
-            step = step.checked_add(SignedDuration::from_hours(1)).unwrap_or(now).min(now);
-            while let Some(record) = records_left.next_if(|record| record.at <= step) {
-                running += record.tokens;
-            }
-            timeline.push((step, running));
-        }
+        let current = summarise(&week_records, week_start, now, project_entities, personal_work);
 
         Ok(UsageOverviewEntity {
             now,
-            projects: tally(week_records.iter().map(|record| {
-                (
-                    project_of(&record.folder, project_entities, personal_work),
-                    record.tokens,
-                )
-            })),
-            tickets: tally(
-                week_records
-                    .iter()
-                    .filter_map(|record| task_of(record, personal_work).map(|task| (task, record.tokens))),
-            ),
-            models: tally(
-                week_records
-                    .iter()
-                    .filter(|record| !record.model.starts_with('<'))
-                    .map(|record| (model_family(&record.model), record.tokens)),
-            ),
+            projects: current.projects,
+            tickets: current.tickets,
+            models: current.models,
             five_hour_projects: tally(five_hour_records.iter().map(|record| {
                 (
                     project_of(&record.folder, project_entities, personal_work),
                     record.tokens,
                 )
             })),
-            timeline,
+            timeline: current.timeline,
             measurement_count: measurements.len(),
             last_measured_at: latest.map(|measurement| measurement.taken_at),
             five_hour,
             week,
+            chosen_week: self.weeks_back.checked_sub(1).filter(|index| *index < weeks.len()),
+            weeks,
         })
+    }
+}
+
+/// Adds up the answers of one week: per project, ticket and model, the tokens counted up every hour and the
+/// busiest five hours.
+fn summarise(
+    records: &[&TokenRecordEntity],
+    start: Timestamp,
+    until: Timestamp,
+    project_entities: &ProjectEntityCollection,
+    personal_work: &PersonalWork,
+) -> UsageWeekObject {
+    let mut ordered = records.to_vec();
+    ordered.sort_by_key(|record| record.at);
+
+    let mut timeline = vec![(start, 0)];
+    let mut running = 0;
+    let mut records_left = ordered.iter().peekable();
+    let mut step = start;
+    while step < until {
+        step = step
+            .checked_add(SignedDuration::from_hours(1))
+            .unwrap_or(until)
+            .min(until);
+        while let Some(record) = records_left.next_if(|record| record.at <= step) {
+            running += record.tokens;
+        }
+        timeline.push((step, running));
+    }
+
+    let (mut busiest_from, mut busiest_until, mut busiest_tokens) = (0, 0, 0);
+    let (mut window_from, mut window_tokens) = (0, 0);
+    for (window_until, record) in ordered.iter().enumerate() {
+        window_tokens += record.tokens;
+        while ordered[window_from].at < minus(record.at, FIVE_HOURS) {
+            window_tokens -= ordered[window_from].tokens;
+            window_from += 1;
+        }
+        if window_tokens > busiest_tokens {
+            (busiest_from, busiest_until, busiest_tokens) = (window_from, window_until, window_tokens);
+        }
+    }
+    let busiest: &[&TokenRecordEntity] = if ordered.is_empty() {
+        &[]
+    } else {
+        &ordered[busiest_from..=busiest_until]
+    };
+    let projects_of = |records: &[&TokenRecordEntity]| -> Vec<UsageShareEntity> {
+        tally(records.iter().map(|record| {
+            (
+                project_of(&record.folder, project_entities, personal_work),
+                record.tokens,
+            )
+        }))
+    };
+
+    UsageWeekObject {
+        start,
+        end: until,
+        tokens: running,
+        final_percent: None,
+        projects: projects_of(&ordered),
+        tickets: tally(
+            ordered
+                .iter()
+                .filter_map(|record| task_of(record, personal_work).map(|task| (task, record.tokens))),
+        ),
+        models: tally(
+            ordered
+                .iter()
+                .filter(|record| !record.model.starts_with('<'))
+                .map(|record| (model_family(&record.model), record.tokens)),
+        ),
+        busiest_start: busiest.first().map(|record| record.at),
+        busiest_tokens,
+        busiest_projects: projects_of(busiest),
+        timeline,
     }
 }
 

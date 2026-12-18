@@ -294,7 +294,10 @@ export interface UsageChartPoint {
 
 /** The week from reset to reset; mirrors `UsageWeekChartView`. */
 export interface UsageWeekChart {
+    title: string;
     used: UsageChartPoint[];
+    previous: UsageChartPoint[];
+    previousLabel: string;
     now: UsageChartPoint;
     nowLabel: string;
     limitY: number | null;
@@ -308,7 +311,20 @@ export interface UsageWeekChart {
 }
 
 /** Everything the usage page shows; mirrors `UsageView`. */
+export interface UsageWeekBar {
+    weeksBack: number;
+    label: string;
+    tokensLabel: string;
+    height: number;
+    chosen: boolean;
+}
+
 export interface Usage {
+    weekLabel: string;
+    older: number | null;
+    newer: number | null;
+    strip: UsageWeekBar[];
+    past: boolean;
     measuredLabel: string;
     confidenceLabel: string;
     reliable: boolean;
