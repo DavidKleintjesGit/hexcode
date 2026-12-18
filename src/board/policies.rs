@@ -322,17 +322,17 @@ pub enum CardNextStepEnum {
 impl CardNextStepEnum {
     pub fn label(self, target: &str) -> String {
         match self {
-            Self::Commit => "Commit je wijzigingen".to_owned(),
-            Self::Push => "Push je commits".to_owned(),
+            Self::Commit => "Wijzigingen committen".to_owned(),
+            Self::Push => "Commits pushen".to_owned(),
             Self::Rebase => format!("Rebase op {target}"),
-            Self::CreatePullRequest => "Maak een pull request".to_owned(),
-            Self::ProcessReview => "Verwerk de review".to_owned(),
-            Self::FixBuild => "Repareer de build".to_owned(),
-            Self::ResolveComments => "Loop de open opmerkingen na".to_owned(),
-            Self::MarkReady => "Zet de PR uit concept".to_owned(),
+            Self::CreatePullRequest => "PR maken".to_owned(),
+            Self::ProcessReview => "Review verwerken".to_owned(),
+            Self::FixBuild => "Build repareren".to_owned(),
+            Self::ResolveComments => "Opmerkingen nalopen".to_owned(),
+            Self::MarkReady => "PR uit concept".to_owned(),
             Self::Merge => "Mergen".to_owned(),
             Self::WaitForReview => "Wacht op review".to_owned(),
-            Self::CleanUp => "Ruim de werkkopie op".to_owned(),
+            Self::CleanUp => "Werkkopie opruimen".to_owned(),
         }
     }
 

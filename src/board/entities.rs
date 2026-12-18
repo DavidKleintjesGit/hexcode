@@ -79,7 +79,7 @@ pub struct BoardEntity {
     pub cards: Vec<CardEntity>,
     pub loose_copies: Vec<LooseCopyEntity>,
     /// Databases named with a ticket's code whose working copy and card are gone.
-    pub loose_databases: Vec<DatabaseEntity>,
+    pub loose_databases: Vec<(String, DatabaseEntity)>,
     /// Test databases of no project and no working copy.
     pub loose_test_databases: Vec<DatabaseEntity>,
 }
@@ -599,7 +599,7 @@ impl BoardEntity {
         };
         self.loose_databases
             .iter()
-            .map(|database_entity| view(database_entity, false))
+            .map(|(_, database_entity)| view(database_entity, false))
             .chain(
                 self.loose_test_databases
                     .iter()
@@ -611,7 +611,12 @@ impl BoardEntity {
     /// The Claude session that drops these loose databases; `None` when nothing is chosen or a chosen
     /// database is not one of the board's loose databases.
     pub fn loose_database_clean_up_launch_view(&self, chosen: &[DatabaseKey]) -> Option<ClaudeLaunchView> {
-        let loose: Vec<&DatabaseEntity> = self.loose_databases.iter().chain(&self.loose_test_databases).collect();
+        let loose: Vec<&DatabaseEntity> = self
+            .loose_databases
+            .iter()
+            .map(|(_, database)| database)
+            .chain(&self.loose_test_databases)
+            .collect();
         let databases: Vec<DatabaseEntity> = chosen
             .iter()
             .map(|database_key| {

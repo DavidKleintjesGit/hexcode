@@ -12,10 +12,12 @@ pub struct SessionId(pub String);
 /// A Code session in Claude Desktop.
 pub struct SessionEntity {
     pub id: SessionId,
+    pub cli_session_ids: Vec<String>,
     pub title: String,
     pub folder: PathBuf,
     pub project: Option<String>,
     pub working_copy: Option<String>,
+    pub branch: Option<String>,
     pub running: bool,
     pub turns: u32,
     pub last_activity_at: Timestamp,
@@ -41,7 +43,11 @@ impl SessionEntity {
             id: self.id.0.clone(),
             name: self.title.clone(),
             project: self.project.clone().unwrap_or_default(),
-            branch: self.working_copy.clone().unwrap_or_default(),
+            branch: self
+                .branch
+                .clone()
+                .or_else(|| self.working_copy.clone())
+                .unwrap_or_default(),
             running: self.running,
             turns: self.turns,
             age: age_label(self.last_activity_at, now),

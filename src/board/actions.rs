@@ -416,11 +416,7 @@ impl BuildBoardAction {
         Ok(BoardEntity {
             cards,
             loose_copies,
-            loose_databases: database_owners
-                .tickets
-                .into_iter()
-                .map(|(_, database_entity)| database_entity)
-                .collect(),
+            loose_databases: database_owners.tickets,
             loose_test_databases: database_owners.loose_tests,
         })
     }

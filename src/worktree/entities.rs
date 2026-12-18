@@ -46,7 +46,7 @@ pub struct WorkingCopyEntityCollection(pub Vec<WorkingCopyEntity>);
 pub struct LocalBranchEntity {
     pub project: String,
     pub name: String,
-    /// Whether the branch is checked out in the project's own folder.
+    /// Whether the branch is checked out in any worktree registered with Git.
     pub checked_out: bool,
 }
 

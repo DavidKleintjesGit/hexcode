@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 
-use crate::ticket::entities::TicketEntityCollection;
+use crate::ticket::entities::{TicketEntityCollection, TicketKey};
 
 #[async_trait]
 pub trait TicketRepository: Send + Sync {
@@ -13,4 +13,11 @@ pub trait TicketRepository: Send + Sync {
     ///
     /// Returns an error when the ticket system cannot be reached or answers with an error.
     async fn assigned_open(&self) -> laravel::Result<TicketEntityCollection>;
+
+    /// The keys among `ticket_keys` whose ticket Jira counts as done; keys Jira does not know are left out.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the ticket system is not connected, cannot be reached or answers with an error.
+    async fn done_among(&self, ticket_keys: &[TicketKey]) -> laravel::Result<Vec<TicketKey>>;
 }

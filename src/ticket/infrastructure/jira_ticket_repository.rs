@@ -1,10 +1,12 @@
 use std::sync::OnceLock;
 
 use async_trait::async_trait;
+use laravel::cache;
 use laravel::config::Section;
 use laravel::container::singleton;
 use laravel::http::client;
-use serde::Deserialize;
+use laravel::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use crate::config::services::Jira;
 use crate::ticket::entities::{TicketEntity, TicketEntityCollection, TicketKey, TicketPriorityEnum};
@@ -40,6 +42,30 @@ struct SearchPage {
     #[serde(default)]
     issues: Vec<Issue>,
     next_page_token: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct BulkFetchPage {
+    #[serde(default)]
+    issues: Vec<StatusIssue>,
+}
+
+#[derive(Deserialize)]
+struct StatusIssue {
+    key: String,
+    fields: StatusFields,
+}
+
+#[derive(Deserialize)]
+struct StatusFields {
+    status: Option<Status>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BulkFetchRequest<'a> {
+    issue_ids_or_keys: &'a [String],
+    fields: [&'static str; 1],
 }
 
 #[derive(Deserialize)]
@@ -158,6 +184,50 @@ impl TicketRepository for JiraTicketRepository {
         }
 
         Ok(TicketEntityCollection(ticket_entities))
+    }
+
+    async fn done_among(&self, ticket_keys: &[TicketKey]) -> laravel::Result<Vec<TicketKey>> {
+        let (Some(email), Some(token)) = (&self.email, &self.token) else {
+            return Err(laravel::Error::msg("Jira is not connected"));
+        };
+        let Some(api_base) = self.api_base().await? else {
+            return Err(laravel::Error::msg("Jira is not connected"));
+        };
+        let mut keys: Vec<String> = ticket_keys.iter().map(|key| key.0.clone()).collect();
+        keys.sort();
+        keys.dedup();
+
+        let mut done = Vec::new();
+        for chunk in keys.chunks(100) {
+            let cache_key = format!("jira:done:{}", chunk.join(","));
+            let done_keys: Vec<String> = cache::remember(&cache_key, 10.minutes(), async || {
+                let page: BulkFetchPage = client::post(format!("{api_base}/rest/api/3/issue/bulkfetch"))
+                    .basic_auth(email, token)
+                    .json(BulkFetchRequest {
+                        issue_ids_or_keys: chunk,
+                        fields: ["status"],
+                    })
+                    .await?
+                    .ensure_successful()?
+                    .json()?;
+                Ok(page
+                    .issues
+                    .into_iter()
+                    .filter(|issue| {
+                        issue
+                            .fields
+                            .status
+                            .as_ref()
+                            .and_then(|status| status.status_category.as_ref())
+                            .is_some_and(|status_category| status_category.key == "done")
+                    })
+                    .map(|issue| issue.key)
+                    .collect())
+            })
+            .await?;
+            done.extend(done_keys.into_iter().map(TicketKey));
+        }
+        Ok(done)
     }
 }
 

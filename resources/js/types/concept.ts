@@ -234,3 +234,96 @@ export interface BoardPreference {
     showArchived: boolean;
     column: string;
 }
+export interface TokenCounts {
+    inputTokens: number;
+    outputTokens: number;
+    cacheCreationInputTokens: number;
+    cacheReadInputTokens: number;
+}
+
+export interface SessionUsage {
+    total: number;
+    week: number;
+    models: Record<string, TokenCounts>;
+}
+
+export interface PersonalTask {
+    code: string;
+    project: string;
+    title: string;
+    description: string | null;
+    branch: string | null;
+}
+
+const tokenFormat = new Intl.NumberFormat('nl-NL', { notation: 'compact', maximumFractionDigits: 1 });
+
+export function formatTokens(count: number) {
+    return tokenFormat.format(count);
+}
+
+export type UsageTone = 'green' | 'gold' | 'red' | 'quiet';
+
+export interface UsageSegment {
+    name: string;
+    width: number;
+    tone: number;
+}
+
+export interface UsageMeter {
+    name: string;
+    leftLabel: string;
+    usedLabel: string;
+    resetLabel: string;
+    percent: number | null;
+    segments: UsageSegment[];
+    projection: number | null;
+    paceLabel: string;
+    tone: UsageTone;
+}
+
+export interface UsageShare {
+    name: string;
+    tokensLabel: string;
+    shareLabel: string;
+    tone: number;
+}
+
+export interface UsageDay {
+    label: string;
+    tokensLabel: string;
+    height: number;
+    overPace: boolean;
+    today: boolean;
+}
+
+export interface UsageEstimatePoint {
+    label: string;
+    height: number;
+}
+
+/** Everything the usage page shows; mirrors `UsageView`. */
+export interface Usage {
+    measuredLabel: string;
+    confidenceLabel: string;
+    reliable: boolean;
+    fiveHour: UsageMeter;
+    week: UsageMeter;
+    projects: UsageShare[];
+    tickets: UsageShare[];
+    models: UsageShare[];
+    days: UsageDay[];
+    paceHeight: number | null;
+    paceLabel: string;
+    estimates: UsageEstimatePoint[];
+    weekResetsAtDefault: string;
+}
+
+/** The two meters in the sidebar; mirrors `UsageSummaryView`. */
+export interface UsageSummary {
+    weekLeftLabel: string;
+    weekPercent: number | null;
+    weekTone: UsageTone;
+    fiveHourLeftLabel: string;
+    fiveHourPercent: number | null;
+    fiveHourTone: UsageTone;
+}

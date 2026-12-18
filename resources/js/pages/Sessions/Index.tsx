@@ -1,20 +1,34 @@
+import { useForm } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
 
 import ConfirmDialog, { type Confirmation } from '@/components/ConfirmDialog';
 import Icon from '@/components/Icon';
 import Select from '@/components/Select';
+import WorkDialog from '@/components/WorkDialog';
 import AppLayout from '@/layouts/AppLayout';
 import { openSession } from '@/desktop';
 import { toast } from '@/toast';
-import type { Session } from '@/types/concept';
+import { formatTokens, type Session, type SessionUsage } from '@/types/concept';
 
-export default function Index({ sessions }: { sessions: Session[] }) {
-    const [rows, setRows] = useState(sessions);
+export default function Index({
+    sessions,
+    usage = {},
+    sessionTasks,
+    taskChoices,
+}: {
+    sessions: Session[];
+    /** Deferred: absent until the client fetched it after the first render. */
+    usage?: Record<string, SessionUsage>;
+    sessionTasks: Record<string, string>;
+    taskChoices: Record<string, string>;
+}) {
+    const [hidden, setHidden] = useState<string[]>([]);
+    const rows = sessions.filter((session) => !hidden.includes(session.id));
     const [search, setSearch] = useState('');
     const [project, setProject] = useState('');
     const [picked, setPicked] = useState<string[]>([]);
     const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-
+    const [linking, setLinking] = useState<Session | null>(null);
     const projects = useMemo(
         () => [...new Set(sessions.map((session) => session.project).filter(Boolean))].sort(),
         [sessions],
@@ -22,9 +36,11 @@ export default function Index({ sessions }: { sessions: Session[] }) {
     const needle = search.trim().toLowerCase();
     const shown = rows.filter(
         (session) =>
-            (project === '' || session.project === project) &&
+            (project === '' || (project === 'zonder-project' ? !session.project : session.project === project)) &&
             (needle === '' ||
-                [session.name, session.project, session.branch].some((text) => text.toLowerCase().includes(needle))),
+                [session.name, session.project, session.branch, sessionTasks[session.id] ?? ''].some((text) =>
+                    text.toLowerCase().includes(needle),
+                )),
     );
     const running = rows.filter((session) => session.running).length;
 
@@ -34,7 +50,7 @@ export default function Index({ sessions }: { sessions: Session[] }) {
         );
 
     const remove = () => {
-        setRows((current) => current.filter((session) => !picked.includes(session.id)));
+        setHidden((current) => [...current, ...picked]);
         toast(`${picked.length} ${picked.length === 1 ? 'sessie' : 'sessies'} verwijderd (alleen in dit concept)`);
         setPicked([]);
     };
@@ -71,11 +87,23 @@ export default function Index({ sessions }: { sessions: Session[] }) {
                                 label: name,
                                 hint: String(sessions.filter((entry) => entry.project === name).length),
                             })),
+                            ...(sessions.some((session) => !session.project)
+                                ? [{ value: 'zonder-project', label: 'Zonder project' }]
+                                : []),
                         ]}
                     />
                 </div>
 
                 <section aria-label="Sessies" className="overflow-hidden rounded-2xl border border-line bg-panel">
+                    <div className="hidden items-center gap-3 border-b border-line px-[18px] py-2 text-xs text-muted md:flex">
+                        <span className="ml-12 flex-1">Sessie</span>
+                        <span className="w-24">Taak</span>
+                        <span className="w-20">Status</span>
+                        <span className="w-16 text-right">Beurten</span>
+                        <span className="w-16 text-right">Tokens</span>
+                        <span className="w-20 text-right">Laatst</span>
+                        <span className="w-[34px]" />
+                    </div>
                     {shown.map((session) => {
                         const isPicked = picked.includes(session.id);
                         return (
@@ -113,17 +141,29 @@ export default function Index({ sessions }: { sessions: Session[] }) {
                                     <small className="truncate text-xs text-muted sm:hidden">
                                         {session.running ? 'Draait nu' : 'Stil'} · {session.turns} beurten ·{' '}
                                         {session.age}
+                                        {usage[session.id] && ` · ${formatTokens(usage[session.id].total)} tokens`}
                                     </small>
                                 </span>
+                                <button
+                                    type="button"
+                                    aria-label={`Taak koppelen aan ${session.name}`}
+                                    onClick={() => setLinking(session)}
+                                    className={`w-[5.5rem] shrink-0 truncate text-left font-mono text-xs hover:underline md:w-24 ${sessionTasks[session.id]?.startsWith('T-') ? 'text-purple-300' : 'text-accent-ink'}`}
+                                >
+                                    {sessionTasks[session.id] || 'Koppelen…'}
+                                </button>
                                 <span
-                                    className={`hidden w-[110px] text-[13px] sm:block ${session.running ? 'text-green' : 'text-muted'}`}
+                                    className={`hidden w-20 shrink-0 text-[13px] md:block ${session.running ? 'text-green' : 'text-muted'}`}
                                 >
                                     {session.running ? 'Draait nu' : 'Stil'}
                                 </span>
-                                <span className="hidden w-[100px] text-right text-[13px] text-muted sm:block">
-                                    {session.turns} beurten
+                                <span className="hidden w-16 shrink-0 text-right text-[13px] text-muted md:block">
+                                    {session.turns}
                                 </span>
-                                <span className="hidden w-[90px] text-right text-[13px] text-muted sm:block">
+                                <span className="hidden w-16 shrink-0 text-right font-mono text-[13px] text-gold sm:block">
+                                    {usage[session.id] ? formatTokens(usage[session.id].total) : '–'}
+                                </span>
+                                <span className="hidden w-20 shrink-0 text-right text-[13px] text-muted md:block">
                                     {session.age}
                                 </span>
                                 <button
@@ -174,6 +214,71 @@ export default function Index({ sessions }: { sessions: Session[] }) {
                 </div>
             )}
             {confirmation && <ConfirmDialog confirmation={confirmation} onClose={() => setConfirmation(null)} />}
+            {linking && (
+                <SessionTaskForm
+                    session={linking}
+                    current={sessionTasks[linking.id] ?? ''}
+                    choices={taskChoices}
+                    onClose={() => setLinking(null)}
+                />
+            )}
         </AppLayout>
+    );
+}
+
+function SessionTaskForm({
+    session,
+    current,
+    choices,
+    onClose,
+}: {
+    session: Session;
+    current: string;
+    choices: Record<string, string>;
+    onClose: () => void;
+}) {
+    const form = useForm({ code: current });
+    return (
+        <WorkDialog title="Sessie koppelen" onClose={onClose}>
+            <form
+                className="grid gap-3"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    form.patch(`/sessies/${encodeURIComponent(session.id)}/taak`, {
+                        preserveScroll: true,
+                        onSuccess: onClose,
+                    });
+                }}
+            >
+                <p className="text-sm text-muted">{session.name}</p>
+                <label className="grid gap-2 text-sm">
+                    Taak
+                    <select
+                        className="rounded-lg border border-line bg-work px-3 py-2"
+                        value={form.data.code}
+                        onChange={(event) => form.setData('code', event.target.value)}
+                    >
+                        <option value="">Geen taak</option>
+                        {current && !(current in choices) && <option value={current}>{current}</option>}
+                        {Object.entries(choices).map(([code, title]) => (
+                            <option key={code} value={code}>
+                                {code} · {title}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+                {form.errors.code && (
+                    <p role="alert" className="text-sm text-red">
+                        {form.errors.code}
+                    </p>
+                )}
+                <button
+                    disabled={form.processing}
+                    className="justify-self-end rounded-lg border border-accent-line bg-soft px-4 py-2 text-sm font-semibold text-accent-ink"
+                >
+                    Opslaan
+                </button>
+            </form>
+        </WorkDialog>
     );
 }

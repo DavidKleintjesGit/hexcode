@@ -129,17 +129,21 @@ impl WorktreeRepository for GitWorktreeRepository {
         let branches_per_project = task::map(places, GIT_AT_ONCE, async |(project, project_path)| {
             let listing = git(
                 &project_path,
-                &["for-each-ref", "--format=%(HEAD)%(refname:short)", "refs/heads"],
+                &[
+                    "for-each-ref",
+                    "--format=%(refname:short)%09%(worktreepath)",
+                    "refs/heads",
+                ],
             )
             .await?;
             let local_branch_entities: Vec<LocalBranchEntity> = listing
                 .lines()
                 .filter_map(|line| {
-                    let (marker, name) = line.split_at_checked(1)?;
+                    let (name, worktree) = line.split_once('\t')?;
                     Some(LocalBranchEntity {
                         project: project.clone(),
                         name: name.to_owned(),
-                        checked_out: marker == "*",
+                        checked_out: !worktree.is_empty(),
                     })
                 })
                 .collect();

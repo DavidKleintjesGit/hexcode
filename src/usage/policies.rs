@@ -1,0 +1,272 @@
+use laravel::time::{SignedDuration, Timestamp};
+
+/// How far a total estimated from measurements can be trusted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UsageConfidenceEnum {
+    Unmeasured,
+    Rough,
+    Fair,
+    Reliable,
+}
+
+impl UsageConfidenceEnum {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Unmeasured => "Nog geen meting",
+            Self::Rough => "ruwe schatting",
+            Self::Fair => "redelijk",
+            Self::Reliable => "betrouwbaar",
+        }
+    }
+}
+
+/// Tokens counted at the moment of a measurement, beside the percentage Claude showed then.
+#[derive(Clone, Copy)]
+pub struct UsageSampleObject {
+    pub tokens: u64,
+    pub percent: f64,
+}
+
+/// The measurements of one limit, oldest first.
+pub struct UsageEstimateFactsObject {
+    pub samples: Vec<UsageSampleObject>,
+}
+
+/// The estimated total of one limit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UsageEstimateDecisionObject {
+    pub total: Option<u64>,
+    /// Half the spread of the latest estimates, as a share of the total.
+    pub margin: f64,
+    pub confidence: UsageConfidenceEnum,
+    /// Every estimate a measurement gave, oldest first.
+    pub history: Vec<u64>,
+}
+
+/// Estimates the total of a limit from tokens counted against the percentage Claude showed.
+pub struct UsageEstimatePolicy;
+
+impl UsageEstimatePolicy {
+    /// Percentages this low give too coarse an estimate to count.
+    const LOWEST_PERCENT: f64 = 3.0;
+
+    pub fn decide(&self, facts: UsageEstimateFactsObject) -> UsageEstimateDecisionObject {
+        let history: Vec<u64> = facts
+            .samples
+            .iter()
+            .filter(|sample| sample.percent >= Self::LOWEST_PERCENT && sample.tokens > 0)
+            .map(|sample| (sample.tokens as f64 / (sample.percent / 100.0)).round() as u64)
+            .collect();
+        let mut latest: Vec<u64> = history.iter().rev().take(5).copied().collect();
+        if latest.is_empty() {
+            return UsageEstimateDecisionObject {
+                total: None,
+                margin: 0.0,
+                confidence: UsageConfidenceEnum::Unmeasured,
+                history,
+            };
+        }
+        latest.sort_unstable();
+        let total = latest[latest.len() / 2];
+        let spread = latest[latest.len() - 1] - latest[0];
+        let margin = spread as f64 / 2.0 / total as f64;
+        let confidence = match latest.len() {
+            1 => UsageConfidenceEnum::Rough,
+            count if count >= 3 && margin <= 0.1 => UsageConfidenceEnum::Reliable,
+            _ => UsageConfidenceEnum::Fair,
+        };
+        UsageEstimateDecisionObject {
+            total: Some(total),
+            margin,
+            confidence,
+            history,
+        }
+    }
+}
+
+/// Where a limit is heading by the time its window resets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UsagePaceEnum {
+    /// No estimated total yet, or no known reset.
+    Unknown,
+    Calm,
+    Tight,
+    RunsOut,
+}
+
+impl UsagePaceEnum {
+    pub fn tone(self) -> &'static str {
+        match self {
+            Self::Unknown => "quiet",
+            Self::Calm => "green",
+            Self::Tight => "gold",
+            Self::RunsOut => "red",
+        }
+    }
+}
+
+/// What is known about one limit right now.
+pub struct UsagePaceFactsObject {
+    pub used: u64,
+    pub total: Option<u64>,
+    pub window_start: Timestamp,
+    /// When the window resets; `None` when no measurement says so.
+    pub window_end: Option<Timestamp>,
+    pub now: Timestamp,
+}
+
+/// The pace of one limit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UsagePaceDecisionObject {
+    pub pace: UsagePaceEnum,
+    /// The share of the total in use at the reset at today's pace.
+    pub projected_share: Option<f64>,
+    /// When the limit is reached at today's pace, before the reset.
+    pub runs_out_at: Option<Timestamp>,
+}
+
+/// Projects today's pace to the reset of a window.
+pub struct UsagePacePolicy;
+
+impl UsagePacePolicy {
+    /// A projection above this share of the total is tight.
+    const TIGHT_SHARE: f64 = 0.85;
+    /// The pace is measured over at least this long, so one busy minute does not run the limit out.
+    const SHORTEST_ELAPSED: SignedDuration = SignedDuration::from_mins(30);
+
+    pub fn decide(&self, facts: UsagePaceFactsObject) -> UsagePaceDecisionObject {
+        let unknown = UsagePaceDecisionObject {
+            pace: UsagePaceEnum::Unknown,
+            projected_share: None,
+            runs_out_at: None,
+        };
+        let (Some(total), Some(window_end)) = (facts.total, facts.window_end) else {
+            return unknown;
+        };
+        if total == 0 || window_end <= facts.now {
+            return unknown;
+        }
+        let elapsed = facts.now.duration_since(facts.window_start).max(Self::SHORTEST_ELAPSED);
+        let remaining = window_end.duration_since(facts.now);
+        let rate = facts.used as f64 / elapsed.as_secs_f64();
+        let projected = facts.used as f64 + rate * remaining.as_secs_f64();
+        let projected_share = projected / total as f64;
+
+        let runs_out_at = if projected_share > 1.0 && rate > 0.0 {
+            let seconds_left = (total.saturating_sub(facts.used)) as f64 / rate;
+            facts.now.checked_add(SignedDuration::from_secs_f64(seconds_left)).ok()
+        } else {
+            None
+        };
+        let pace = if projected_share > 1.0 {
+            UsagePaceEnum::RunsOut
+        } else if projected_share > Self::TIGHT_SHARE {
+            UsagePaceEnum::Tight
+        } else {
+            UsagePaceEnum::Calm
+        };
+        UsagePaceDecisionObject {
+            pace,
+            projected_share: Some(projected_share),
+            runs_out_at,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(tokens: u64, percent: f64) -> UsageSampleObject {
+        UsageSampleObject { tokens, percent }
+    }
+
+    #[test]
+    fn usage_estimate_policy_is_unmeasured_without_samples() {
+        let decision = UsageEstimatePolicy.decide(UsageEstimateFactsObject { samples: Vec::new() });
+
+        assert_eq!(decision.confidence, UsageConfidenceEnum::Unmeasured);
+        assert_eq!(decision.total, None);
+    }
+
+    #[test]
+    fn usage_estimate_policy_is_rough_after_one_sample() {
+        let decision = UsageEstimatePolicy.decide(UsageEstimateFactsObject {
+            samples: vec![sample(1_000, 10.0)],
+        });
+
+        assert_eq!(decision.total, Some(10_000));
+        assert_eq!(decision.confidence, UsageConfidenceEnum::Rough);
+    }
+
+    #[test]
+    fn usage_estimate_policy_is_reliable_when_three_samples_agree() {
+        let samples = vec![sample(1_000, 10.0), sample(2_050, 20.0), sample(2_950, 30.0)];
+
+        let decision = UsageEstimatePolicy.decide(UsageEstimateFactsObject { samples });
+
+        assert_eq!(decision.confidence, UsageConfidenceEnum::Reliable);
+    }
+
+    #[test]
+    fn usage_estimate_policy_is_fair_when_samples_disagree() {
+        let samples = vec![sample(1_000, 10.0), sample(4_000, 20.0), sample(3_000, 30.0)];
+
+        let decision = UsageEstimatePolicy.decide(UsageEstimateFactsObject { samples });
+
+        assert_eq!(decision.confidence, UsageConfidenceEnum::Fair);
+    }
+
+    #[test]
+    fn usage_estimate_policy_skips_a_percentage_too_low_to_count() {
+        let decision = UsageEstimatePolicy.decide(UsageEstimateFactsObject {
+            samples: vec![sample(500, 1.0)],
+        });
+
+        assert_eq!(decision.confidence, UsageConfidenceEnum::Unmeasured);
+    }
+
+    fn pace(used: u64, elapsed_hours: i64, remaining_hours: i64) -> UsagePaceDecisionObject {
+        let now = Timestamp::from_second(1_000_000_000).unwrap();
+        UsagePacePolicy.decide(UsagePaceFactsObject {
+            used,
+            total: Some(1_000),
+            window_start: now.checked_sub(SignedDuration::from_hours(elapsed_hours)).unwrap(),
+            window_end: Some(now.checked_add(SignedDuration::from_hours(remaining_hours)).unwrap()),
+            now,
+        })
+    }
+
+    #[test]
+    fn usage_pace_policy_is_calm_well_below_the_total() {
+        assert_eq!(pace(100, 10, 10).pace, UsagePaceEnum::Calm);
+    }
+
+    #[test]
+    fn usage_pace_policy_is_tight_close_to_the_total() {
+        assert_eq!(pace(450, 10, 10).pace, UsagePaceEnum::Tight);
+    }
+
+    #[test]
+    fn usage_pace_policy_runs_out_above_the_total() {
+        let decision = pace(800, 10, 10);
+
+        assert_eq!(decision.pace, UsagePaceEnum::RunsOut);
+        assert!(decision.runs_out_at.is_some());
+    }
+
+    #[test]
+    fn usage_pace_policy_is_unknown_without_a_total() {
+        let now = Timestamp::from_second(1_000_000_000).unwrap();
+
+        let decision = UsagePacePolicy.decide(UsagePaceFactsObject {
+            used: 100,
+            total: None,
+            window_start: now,
+            window_end: Some(now),
+            now,
+        });
+
+        assert_eq!(decision.pace, UsagePaceEnum::Unknown);
+    }
+}

@@ -6,15 +6,55 @@ import FetchStatus from '@/components/FetchStatus';
 import MagicLayer from '@/components/MagicLayer';
 import SearchSpell from '@/components/SearchSpell';
 import { WandGradients } from '@/components/WandPicture';
-import type { Fetch } from '@/types/concept';
+import type { Fetch, UsageSummary } from '@/types/concept';
 import { type Family, families, lightLevels, themeVariables, updatePreferences, useTheme } from '@/theme';
 
-const menu: { href: string; label: string; icon: IconName }[] = [
+/** The main menu; `wide` items sit in the sidebar only, and a narrow screen reaches them at the top right. */
+const menu: { href: string; label: string; icon: IconName; wide?: boolean }[] = [
     { href: '/', label: 'Bord', icon: 'board' },
     { href: '/sessies', label: 'Sessies', icon: 'session' },
-    { href: '/spreukenboek', label: 'Spreukenboek', icon: 'book' },
-    { href: '/instellingen', label: 'Instellingen', icon: 'settings' },
+    { href: '/verbruik', label: 'Verbruik', icon: 'gauge' },
+    { href: '/spreukenboek', label: 'Spreukenboek', icon: 'book', wide: true },
+    { href: '/opruimen', label: 'Opruimen', icon: 'flame' },
 ];
+
+const meterTones = {
+    green: 'bg-accent',
+    gold: 'bg-gradient-to-r from-gold to-[hsl(25_95%_65%)]',
+    red: 'bg-red',
+    quiet: 'bg-muted',
+};
+
+/** The last usage summary, kept across page visits so opening a page does not fetch it again. */
+let lastUsageSummary: { summary: UsageSummary; fetchedAt: number } | null = null;
+
+/** The usage summary, fetched at most once every two minutes. */
+function useUsageSummary() {
+    const [summary, setSummary] = useState<UsageSummary | null>(lastUsageSummary?.summary ?? null);
+    useEffect(() => {
+        let stopped = false;
+        const load = () => {
+            if (lastUsageSummary && Date.now() - lastUsageSummary.fetchedAt < 120_000) {
+                return;
+            }
+            fetch('/verbruiksoverzichten', { headers: { Accept: 'application/json' } })
+                .then((response) => (response.ok ? response.json() : null))
+                .then((body: UsageSummary | null) => {
+                    if (!body) return;
+                    lastUsageSummary = { summary: body, fetchedAt: Date.now() };
+                    if (!stopped) setSummary(body);
+                })
+                .catch(() => {});
+        };
+        load();
+        const timer = setInterval(load, 30_000);
+        return () => {
+            stopped = true;
+            clearInterval(timer);
+        };
+    }, []);
+    return summary;
+}
 
 /** How wide a page may grow on a wide screen. */
 const widths = {
@@ -67,6 +107,8 @@ export default function AppLayout({
     }, []);
 
     const path = url.split('?')[0];
+    const usage = useUsageSummary();
+    const usageWarns = usage !== null && (usage.weekTone === 'gold' || usage.weekTone === 'red');
 
     return (
         <div className="shell relative min-h-screen bg-bg font-sans text-ink">
@@ -92,7 +134,7 @@ export default function AppLayout({
                             key={item.href}
                             href={item.href}
                             aria-current={active ? 'page' : undefined}
-                            className={`flex min-w-0 flex-1 flex-col items-center gap-1 rounded-[10px] px-0.5 py-1.5 text-[10.5px] tracking-tight md:flex-none md:tracking-normal md:flex-row md:gap-3 md:py-2.5 md:pr-3 md:pl-[10px] md:text-sm ${active ? 'bg-soft font-semibold text-accent-ink md:shadow-[inset_2px_0_0_var(--accent)]' : 'text-muted hover:bg-soft/40 hover:text-ink'}`}
+                            className={`${item.wide ? 'hidden md:flex' : 'flex'} min-w-0 flex-1 flex-col items-center gap-1 rounded-[10px] px-0.5 py-1.5 text-[10.5px] tracking-tight md:flex-none md:tracking-normal md:flex-row md:gap-3 md:py-2.5 md:pr-3 md:pl-[10px] md:text-sm ${active ? 'bg-soft font-semibold text-accent-ink md:shadow-[inset_2px_0_0_var(--accent)]' : 'text-muted hover:bg-soft/40 hover:text-ink'}`}
                         >
                             <span className="relative shrink-0">
                                 <Icon
@@ -108,6 +150,12 @@ export default function AppLayout({
                                         {props.waitingOnYou}
                                     </span>
                                 )}
+                                {item.href === '/verbruik' && usageWarns && (
+                                    <span
+                                        title={`Week: ${usage.weekLeftLabel}`}
+                                        className="absolute -top-1 -right-1.5 size-2 rounded-full bg-gold shadow-[0_0_6px_var(--gold)] md:hidden"
+                                    />
+                                )}
                             </span>
                             <span className="side-label max-w-full truncate">{item.label}</span>
                         </Link>
@@ -121,6 +169,14 @@ export default function AppLayout({
                     <Icon name={theme.altitude > 0 ? 'sun' : 'moon'} size={18} />
                 </span>
                 <div className="side-label mt-auto hidden w-[208px] flex-col gap-2.5 rounded-xl border border-line p-3 md:flex">
+                    <Link
+                        href="/instellingen"
+                        className="flex items-center gap-2 text-sm font-medium hover:text-accent-ink"
+                    >
+                        <Icon name="settings" size={16} />
+                        Instellingen
+                        <span className="ml-auto text-xs text-muted">Alles ›</span>
+                    </Link>
                     <span className="text-xs font-semibold tracking-wider text-muted uppercase">Kleur</span>
                     <div className="grid grid-cols-5 gap-1.5">
                         {(Object.keys(families) as Family[]).map((family) => {
@@ -163,12 +219,63 @@ export default function AppLayout({
                         Nu: {theme.lightName}
                     </span>
                 </div>
+                {usage && !path.startsWith('/verbruik') && (
+                    <Link
+                        href="/verbruik"
+                        title="Verbruik"
+                        className="side-label mt-2.5 hidden w-[208px] flex-col gap-1.5 rounded-xl border border-line bg-column px-3 py-2.5 text-[11.5px] text-muted hover:border-accent-line md:flex"
+                    >
+                        {[
+                            {
+                                name: 'Week',
+                                left: usage.weekLeftLabel,
+                                percent: usage.weekPercent,
+                                tone: usage.weekTone,
+                            },
+                            {
+                                name: '5 uur',
+                                left: usage.fiveHourLeftLabel,
+                                percent: usage.fiveHourPercent,
+                                tone: usage.fiveHourTone,
+                            },
+                        ].map((meter) => (
+                            <span key={meter.name} className="flex flex-col gap-1">
+                                <span className="flex justify-between">
+                                    {meter.name}
+                                    <b className="font-mono font-semibold text-ink">{meter.left}</b>
+                                </span>
+                                <span className="block h-[5px] overflow-hidden rounded-full bg-panel">
+                                    <i
+                                        className={`block h-full ${meterTones[meter.tone]}`}
+                                        style={{ width: `${meter.percent ?? 0}%` }}
+                                    />
+                                </span>
+                            </span>
+                        ))}
+                    </Link>
+                )}
                 <div className="shrink-0 md:mt-3 md:border-t md:border-line md:pt-3">
                     <FetchStatus fetch={props.fetch} />
                 </div>
             </nav>
 
             <main className="fx-enter relative min-w-0 flex-1 px-4 pt-5 pb-28 md:px-8 md:py-7">
+                <div className="absolute top-5 right-4 z-10 flex gap-2 md:hidden">
+                    <Link
+                        href="/spreukenboek"
+                        aria-label="Spreukenboek"
+                        className="grid size-8 place-items-center rounded-lg border border-line bg-panel text-muted hover:text-ink"
+                    >
+                        <Icon name="book" size={17} />
+                    </Link>
+                    <Link
+                        href="/instellingen"
+                        aria-label="Instellingen"
+                        className="grid size-8 place-items-center rounded-lg border border-line bg-panel text-muted hover:text-ink"
+                    >
+                        <Icon name="settings" size={17} />
+                    </Link>
+                </div>
                 <div className={`mx-auto w-full ${widths[width]}`}>{children}</div>
             </main>
 

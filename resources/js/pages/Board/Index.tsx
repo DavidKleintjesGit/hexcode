@@ -4,6 +4,8 @@ import { createPortal } from 'react-dom';
 
 import Icon from '@/components/Icon';
 import LooseDatabases from '@/components/LooseDatabases';
+import { ProjectForm, TaskForm } from '@/components/PersonalWorkForms';
+import WorkDialog from '@/components/WorkDialog';
 import Rune from '@/components/Rune';
 import Select from '@/components/Select';
 import Sorter from '@/components/Sorter';
@@ -14,6 +16,7 @@ import Wand from '@/components/Wand';
 import { legacyPreference, saveBoardPreference } from '@/preference';
 import AppLayout from '@/layouts/AppLayout';
 import { toast } from '@/toast';
+import { formatTokens } from '@/types/concept';
 import type {
     BoardPreference,
     Card,
@@ -22,6 +25,9 @@ import type {
     LooseCopy,
     LooseDatabase,
     Next,
+    PersonalTask,
+    Session,
+    SessionUsage,
     Signal as SignalType,
 } from '@/types/concept';
 
@@ -45,13 +51,32 @@ export default function Index({
     looseCopies,
     looseDatabases,
     preference,
+    personalTasks,
+    workProjects,
+    sessions,
+    sessionTasks,
+    usage = {},
 }: {
     columns: Column[];
     looseCopies: LooseCopy[];
     looseDatabases: LooseDatabase[];
     preference: BoardPreference | null;
+    personalTasks: PersonalTask[];
+    workProjects: string[];
+    sessions: Session[];
+    sessionTasks: Record<string, string>;
+    /** Deferred: absent until the client fetched it after the first render. */
+    usage?: Record<string, SessionUsage>;
 }) {
     const [search, setSearch] = useState('');
+    const [workForm, setWorkForm] = useState<'project' | 'task' | null>(null);
+    const [tokenCard, setTokenCard] = useState<string | null>(null);
+    const usageFor = (code: string, primary?: string | null) =>
+        sessions
+            .filter((session) => (sessionTasks[session.id] ?? (session.id === primary ? code : '')) === code)
+            .filter((session) => usage[session.id]?.total > 0);
+    const tokenTotal = (code: string, primary?: string | null) =>
+        usageFor(code, primary).reduce((count, session) => count + usage[session.id].total, 0);
     const [kept, setKept] = useState<BoardPreference>(() => preference ?? legacyPreference());
     const keep = (change: Partial<BoardPreference>) => {
         const next = { ...kept, ...change };
@@ -97,10 +122,17 @@ export default function Index({
 
     const projects = useMemo(
         () =>
-            [...new Set(columns.flatMap((column) => column.cards.map((card) => card.project)))].filter(Boolean).sort(),
-        [columns],
+            [...new Set([...workProjects, ...columns.flatMap((column) => column.cards.map((card) => card.project))])]
+                .filter(Boolean)
+                .sort(),
+        [columns, workProjects],
     );
     const needle = search.trim().toLowerCase();
+    const shownTasks = personalTasks.filter(
+        (task) =>
+            (!project || task.project === project) &&
+            [task.code, task.title, task.branch ?? ''].some((value) => value.toLowerCase().includes(needle)),
+    );
     const shown = columns.map((column) => ({
         ...column,
         cards: column.cards
@@ -191,6 +223,20 @@ export default function Index({
             <div className="flex flex-col gap-5">
                 <div className="flex flex-wrap items-center gap-3">
                     <h1 className="w-full font-serif text-3xl font-semibold sm:w-auto sm:flex-1">Bord</h1>
+                    <button
+                        type="button"
+                        onClick={() => setWorkForm('project')}
+                        className="rounded-lg border border-line bg-panel px-3 py-2 text-sm font-semibold"
+                    >
+                        + Project
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setWorkForm('task')}
+                        className="rounded-lg border border-accent-line bg-soft px-3 py-2 text-sm font-semibold text-accent-ink"
+                    >
+                        + Eigen taak
+                    </button>
                     <label className="flex h-10 w-full items-center gap-2 rounded-[10px] border border-line bg-panel px-3 text-muted sm:w-64">
                         <Icon name="search" size={15} />
                         <span className="sr-only">Zoeken</span>
@@ -326,6 +372,8 @@ export default function Index({
                                         card={card}
                                         dimmed={onlyMine && !card.next?.mine}
                                         chosen={chosenKeys.includes(card.key)}
+                                        tokenTotal={tokenTotal(card.key, card.sessionId)}
+                                        onTokens={() => setTokenCard(card.key)}
                                         onOpen={() => setOpenKey(card.key)}
                                         onChoose={() =>
                                             setChosenKeys((current) =>
@@ -343,6 +391,50 @@ export default function Index({
                         ))}
                     </div>
                 </div>
+
+                {shownTasks.length > 0 && (
+                    <section aria-label="Eigen taken" className="rounded-2xl bg-column p-3">
+                        <h2 className="mb-2 font-semibold">Eigen taken</h2>
+                        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                            {shownTasks.map((task) => (
+                                <article
+                                    key={task.code}
+                                    className="flex flex-col gap-1 rounded-xl border border-line bg-card p-3"
+                                >
+                                    <div className="flex items-center gap-2 text-xs text-muted">
+                                        <span className="font-mono font-semibold text-purple-300">{task.code}</span>
+                                        <span className="flex-1 truncate">{task.project}</span>
+                                        {tokenTotal(task.code) > 0 && (
+                                            <TokenButton
+                                                count={tokenTotal(task.code)}
+                                                onClick={() => setTokenCard(task.code)}
+                                            />
+                                        )}
+                                    </div>
+                                    <h3 className="text-sm font-semibold">{task.title}</h3>
+                                    {task.description && (
+                                        <p className="text-sm whitespace-pre-wrap text-muted">{task.description}</p>
+                                    )}
+                                    {task.branch && (
+                                        <span className="font-mono text-xs break-all text-muted">{task.branch}</span>
+                                    )}
+                                    {sessions
+                                        .filter((session) => sessionTasks[session.id] === task.code)
+                                        .map((session) => (
+                                            <button
+                                                key={session.id}
+                                                type="button"
+                                                onClick={() => openSession(session.id, session.name)}
+                                                className="text-left text-xs text-accent-ink hover:underline"
+                                            >
+                                                {session.name}
+                                            </button>
+                                        ))}
+                                </article>
+                            ))}
+                        </div>
+                    </section>
+                )}
 
                 {looseCopies.length > 0 && (
                     <section aria-label="Losse werkkopieën" className="flex flex-col gap-2.5 rounded-2xl bg-column p-3">
@@ -412,6 +504,44 @@ export default function Index({
             </div>
 
             {openCard && <CardDrawer card={openCard} onClose={closeCard} />}
+            {workForm === 'project' && <ProjectForm onClose={() => setWorkForm(null)} usage={usage} />}
+            {workForm === 'task' && (
+                <TaskForm
+                    onClose={() => setWorkForm(null)}
+                    projects={workProjects}
+                    sessions={sessions.filter((session) => !sessionTasks[session.id])}
+                    usage={usage}
+                />
+            )}
+            {tokenCard && (
+                <WorkDialog title={`Tokens · ${tokenCard}`} onClose={() => setTokenCard(null)}>
+                    <ul className="grid gap-3">
+                        {usageFor(
+                            tokenCard,
+                            columns.flatMap((column) => column.cards).find((card) => card.key === tokenCard)?.sessionId,
+                        ).map((session) => (
+                            <li key={session.id} className="rounded-lg border border-line p-3">
+                                <div className="flex justify-between gap-2 text-sm font-semibold">
+                                    <span>{session.name}</span>
+                                    <span className="shrink-0 text-gold">{formatTokens(usage[session.id].total)}</span>
+                                </div>
+                                <p className="mt-1 text-xs text-muted">Laatst actief {session.age}</p>
+                                {Object.entries(usage[session.id].models).map(([model, tokens]) => (
+                                    <p key={model} className="mt-1 text-xs text-muted">
+                                        {model} · {formatTokens(tokens.inputTokens)} invoer ·{' '}
+                                        {formatTokens(tokens.cacheReadInputTokens)} uit cache ·{' '}
+                                        {formatTokens(tokens.cacheCreationInputTokens)} naar cache ·{' '}
+                                        {formatTokens(tokens.outputTokens)} uitvoer
+                                    </p>
+                                ))}
+                            </li>
+                        ))}
+                    </ul>
+                    <Link href="/sessies" className="mt-4 inline-block text-sm text-accent-ink hover:underline">
+                        Sessie koppelen
+                    </Link>
+                </WorkDialog>
+            )}
             <Wand
                 active={wandActive}
                 onActiveChange={setWandActive}
@@ -520,10 +650,13 @@ function NextStep({ next, card }: { next: Next; card: Card }) {
                 target="_blank"
                 rel="noreferrer"
                 onClick={(event) => event.stopPropagation()}
-                className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[12.5px] font-semibold hover:brightness-125 ${nextClasses[next.tone] ?? nextClasses.gold}`}
+                title={next.label}
+                className={`inline-flex h-[30px] max-w-full items-center rounded-[9px] border text-left text-[12.5px] font-semibold whitespace-nowrap hover:brightness-125 ${nextClasses[next.tone] ?? nextClasses.gold}`}
             >
-                <span className="min-w-0 flex-1">{next.label}</span>
-                <span aria-hidden="true">↗</span>
+                <span className="min-w-0 truncate px-2.5">{next.label}</span>
+                <span aria-hidden="true" className="grid h-full place-items-center border-l border-current/30 px-2">
+                    ↗
+                </span>
             </a>
         );
     }
@@ -539,11 +672,13 @@ function NextStep({ next, card }: { next: Next; card: Card }) {
         <ClaudeLink
             claude={next.claude}
             card={card}
-            title="Start Claude met deze opdracht"
-            className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[12.5px] font-semibold hover:brightness-125 ${nextClasses[next.tone] ?? nextClasses.gold}`}
+            title={next.label}
+            className={`inline-flex h-[30px] max-w-full items-center rounded-[9px] border text-left text-[12.5px] font-semibold whitespace-nowrap hover:brightness-125 ${nextClasses[next.tone] ?? nextClasses.gold}`}
         >
-            <span className="min-w-0 flex-1">{next.label}</span>
-            <Icon name="session" size={13} />
+            <span className="min-w-0 truncate px-2.5">{next.label}</span>
+            <span className="grid h-full shrink-0 place-items-center border-l border-current/30 px-2">
+                <Icon name="session" size={13} />
+            </span>
         </ClaudeLink>
     );
 }
@@ -615,6 +750,8 @@ function BoardCard({
     chosen,
     onOpen,
     onChoose,
+    tokenTotal,
+    onTokens,
 }: {
     card: Card;
     dimmed: boolean;
@@ -622,6 +759,8 @@ function BoardCard({
     onOpen: () => void;
     /** Adds the card to the choice, or takes it out: a click with Ctrl held. */
     onChoose: () => void;
+    tokenTotal: number;
+    onTokens: () => void;
 }) {
     const settled = card.next === null && card.tone === 'green';
     const tone = toneClasses(card.tone);
@@ -644,6 +783,7 @@ function BoardCard({
                 <span className="font-mono font-medium text-accent-ink">{card.key}</span>
                 <span>·</span>
                 <span className="min-w-0 flex-1 truncate">{card.project}</span>
+                {tokenTotal > 0 && <TokenButton count={tokenTotal} onClick={onTokens} />}
                 {card.archive && (
                     <span
                         title={card.archive.label}
@@ -688,14 +828,32 @@ function BoardCard({
                 )}
             </span>
             {(card.next || card.signals.length > 0) && (
-                <span className="flex min-w-0 items-center gap-2">
-                    <span className="min-w-0 flex-1">{card.next && <NextStep next={card.next} card={card} />}</span>
-                    {card.signals.map((signal) => (
-                        <Signal key={signal.icon} signal={signal} card={card} />
-                    ))}
+                <span className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className="max-w-full min-w-0">{card.next && <NextStep next={card.next} card={card} />}</span>
+                    <span className="ml-auto flex items-center gap-2">
+                        {card.signals.map((signal) => (
+                            <Signal key={signal.icon} signal={signal} card={card} />
+                        ))}
+                    </span>
                 </span>
             )}
         </div>
+    );
+}
+
+function TokenButton({ count, onClick }: { count: number; onClick: () => void }) {
+    return (
+        <button
+            type="button"
+            title={`${count.toLocaleString('nl-NL')} tokens`}
+            onClick={(event) => {
+                event.stopPropagation();
+                onClick();
+            }}
+            className="shrink-0 rounded-md bg-gold-soft px-1.5 py-0.5 font-mono text-[11px] font-semibold text-gold hover:bg-gold/20"
+        >
+            {formatTokens(count)}
+        </button>
     );
 }
 

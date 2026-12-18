@@ -38,7 +38,7 @@ pub trait WorktreeRepository: Send + Sync {
         project_entities: &ProjectEntityCollection,
     ) -> laravel::Result<WorkingCopyEntityCollection>;
 
-    /// Every local branch of these projects, and which one each project folder has checked out.
+    /// Every local branch of these projects, and which are checked out in registered worktrees.
     ///
     /// # Errors
     ///

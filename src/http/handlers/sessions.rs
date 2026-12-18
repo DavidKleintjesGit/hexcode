@@ -1,14 +1,46 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 
+use crate::board::actions::ShowBoardAction;
+use crate::board::infrastructure::board_sources::BoardSources;
+use crate::personal_work::{PersonalWorkStore, apply_projects};
 use crate::session::actions::ListSessionsAction;
 use crate::session::repositories::SessionRepository;
+use crate::session::usage::ClaudeUsage;
 
-pub async fn index(session_repository: Inject<dyn SessionRepository>) -> laravel::Result<Page> {
-    let session_entities = ListSessionsAction.handle(&*session_repository).await?;
+pub async fn index(
+    session_repository: Inject<dyn SessionRepository>,
+    board_sources: Inject<BoardSources>,
+    personal_work: Inject<PersonalWorkStore>,
+    claude_usage: Inject<ClaudeUsage>,
+) -> laravel::Result<Page> {
+    let now = laravel::now().timestamp();
+    let (mut sessions, board, work) = tokio::try_join!(
+        ListSessionsAction.handle(&*session_repository),
+        ShowBoardAction { now }.handle(board_sources.object()),
+        personal_work.read(),
+    )?;
+    apply_projects(&work, &mut sessions);
+    let session_views = sessions.to_view(now);
+    let session_tasks: std::collections::BTreeMap<_, _> = sessions
+        .0
+        .iter()
+        .filter_map(|session| work.task_for(session).map(|task| (session.id.0.clone(), task)))
+        .collect();
+    let mut task_choices: std::collections::BTreeMap<_, _> = work
+        .tasks
+        .iter()
+        .map(|task| (task.code.clone(), task.title.clone()))
+        .collect();
+    task_choices.extend(board.cards.iter().map(|card| (card.key.0.clone(), card.title.clone())));
 
     Ok(inertia::render(
         "Sessions/Index",
-        props! { sessions => session_entities.to_view(laravel::now().timestamp()) },
+        props! {
+            sessions => session_views,
+            usage => inertia::defer(async move || claude_usage.for_sessions(&sessions).await),
+            sessionTasks => session_tasks,
+            taskChoices => task_choices,
+        },
     ))
 }

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { archiveCard } from '@/archive';
+import BulkActions from '@/components/BulkActions';
 import WandPicture from '@/components/WandPicture';
 import { continueSession, openSession, startClaude } from '@/desktop';
 import { toast } from '@/toast';
@@ -766,13 +767,7 @@ export default function Wand({
                 </>
             )}
             {chosenCount > 0 && (
-                <div
-                    ref={barRef}
-                    data-wand-ignore
-                    role="toolbar"
-                    aria-label="Acties voor de gekozen kaarten"
-                    className="fx-rise fixed bottom-[84px] left-1/2 z-[55] flex max-w-[calc(100vw-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-[14px] border border-gold bg-panel px-3 py-2 shadow-[0_0_40px_-10px_var(--gold)] md:bottom-6"
-                >
+                <BulkActions ref={barRef} label="Acties voor de gekozen kaarten">
                     <span className="mr-1 text-[13.5px] font-bold text-gold">
                         {chosenCount} {chosenCount === 1 ? 'kaart' : 'kaarten'} gekozen
                     </span>
@@ -812,7 +807,7 @@ export default function Wand({
                     >
                         ✕
                     </button>
-                </div>
+                </BulkActions>
             )}
         </>,
         document.body,

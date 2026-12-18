@@ -36,6 +36,11 @@ async fn desktop_session_repository(sources: Section<Sources>) -> laravel::Resul
 #[serde(rename_all = "camelCase")]
 struct DesktopSessionFile {
     session_id: String,
+    cli_session_id: Option<String>,
+    last_assistant_cli_session_id: Option<String>,
+    #[serde(default)]
+    prior_cli_session_ids: Vec<String>,
+    branch: Option<String>,
     #[serde(default)]
     title: String,
     #[serde(default)]
@@ -75,12 +80,21 @@ impl SessionRepository for DesktopSessionRepository {
                 continue;
             }
             let (project, working_copy) = self.place_of(Path::new(&session_file.cwd));
+            let cli_session_ids = session_file
+                .cli_session_id
+                .into_iter()
+                .chain(session_file.last_assistant_cli_session_id)
+                .chain(session_file.prior_cli_session_ids)
+                .filter(|id| !id.is_empty())
+                .collect();
             session_entities.push(SessionEntity {
                 id: SessionId(session_file.session_id),
+                cli_session_ids,
                 title: session_file.title,
                 folder: PathBuf::from(&session_file.cwd),
                 project,
                 working_copy,
+                branch: session_file.branch,
                 running: session_file.turn_open_at.is_some(),
                 turns: session_file.completed_turns,
                 last_activity_at: Timestamp::from_millisecond(session_file.last_activity_at)?,

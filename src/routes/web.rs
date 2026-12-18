@@ -2,13 +2,17 @@ use laravel::http::middleware::PreventRequestForgery;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    archived_cards, board, bundled_clean_ups, claude_starts, dismissals, folder_openings, git_client_openings,
-    loose_copy_clean_ups, loose_database_clean_ups, restored_cards, search, session_openings, sessions, settings,
-    spellbook, summons,
+    archived_cards, board, bundled_clean_ups, claude_starts, clean_ups, dismissals, folder_openings,
+    git_client_openings, loose_copy_clean_ups, loose_database_clean_ups, restored_cards, search, session_openings,
+    sessions, settings, spellbook, summons,
 };
+use crate::http::handlers::{personal_projects, personal_tasks, project_folder_choices, session_tasks};
+use crate::http::handlers::{usage, usage_measurements, usage_summaries};
 
 pub fn routes(route: &mut Router) {
     route.get("/", board::index);
+    route.get("/opruimen", clean_ups::index);
+    route.post("/opruimselecties", clean_ups::store);
     route.get("/oproepen/{key}", summons::create);
     route.post("/oproepen", summons::store);
     route.get("/opruimen/{key}", dismissals::create);
@@ -16,6 +20,14 @@ pub fn routes(route: &mut Router) {
     route.get("/gebundelde-opruimingen/create", bundled_clean_ups::create);
     route.post("/gebundelde-opruimingen", bundled_clean_ups::store);
     route.get("/sessies", sessions::index);
+    route.get("/verbruik", usage::index);
+    route.post("/verbruiksmetingen", usage_measurements::store);
+    route.get("/verbruiksoverzichten", usage_summaries::index);
+    route.get("/projectmapkeuzes/create", project_folder_choices::create);
+    route.get("/eigen-projecten/voorvertoning", personal_projects::show);
+    route.post("/eigen-projecten", personal_projects::store);
+    route.post("/eigen-taken", personal_tasks::store);
+    route.patch("/sessies/{id}/taak", session_tasks::update);
     route.post("/geopende-mappen/{key}", folder_openings::store);
     route.post("/gitkraken-openingen/{key}", git_client_openings::store);
     route.post("/geopende-sessies/{id}", session_openings::store);

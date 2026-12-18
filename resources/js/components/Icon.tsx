@@ -70,6 +70,13 @@ const paths = {
             <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
         </>
     ),
+    gauge: (
+        <>
+            <path d="M4.5 17a8 8 0 1 1 15 0" />
+            <path d="M12 13l4-4" />
+            <circle cx="12" cy="13" r="1.3" fill="currentColor" />
+        </>
+    ),
     moon: <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" />,
 } as const;
 

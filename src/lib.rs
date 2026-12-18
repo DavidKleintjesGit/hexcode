@@ -11,6 +11,7 @@ pub mod http;
 pub mod labels;
 pub mod listeners;
 pub mod models;
+pub mod personal_work;
 pub mod preference;
 pub mod pull_request;
 pub mod review;
@@ -24,6 +25,7 @@ pub mod spellbook;
 pub mod testing;
 pub mod ticket;
 pub mod ticks;
+pub mod usage;
 pub mod worktree;
 
 pub use app::{configure, create};
