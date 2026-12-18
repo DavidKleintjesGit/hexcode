@@ -1,12 +1,15 @@
 use async_trait::async_trait;
 use laravel::time::Timestamp;
 
-use crate::usage::entities::{TokenRecordEntityCollection, UsageMeasurementEntity, UsageMeasurementEntityCollection};
-use crate::usage::objects::UsageMeasurementObject;
+use crate::usage::entities::{
+    ClaudeRateLimitEntity, TokenRecordEntityCollection, UsageMeasurementEntity, UsageMeasurementEntityCollection,
+};
 
-/// What was counted when a measurement was taken, beside what the user read off Claude.
+/// One measurement: what Claude reported and what was counted in the logs at that moment.
 pub struct UsageCountObject {
     pub taken_at: Timestamp,
+    pub week_percent: f64,
+    pub five_hour_percent: f64,
     pub week_resets_at: Timestamp,
     pub five_hour_resets_at: Timestamp,
     pub week_tokens: u64,
@@ -27,11 +30,17 @@ pub trait UsageMeasurementRepository: Send + Sync {
     /// # Errors
     ///
     /// Returns an error when the measurements cannot be read or written.
-    async fn create(
-        &self,
-        usage_measurement_object: UsageMeasurementObject,
-        usage_count_object: UsageCountObject,
-    ) -> laravel::Result<UsageMeasurementEntity>;
+    async fn create(&self, usage_count_object: UsageCountObject) -> laravel::Result<UsageMeasurementEntity>;
+}
+
+#[async_trait]
+pub trait ClaudeRateLimitRepository: Send + Sync {
+    /// The limits Claude Code last reported to the status line, or `None` when it never did.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the saved limits exist but cannot be read.
+    async fn latest(&self) -> laravel::Result<Option<ClaudeRateLimitEntity>>;
 }
 
 #[async_trait]

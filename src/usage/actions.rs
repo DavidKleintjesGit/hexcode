@@ -5,12 +5,17 @@ use laravel::validation::InvalidInput;
 
 use crate::personal_work::PersonalWork;
 use crate::ticket::entities::TicketKey;
-use crate::usage::entities::{TokenRecordEntity, UsageLimitEntity, UsageMeasurementEntity, UsageOverviewEntity, tally};
+use crate::usage::entities::{
+    ClaudeRateLimitEntity, TokenRecordEntity, UsageLimitEntity, UsageMeasurementEntity, UsageOverviewEntity, tally,
+};
 use crate::usage::objects::UsageMeasurementObject;
 use crate::usage::policies::{
-    UsageEstimateFactsObject, UsageEstimatePolicy, UsagePaceFactsObject, UsagePacePolicy, UsageSampleObject,
+    UsageEstimateFactsObject, UsageEstimatePolicy, UsagePaceFactsObject, UsagePacePolicy, UsageReadingEnum,
+    UsageReadingFactsObject, UsageReadingObject, UsageReadingPolicy, UsageSampleObject,
 };
-use crate::usage::repositories::{TokenLogRepository, UsageCountObject, UsageMeasurementRepository};
+use crate::usage::repositories::{
+    ClaudeRateLimitRepository, TokenLogRepository, UsageCountObject, UsageMeasurementRepository,
+};
 use crate::worktree::entities::ProjectEntityCollection;
 
 const WEEK: SignedDuration = SignedDuration::from_hours(24 * 7);
@@ -27,12 +32,20 @@ impl ShowUsageAction {
     /// Returns an error when the measurements or the Claude Code logs cannot be read.
     pub async fn handle(
         self,
+        claude_rate_limit_repository: &dyn ClaudeRateLimitRepository,
         usage_measurement_repository: &dyn UsageMeasurementRepository,
         token_log_repository: &dyn TokenLogRepository,
         project_entities: &ProjectEntityCollection,
         personal_work: &PersonalWork,
     ) -> laravel::Result<UsageOverviewEntity> {
         let now = self.now;
+        TakeClaudeRateLimitAction { now }
+            .handle(
+                claude_rate_limit_repository,
+                usage_measurement_repository,
+                token_log_repository,
+            )
+            .await?;
         let measurements = usage_measurement_repository.all().await?.0;
         let latest = measurements.last();
 
@@ -44,10 +57,15 @@ impl ShowUsageAction {
             end
         });
         let week_start = week_end.map_or_else(|| minus(now, WEEK), |end| minus(end, WEEK));
-        let five_hour_end = latest
-            .map(|measurement| measurement.five_hour_resets_at)
-            .filter(|end| *end > now);
-        let five_hour_start = five_hour_end.map_or_else(|| minus(now, FIVE_HOURS), |end| minus(end, FIVE_HOURS));
+        // A five-hour window whose reset passed starts again at that reset; Claude opens the next one on the
+        // first answer after it.
+        let five_hour_reset = latest.map(|measurement| measurement.five_hour_resets_at);
+        let five_hour_end = five_hour_reset.filter(|end| *end > now);
+        let five_hour_start = match (five_hour_reset, five_hour_end) {
+            (_, Some(end)) => minus(end, FIVE_HOURS),
+            (Some(passed), None) => passed,
+            (None, None) => minus(now, FIVE_HOURS),
+        };
 
         let records = token_log_repository.since(week_start.min(five_hour_start)).await?;
         let week_records: Vec<&TokenRecordEntity> = records
@@ -134,6 +152,71 @@ impl ShowUsageAction {
     }
 }
 
+/// Stores what Claude Code last reported to the status line as a measurement, when it says something new.
+pub struct TakeClaudeRateLimitAction {
+    pub now: Timestamp,
+}
+
+impl TakeClaudeRateLimitAction {
+    /// # Errors
+    ///
+    /// Returns an error when the report, the logs or the measurements cannot be read or written.
+    pub async fn handle(
+        self,
+        claude_rate_limit_repository: &dyn ClaudeRateLimitRepository,
+        usage_measurement_repository: &dyn UsageMeasurementRepository,
+        token_log_repository: &dyn TokenLogRepository,
+    ) -> laravel::Result<()> {
+        let Some(ClaudeRateLimitEntity {
+            reported_at,
+            week_percent,
+            week_resets_at,
+            five_hour_percent,
+            five_hour_resets_at,
+        }) = claude_rate_limit_repository.latest().await?
+        else {
+            return Ok(());
+        };
+        let reported = UsageReadingObject {
+            week_percent,
+            week_resets_at,
+            five_hour_percent,
+            five_hour_resets_at,
+        };
+        let latest = usage_measurement_repository
+            .all()
+            .await?
+            .0
+            .last()
+            .map(|measurement| UsageReadingObject {
+                week_percent: measurement.week_percent,
+                week_resets_at: measurement.week_resets_at,
+                five_hour_percent: measurement.five_hour_percent,
+                five_hour_resets_at: measurement.five_hour_resets_at,
+            });
+        if UsageReadingPolicy.decide(UsageReadingFactsObject { reported, latest }) == UsageReadingEnum::Known {
+            return Ok(());
+        }
+
+        let taken_at = reported_at.min(self.now);
+        let week_start = minus(week_resets_at, WEEK);
+        let five_hour_start = minus(five_hour_resets_at, FIVE_HOURS);
+        let records = token_log_repository.since(week_start.min(five_hour_start)).await?;
+        usage_measurement_repository
+            .create(UsageCountObject {
+                taken_at,
+                week_percent,
+                five_hour_percent,
+                week_resets_at,
+                five_hour_resets_at,
+                week_tokens: records.total_between(week_start, taken_at),
+                five_hour_tokens: records.total_between(five_hour_start, taken_at),
+            })
+            .await?;
+        Ok(())
+    }
+}
+
 /// Stores one reading of Claude's usage screen, with the tokens counted in both windows at this moment.
 pub struct RecordUsageMeasurementAction {
     pub usage_measurement_object: UsageMeasurementObject,
@@ -181,16 +264,15 @@ impl RecordUsageMeasurementAction {
         let five_hour_start = minus(five_hour_resets_at, FIVE_HOURS);
         let records = token_log_repository.since(week_start.min(five_hour_start)).await?;
         usage_measurement_repository
-            .create(
-                self.usage_measurement_object,
-                UsageCountObject {
-                    taken_at: self.now,
-                    week_resets_at,
-                    five_hour_resets_at,
-                    week_tokens: records.total_between(week_start, self.now),
-                    five_hour_tokens: records.total_between(five_hour_start, self.now),
-                },
-            )
+            .create(UsageCountObject {
+                taken_at: self.now,
+                week_percent: self.usage_measurement_object.week_percent,
+                five_hour_percent: self.usage_measurement_object.five_hour_percent,
+                week_resets_at,
+                five_hour_resets_at,
+                week_tokens: records.total_between(week_start, self.now),
+                five_hour_tokens: records.total_between(five_hour_start, self.now),
+            })
             .await
     }
 }

@@ -1,2 +1,3 @@
+pub mod claude_rate_limit_repository;
 pub mod claude_token_log_repository;
 pub mod storage_usage_measurement_repository;

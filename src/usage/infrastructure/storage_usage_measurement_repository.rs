@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 use crate::usage::entities::{UsageMeasurementEntity, UsageMeasurementEntityCollection};
-use crate::usage::objects::UsageMeasurementObject;
 use crate::usage::repositories::{UsageCountObject, UsageMeasurementRepository};
 
 /// The file on the default disk that holds every measurement.
@@ -62,19 +61,15 @@ impl UsageMeasurementRepository for StorageUsageMeasurementRepository {
         ))
     }
 
-    async fn create(
-        &self,
-        usage_measurement_object: UsageMeasurementObject,
-        usage_count_object: UsageCountObject,
-    ) -> laravel::Result<UsageMeasurementEntity> {
+    async fn create(&self, usage_count_object: UsageCountObject) -> laravel::Result<UsageMeasurementEntity> {
         let _writing = self.writing.lock().await;
         let mut records = records().await?;
         let record = UsageMeasurementRecord {
             taken_at: usage_count_object.taken_at,
-            week_percent: usage_measurement_object.week_percent,
+            week_percent: usage_count_object.week_percent,
             week_resets_at: usage_count_object.week_resets_at,
             week_tokens: usage_count_object.week_tokens,
-            five_hour_percent: usage_measurement_object.five_hour_percent,
+            five_hour_percent: usage_count_object.five_hour_percent,
             five_hour_resets_at: usage_count_object.five_hour_resets_at,
             five_hour_tokens: usage_count_object.five_hour_tokens,
         };

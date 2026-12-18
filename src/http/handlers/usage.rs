@@ -3,10 +3,11 @@ use laravel::prelude::*;
 
 use crate::personal_work::PersonalWorkStore;
 use crate::usage::actions::ShowUsageAction;
-use crate::usage::repositories::{TokenLogRepository, UsageMeasurementRepository};
+use crate::usage::repositories::{ClaudeRateLimitRepository, TokenLogRepository, UsageMeasurementRepository};
 use crate::worktree::repositories::WorktreeRepository;
 
 pub async fn index(
+    claude_rate_limit_repository: Inject<dyn ClaudeRateLimitRepository>,
     usage_measurement_repository: Inject<dyn UsageMeasurementRepository>,
     token_log_repository: Inject<dyn TokenLogRepository>,
     worktree_repository: Inject<dyn WorktreeRepository>,
@@ -17,6 +18,7 @@ pub async fn index(
         now: laravel::now().timestamp(),
     }
     .handle(
+        &*claude_rate_limit_repository,
         &*usage_measurement_repository,
         &*token_log_repository,
         &project_entities,

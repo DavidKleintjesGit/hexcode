@@ -23,6 +23,15 @@ pub struct UsageMeasurementEntity {
 
 pub struct UsageMeasurementEntityCollection(pub Vec<UsageMeasurementEntity>);
 
+/// The limits Claude Code reported for this account: how much of each window is used and when it resets.
+pub struct ClaudeRateLimitEntity {
+    pub reported_at: Timestamp,
+    pub week_percent: f64,
+    pub week_resets_at: Timestamp,
+    pub five_hour_percent: f64,
+    pub five_hour_resets_at: Timestamp,
+}
+
 /// One answer Claude Code logged, with the tokens it took.
 #[derive(Clone)]
 pub struct TokenRecordEntity {

@@ -173,6 +173,50 @@ impl UsagePacePolicy {
     }
 }
 
+/// Whether a report from Claude adds a measurement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UsageReadingEnum {
+    New,
+    Known,
+}
+
+impl UsageReadingEnum {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::New => "Nieuwe meting",
+            Self::Known => "Al gemeten",
+        }
+    }
+}
+
+/// The percentages and reset moments of one report or measurement.
+#[derive(Clone, Copy, PartialEq)]
+pub struct UsageReadingObject {
+    pub week_percent: f64,
+    pub week_resets_at: Timestamp,
+    pub five_hour_percent: f64,
+    pub five_hour_resets_at: Timestamp,
+}
+
+pub struct UsageReadingFactsObject {
+    pub reported: UsageReadingObject,
+    /// The most recent stored measurement, `None` when there is none.
+    pub latest: Option<UsageReadingObject>,
+}
+
+/// Stores a report only when Claude reported something the latest measurement does not already say.
+pub struct UsageReadingPolicy;
+
+impl UsageReadingPolicy {
+    pub fn decide(&self, facts: UsageReadingFactsObject) -> UsageReadingEnum {
+        if facts.latest == Some(facts.reported) {
+            UsageReadingEnum::Known
+        } else {
+            UsageReadingEnum::New
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,5 +312,45 @@ mod tests {
         });
 
         assert_eq!(decision.pace, UsagePaceEnum::Unknown);
+    }
+
+    fn reading(week_percent: f64) -> UsageReadingObject {
+        let reset = Timestamp::from_second(1_000_000_000).unwrap();
+        UsageReadingObject {
+            week_percent,
+            week_resets_at: reset,
+            five_hour_percent: 38.0,
+            five_hour_resets_at: reset,
+        }
+    }
+
+    #[test]
+    fn usage_reading_policy_stores_a_changed_report() {
+        let facts = UsageReadingFactsObject {
+            reported: reading(11.0),
+            latest: Some(reading(10.0)),
+        };
+
+        assert_eq!(UsageReadingPolicy.decide(facts), UsageReadingEnum::New);
+    }
+
+    #[test]
+    fn usage_reading_policy_stores_the_first_report() {
+        let facts = UsageReadingFactsObject {
+            reported: reading(10.0),
+            latest: None,
+        };
+
+        assert_eq!(UsageReadingPolicy.decide(facts), UsageReadingEnum::New);
+    }
+
+    #[test]
+    fn usage_reading_policy_skips_a_known_report() {
+        let facts = UsageReadingFactsObject {
+            reported: reading(10.0),
+            latest: Some(reading(10.0)),
+        };
+
+        assert_eq!(UsageReadingPolicy.decide(facts), UsageReadingEnum::Known);
     }
 }
