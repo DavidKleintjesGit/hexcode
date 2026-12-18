@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use async_trait::async_trait;
@@ -19,7 +20,7 @@ use crate::usage::repositories::TokenLogRepository;
 /// Reads the session logs Claude Code writes under `~/.claude/projects`, sub-agents included.
 pub struct ClaudeTokenLogRepository {
     projects: PathBuf,
-    parsed: Mutex<HashMap<PathBuf, ParsedLog>>,
+    parsed: Arc<Mutex<HashMap<PathBuf, ParsedLog>>>,
 }
 
 /// What is known of one log: logs only grow, so a later read continues at `read_to`.
@@ -41,7 +42,7 @@ async fn claude_token_log_repository(sources: Section<Sources>) -> laravel::Resu
         );
     Ok(ClaudeTokenLogRepository {
         projects: home.join("projects"),
-        parsed: Mutex::new(HashMap::new()),
+        parsed: Arc::new(Mutex::new(HashMap::new())),
     })
 }
 
@@ -91,39 +92,12 @@ impl TokenLogRepository for ClaudeTokenLogRepository {
             );
         }
 
-        let mut parsed = self.parsed.lock().await;
-        let mut reads = JoinSet::new();
-        let readers = std::sync::Arc::new(Semaphore::new(READERS));
-        for log_path in log_paths {
-            let metadata = tokio::fs::metadata(&log_path).await?;
-            if metadata.modified()? < since_time {
-                continue;
-            }
-            let mut parsed_log = parsed.remove(&log_path).unwrap_or_default();
-            if metadata.len() < parsed_log.read_to {
-                parsed_log = ParsedLog::default();
-            }
-            if metadata.len() == parsed_log.read_to {
-                parsed.insert(log_path, parsed_log);
-                continue;
-            }
-            let readers = readers.clone();
-            reads.spawn(async move {
-                let _reader = readers.acquire_owned().await;
-                tokio::task::spawn_blocking(move || {
-                    let parsed_log = read_log(&log_path, parsed_log);
-                    (log_path, parsed_log)
-                })
-                .await
-            });
-        }
-        while let Some(read) = reads.join_next().await {
-            let (log_path, parsed_log) = read
-                .map_err(|error| laravel::Error::msg(error.to_string()))?
-                .map_err(|error| laravel::Error::msg(error.to_string()))?;
-            parsed.insert(log_path, parsed_log?);
-        }
+        // A request that times out drops its future; the reading runs on its own task, so what it read is kept.
+        tokio::spawn(read_new_lines(self.parsed.clone(), log_paths, since_time))
+            .await
+            .map_err(|error| laravel::Error::msg(error.to_string()))??;
 
+        let parsed = self.parsed.lock().await;
         let records = parsed
             .values()
             .flat_map(|parsed_log| parsed_log.answers.values())
@@ -132,6 +106,47 @@ impl TokenLogRepository for ClaudeTokenLogRepository {
             .collect();
         Ok(TokenRecordEntityCollection(records))
     }
+}
+
+/// Reads what was added to every log changed since `since_time`, at most [`READERS`] logs at once.
+async fn read_new_lines(
+    parsed: Arc<Mutex<HashMap<PathBuf, ParsedLog>>>,
+    log_paths: Vec<PathBuf>,
+    since_time: SystemTime,
+) -> laravel::Result<()> {
+    let mut parsed = parsed.lock().await;
+    let mut reads = JoinSet::new();
+    let readers = Arc::new(Semaphore::new(READERS));
+    for log_path in log_paths {
+        let metadata = tokio::fs::metadata(&log_path).await?;
+        if metadata.modified()? < since_time {
+            continue;
+        }
+        let mut parsed_log = parsed.remove(&log_path).unwrap_or_default();
+        if metadata.len() < parsed_log.read_to {
+            parsed_log = ParsedLog::default();
+        }
+        if metadata.len() == parsed_log.read_to {
+            parsed.insert(log_path, parsed_log);
+            continue;
+        }
+        let readers = readers.clone();
+        reads.spawn(async move {
+            let _reader = readers.acquire_owned().await;
+            tokio::task::spawn_blocking(move || {
+                let parsed_log = read_log(&log_path, parsed_log);
+                (log_path, parsed_log)
+            })
+            .await
+        });
+    }
+    while let Some(read) = reads.join_next().await {
+        let (log_path, parsed_log) = read
+            .map_err(|error| laravel::Error::msg(error.to_string()))?
+            .map_err(|error| laravel::Error::msg(error.to_string()))?;
+        parsed.insert(log_path, parsed_log?);
+    }
+    Ok(())
 }
 
 /// Reads the lines added to a log since `read_to`, keeping the last logged state of every answer; a streamed

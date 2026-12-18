@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use laravel::config::Section;
 use laravel::container::singleton;
@@ -68,7 +69,7 @@ struct CachedLog {
 
 pub struct ClaudeUsage {
     projects: PathBuf,
-    cache: Mutex<HashMap<PathBuf, CachedLog>>,
+    cache: Arc<Mutex<HashMap<PathBuf, CachedLog>>>,
 }
 
 #[singleton]
@@ -83,7 +84,7 @@ async fn claude_usage(sources: Section<Sources>) -> laravel::Result<ClaudeUsage>
         );
     Ok(ClaudeUsage {
         projects: home.join("projects"),
-        cache: Mutex::new(HashMap::new()),
+        cache: Arc::new(Mutex::new(HashMap::new())),
     })
 }
 
@@ -137,42 +138,21 @@ impl ClaudeUsage {
             }
         }
 
-        let mut cache = self.cache.lock().await;
-        let mut reads = JoinSet::new();
-        let readers = std::sync::Arc::new(Semaphore::new(READERS));
-        for (path, _) in &paths {
-            let length = tokio::fs::metadata(path).await?.len();
-            let mut cached = cache.remove(path).unwrap_or_default();
-            if length < cached.read_to {
-                cached = CachedLog::default();
-            }
-            if length == cached.read_to {
-                cache.insert(path.clone(), cached);
-                continue;
-            }
-            let path = path.clone();
-            let readers = readers.clone();
-            reads.spawn(async move {
-                let _reader = readers.acquire_owned().await;
-                tokio::task::spawn_blocking(move || {
-                    let cached = read_log(&path, cached);
-                    (path, cached)
-                })
-                .await
-            });
-        }
-        while let Some(read) = reads.join_next().await {
-            let (path, cached) = read
-                .map_err(|error| laravel::Error::msg(error.to_string()))?
-                .map_err(|error| laravel::Error::msg(error.to_string()))?;
-            cache.insert(path, cached?);
-        }
+        // A request that times out drops its future; the reading runs on its own task, so what it read is kept.
+        let log_paths = paths.iter().map(|(path, _)| path.clone()).collect();
+        tokio::spawn(read_new_lines(self.cache.clone(), log_paths))
+            .await
+            .map_err(|error| laravel::Error::msg(error.to_string()))??;
 
+        let cache = self.cache.lock().await;
         let mut results: BTreeMap<String, SessionUsage> = BTreeMap::new();
         let mut seen = HashSet::new();
         for (path, id) in paths {
             let result = results.entry(id.to_owned()).or_default();
-            for entry in cache[&path].entries.values() {
+            let Some(cached) = cache.get(&path) else {
+                continue;
+            };
+            for entry in cached.entries.values() {
                 if !seen.insert((id, entry.message.id.clone())) {
                     continue;
                 }
@@ -193,6 +173,41 @@ impl ClaudeUsage {
         }
         Ok(results)
     }
+}
+
+/// Reads what was added to each log, at most [`READERS`] logs at once.
+async fn read_new_lines(cache: Arc<Mutex<HashMap<PathBuf, CachedLog>>>, paths: Vec<PathBuf>) -> laravel::Result<()> {
+    let mut cache = cache.lock().await;
+    let mut reads = JoinSet::new();
+    let readers = Arc::new(Semaphore::new(READERS));
+    for path in &paths {
+        let length = tokio::fs::metadata(path).await?.len();
+        let mut cached = cache.remove(path).unwrap_or_default();
+        if length < cached.read_to {
+            cached = CachedLog::default();
+        }
+        if length == cached.read_to {
+            cache.insert(path.clone(), cached);
+            continue;
+        }
+        let path = path.clone();
+        let readers = readers.clone();
+        reads.spawn(async move {
+            let _reader = readers.acquire_owned().await;
+            tokio::task::spawn_blocking(move || {
+                let cached = read_log(&path, cached);
+                (path, cached)
+            })
+            .await
+        });
+    }
+    while let Some(read) = reads.join_next().await {
+        let (path, cached) = read
+            .map_err(|error| laravel::Error::msg(error.to_string()))?
+            .map_err(|error| laravel::Error::msg(error.to_string()))?;
+        cache.insert(path, cached?);
+    }
+    Ok(())
 }
 
 /// Reads the lines added to a log since `read_to`; a line still being written is left for the next read.
