@@ -2,7 +2,6 @@ import { Link } from '@inertiajs/react';
 
 import { shareColours } from '@/components/UsageMeter';
 import AppLayout from '@/layouts/AppLayout';
-import { openSession } from '@/desktop';
 import { formatTokens, type SessionShare, type SessionUsageDetail } from '@/types/concept';
 
 export default function Show({ usage }: { usage: SessionUsageDetail }) {
@@ -33,13 +32,6 @@ export default function Show({ usage }: { usage: SessionUsageDetail }) {
                             <span className={session.running ? 'text-green' : ''}>
                                 {session.running ? 'Draait nu' : `Stil · ${session.age}`}
                             </span>
-                            <button
-                                type="button"
-                                onClick={() => openSession(session.id, session.name)}
-                                className="text-accent-ink hover:underline"
-                            >
-                                Open in Claude
-                            </button>
                         </p>
                     </div>
                     <div className="flex flex-col items-start gap-1">
@@ -133,16 +125,20 @@ export default function Show({ usage }: { usage: SessionUsageDetail }) {
                             {chart.compactions.map((x) => (
                                 <span
                                     key={x}
-                                    className="absolute -bottom-1 -translate-x-1/2 rounded-md bg-panel px-1.5 py-0.5 font-mono text-[11px] whitespace-nowrap text-muted"
+                                    title="Samengevat"
+                                    className="absolute -bottom-1 -translate-x-1/2 rounded-md bg-panel px-1 py-0.5 font-mono text-[11px] whitespace-nowrap text-muted"
                                     style={{ left: `${x}%` }}
                                 >
-                                    ↓ samengevat
+                                    {chart.compactions.length > 4 ? '↓' : '↓ samengevat'}
                                 </span>
                             ))}
                         </div>
                         <div className="flex justify-between gap-3 text-xs text-muted">
                             <span>{chart.startLabel}</span>
-                            <span className="hidden sm:inline">{chart.middleLabel}</span>
+                            <span className="hidden sm:inline">
+                                {chart.compactions.length > 0 && `↓ ${chart.compactions.length}× samengevat · `}
+                                {chart.middleLabel}
+                            </span>
                             <span>{chart.endLabel}</span>
                         </div>
                     </section>

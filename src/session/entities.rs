@@ -268,7 +268,7 @@ impl SessionUsageEntity {
                         None => "–".to_owned(),
                     },
                     sub: match first.zip(last) {
-                        Some((first, last)) => format!("{} – {}", clock_label(first), clock_label(last)),
+                        Some((first, last)) => format!("{} – {}", moment_label(first), moment_label(last)),
                         None => String::new(),
                     },
                 },
@@ -392,10 +392,31 @@ fn format_count(count: u64) -> String {
 }
 
 fn duration_label(minutes: i64) -> String {
-    match (minutes / 60, minutes % 60) {
-        (0, minutes) => format!("{minutes} min"),
-        (hours, 0) => format!("{hours} u"),
-        (hours, minutes) => format!("{hours} u {minutes} min"),
+    match (minutes / 1_440, minutes / 60 % 24, minutes % 60) {
+        (0, 0, minutes) => format!("{minutes} min"),
+        (0, hours, 0) => format!("{hours} u"),
+        (0, hours, minutes) => format!("{hours} u {minutes} min"),
+        (1, hours, _) => format!("1 dag {hours} u"),
+        (days, hours, _) => format!("{days} dagen {hours} u"),
+    }
+}
+
+/// A moment as `14:05` with its date in front when it is not today: `8 dec 14:05`.
+fn moment_label(moment: Timestamp) -> String {
+    let zone = laravel::time::tz::TimeZone::system();
+    let zoned = moment.to_zoned_datetime(zone.clone());
+    if zoned.date() == laravel::now().timestamp().to_zoned_datetime(zone).date() {
+        clock_label(moment)
+    } else {
+        const MONTHS: [&str; 12] = [
+            "jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec",
+        ];
+        format!(
+            "{} {} {}",
+            zoned.day(),
+            MONTHS[(zoned.month() - 1) as usize],
+            clock_label(moment)
+        )
     }
 }
 
