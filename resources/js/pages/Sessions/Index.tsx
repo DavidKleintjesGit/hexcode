@@ -1,9 +1,10 @@
-import { useForm } from '@inertiajs/react';
+import { Link, useForm } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
 
 import ConfirmDialog, { type Confirmation } from '@/components/ConfirmDialog';
 import Icon from '@/components/Icon';
 import Select from '@/components/Select';
+import Sorter from '@/components/Sorter';
 import WorkDialog from '@/components/WorkDialog';
 import AppLayout from '@/layouts/AppLayout';
 import { openSession } from '@/desktop';
@@ -42,6 +43,32 @@ export default function Index({
                     text.toLowerCase().includes(needle),
                 )),
     );
+    const [order, setOrder] = useState<string[]>(() => {
+        try {
+            return JSON.parse(window.localStorage.getItem('hexcode:sessions-sort') ?? '[]') as string[];
+        } catch {
+            return [];
+        }
+    });
+    const chooseOrder = (chosen: string[]) => {
+        setOrder(chosen);
+        window.localStorage.setItem('hexcode:sessions-sort', JSON.stringify(chosen));
+    };
+    const recency = new Map(sessions.map((session, index) => [session.id, index]));
+    const orders: Record<string, (a: Session, b: Session) => number> = {
+        recent: (a, b) => (recency.get(a.id) ?? 0) - (recency.get(b.id) ?? 0),
+        tokens: (a, b) => (usage[b.id]?.total ?? 0) - (usage[a.id]?.total ?? 0),
+        turns: (a, b) => b.turns - a.turns,
+        project: (a, b) => (a.project || '~').localeCompare(b.project || '~'),
+        task: (a, b) => (sessionTasks[a.id] || '~').localeCompare(sessionTasks[b.id] || '~', 'nl', { numeric: true }),
+    };
+    const sorted = [...shown].sort((a, b) => {
+        for (const key of order) {
+            const difference = orders[key]?.(a, b) ?? 0;
+            if (difference !== 0) return difference;
+        }
+        return orders.recent(a, b);
+    });
     const running = rows.filter((session) => session.running).length;
 
     const toggle = (name: string) =>
@@ -92,6 +119,17 @@ export default function Index({
                                 : []),
                         ]}
                     />
+                    <Sorter
+                        value={order}
+                        onChange={chooseOrder}
+                        keys={[
+                            { value: 'recent', label: 'Laatst actief', hint: 'nieuwste eerst' },
+                            { value: 'tokens', label: 'Tokens', hint: 'meeste eerst' },
+                            { value: 'turns', label: 'Beurten', hint: 'meeste eerst' },
+                            { value: 'project', label: 'Project', hint: 'A → Z' },
+                            { value: 'task', label: 'Taak', hint: 'op nummer' },
+                        ]}
+                    />
                 </div>
 
                 <section aria-label="Sessies" className="overflow-hidden rounded-2xl border border-line bg-panel">
@@ -104,7 +142,7 @@ export default function Index({
                         <span className="w-20 text-right">Laatst</span>
                         <span className="w-[34px]" />
                     </div>
-                    {shown.map((session) => {
+                    {sorted.map((session) => {
                         const isPicked = picked.includes(session.id);
                         return (
                             <div
@@ -131,8 +169,13 @@ export default function Index({
                                 <span
                                     className={`size-2 shrink-0 rounded-full ${session.running ? 'fx-pulse bg-green' : 'bg-line'}`}
                                 />
-                                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                                    <b className="truncate text-sm font-semibold">{session.name}</b>
+                                <Link
+                                    href={`/sessies/${encodeURIComponent(session.id)}`}
+                                    className="group flex min-w-0 flex-1 flex-col gap-0.5"
+                                >
+                                    <b className="truncate text-sm font-semibold group-hover:underline">
+                                        {session.name}
+                                    </b>
                                     <small className="truncate font-mono text-xs text-muted">
                                         {[session.project || 'geen project', session.branch]
                                             .filter(Boolean)
@@ -143,7 +186,7 @@ export default function Index({
                                         {session.age}
                                         {usage[session.id] && ` · ${formatTokens(usage[session.id].total)} tokens`}
                                     </small>
-                                </span>
+                                </Link>
                                 <button
                                     type="button"
                                     aria-label={`Taak koppelen aan ${session.name}`}
@@ -160,9 +203,12 @@ export default function Index({
                                 <span className="hidden w-16 shrink-0 text-right text-[13px] text-muted md:block">
                                     {session.turns}
                                 </span>
-                                <span className="hidden w-16 shrink-0 text-right font-mono text-[13px] text-gold sm:block">
+                                <Link
+                                    href={`/sessies/${encodeURIComponent(session.id)}`}
+                                    className="hidden w-16 shrink-0 text-right font-mono text-[13px] whitespace-nowrap text-gold hover:underline sm:block"
+                                >
                                     {usage[session.id] ? formatTokens(usage[session.id].total) : '–'}
-                                </span>
+                                </Link>
                                 <span className="hidden w-20 shrink-0 text-right text-[13px] text-muted md:block">
                                     {session.age}
                                 </span>

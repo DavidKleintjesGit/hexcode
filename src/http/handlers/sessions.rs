@@ -4,8 +4,9 @@ use laravel::prelude::*;
 use crate::board::actions::ShowBoardAction;
 use crate::board::infrastructure::board_sources::BoardSources;
 use crate::personal_work::{PersonalWorkStore, apply_projects};
-use crate::session::actions::ListSessionsAction;
-use crate::session::repositories::SessionRepository;
+use crate::session::actions::{ListSessionsAction, ShowSessionUsageAction};
+use crate::session::entities::SessionId;
+use crate::session::repositories::{SessionLogRepository, SessionRepository};
 use crate::session::usage::ClaudeUsage;
 
 pub async fn index(
@@ -42,5 +43,24 @@ pub async fn index(
             sessionTasks => session_tasks,
             taskChoices => task_choices,
         },
+    ))
+}
+
+pub async fn show(
+    Params(id): Params<String>,
+    session_repository: Inject<dyn SessionRepository>,
+    session_log_repository: Inject<dyn SessionLogRepository>,
+    claude_usage: Inject<ClaudeUsage>,
+    personal_work: Inject<PersonalWorkStore>,
+) -> laravel::Result<Page> {
+    let work = personal_work.read().await?;
+    let session_usage_entity = ShowSessionUsageAction {
+        session_id: SessionId(id),
+    }
+    .handle(&*session_repository, &*session_log_repository, &claude_usage, &work)
+    .await?;
+    Ok(inertia::render(
+        "Sessions/Show",
+        props! { usage => session_usage_entity.to_view(laravel::now().timestamp()) },
     ))
 }

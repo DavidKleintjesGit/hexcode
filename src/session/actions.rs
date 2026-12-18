@@ -1,5 +1,7 @@
-use crate::session::entities::SessionEntityCollection;
-use crate::session::repositories::SessionRepository;
+use crate::personal_work::{PersonalWork, apply_projects};
+use crate::session::entities::{SessionEntityCollection, SessionId, SessionUsageEntity};
+use crate::session::repositories::{SessionLogRepository, SessionRepository};
+use crate::session::usage::ClaudeUsage;
 
 /// Lists the sessions that are open in Claude Desktop.
 pub struct ListSessionsAction;
@@ -10,5 +12,57 @@ impl ListSessionsAction {
     /// Returns an error when the sessions cannot be read.
     pub async fn handle(self, session_repository: &dyn SessionRepository) -> laravel::Result<SessionEntityCollection> {
         session_repository.all_open().await
+    }
+}
+
+/// Shows where the tokens of one session went, next to the other sessions of its task.
+pub struct ShowSessionUsageAction {
+    pub session_id: SessionId,
+}
+
+impl ShowSessionUsageAction {
+    /// # Errors
+    ///
+    /// Returns a 404 when no open session has this id, and an error when the sessions or logs cannot be read.
+    pub async fn handle(
+        self,
+        session_repository: &dyn SessionRepository,
+        session_log_repository: &dyn SessionLogRepository,
+        claude_usage: &ClaudeUsage,
+        personal_work: &PersonalWork,
+    ) -> laravel::Result<SessionUsageEntity> {
+        let mut sessions = session_repository.all_open().await?;
+        apply_projects(personal_work, &mut sessions);
+        let position = sessions
+            .0
+            .iter()
+            .position(|session| session.id == self.session_id)
+            .ok_or_else(|| laravel::abort(404))?;
+        let session = sessions.0.remove(position);
+        let task = personal_work.task_for(&session);
+        let others = SessionEntityCollection(
+            sessions
+                .0
+                .into_iter()
+                .filter(|other| task.is_some() && personal_work.task_for(other) == task)
+                .collect(),
+        );
+        let (log, usage) = tokio::join!(
+            session_log_repository.get_by_session(&session),
+            claude_usage.for_sessions(&others)
+        );
+        Ok(SessionUsageEntity {
+            task,
+            log: log?,
+            others: others
+                .0
+                .into_iter()
+                .map(|other| {
+                    let tokens = usage.get(&other.id.0).map_or(0, |usage| usage.total);
+                    (other, tokens)
+                })
+                .collect(),
+            session,
+        })
     }
 }

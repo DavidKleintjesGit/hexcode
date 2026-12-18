@@ -471,3 +471,18 @@ pub fn tally(entries: impl Iterator<Item = (String, u64)>) -> Vec<UsageShareEnti
     shares.sort_by_key(|share| std::cmp::Reverse(share.tokens));
     shares
 }
+
+/// The model family of a model id, such as `Opus` for `claude-opus-5-5`.
+pub fn model_family(model: &str) -> String {
+    ["opus", "sonnet", "haiku", "fable"]
+        .into_iter()
+        .find(|family| model.contains(family))
+        .map_or_else(
+            || model.to_owned(),
+            |family| {
+                let mut name = family.to_owned();
+                name[..1].make_ascii_uppercase();
+                name
+            },
+        )
+}

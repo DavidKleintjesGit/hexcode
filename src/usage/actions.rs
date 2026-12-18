@@ -5,7 +5,8 @@ use laravel::time::{SignedDuration, Timestamp};
 use crate::personal_work::PersonalWork;
 use crate::ticket::entities::TicketKey;
 use crate::usage::entities::{
-    ClaudeRateLimitEntity, TokenRecordEntity, UsageLimitEntity, UsageMeasurementEntity, UsageOverviewEntity, tally,
+    ClaudeRateLimitEntity, TokenRecordEntity, UsageLimitEntity, UsageMeasurementEntity, UsageOverviewEntity,
+    model_family, tally,
 };
 use crate::usage::policies::{
     UsageEstimateFactsObject, UsageEstimatePolicy, UsagePaceFactsObject, UsagePacePolicy, UsageReadingEnum,
@@ -297,18 +298,4 @@ fn task_of(record: &TokenRecordEntity, personal_work: &PersonalWork) -> Option<S
         })
         .map(|task| task.code.clone())
         .or_else(|| TicketKey::find_in(branch).map(|key| key.0))
-}
-
-fn model_family(model: &str) -> String {
-    ["opus", "sonnet", "haiku", "fable"]
-        .into_iter()
-        .find(|family| model.contains(family))
-        .map_or_else(
-            || model.to_owned(),
-            |family| {
-                let mut name = family.to_owned();
-                name[..1].make_ascii_uppercase();
-                name
-            },
-        )
 }

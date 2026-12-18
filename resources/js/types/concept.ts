@@ -329,3 +329,55 @@ export interface UsageSummary {
     fiveHourPercent: number | null;
     fiveHourTone: UsageTone;
 }
+
+export interface SessionTile {
+    label: string;
+    value: string;
+    sub: string;
+}
+
+export interface SessionShare {
+    name: string;
+    valueLabel: string;
+    shareLabel: string;
+    width: number;
+    tone: number;
+}
+
+export interface SessionSizeChart {
+    points: UsageChartPoint[];
+    limitY: number;
+    limitLabel: string;
+    compactions: number[];
+    overLabel: string;
+    over: boolean;
+    startLabel: string;
+    middleLabel: string;
+    endLabel: string;
+}
+
+export interface SessionPrompt {
+    text: string;
+    stepsLabel: string;
+    tokens: number;
+}
+
+export interface SessionOther {
+    id: string;
+    name: string;
+    running: boolean;
+    meta: string;
+    tokens: number;
+}
+
+export interface SessionUsageDetail {
+    session: Session;
+    task: string | null;
+    total: number;
+    tiles: SessionTile[];
+    kinds: SessionShare[];
+    chart: SessionSizeChart | null;
+    fills: SessionShare[];
+    prompts: SessionPrompt[];
+    others: SessionOther[];
+}

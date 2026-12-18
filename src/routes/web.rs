@@ -20,6 +20,7 @@ pub fn routes(route: &mut Router) {
     route.get("/gebundelde-opruimingen/create", bundled_clean_ups::create);
     route.post("/gebundelde-opruimingen", bundled_clean_ups::store);
     route.get("/sessies", sessions::index);
+    route.get("/sessies/{id}", sessions::show);
     route.get("/verbruik", usage::index);
     route.get("/verbruiksoverzichten", usage_summaries::index);
     route.get("/projectmapkeuzes/create", project_folder_choices::create);
