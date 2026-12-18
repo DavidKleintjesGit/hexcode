@@ -276,7 +276,6 @@ export interface UsageMeter {
     resetLabel: string;
     percent: number | null;
     segments: UsageSegment[];
-    projection: number | null;
     paceLabel: string;
     tone: UsageTone;
 }
@@ -288,17 +287,24 @@ export interface UsageShare {
     tone: number;
 }
 
-export interface UsageDay {
-    label: string;
-    tokensLabel: string;
-    height: number;
-    overPace: boolean;
-    today: boolean;
+export interface UsageChartPoint {
+    x: number;
+    y: number;
 }
 
-export interface UsageEstimatePoint {
-    label: string;
-    height: number;
+/** The week from reset to reset; mirrors `UsageWeekChartView`. */
+export interface UsageWeekChart {
+    used: UsageChartPoint[];
+    now: UsageChartPoint;
+    nowLabel: string;
+    limitY: number | null;
+    limitLabel: string;
+    projection: UsageChartPoint | null;
+    projectionLabel: string;
+    projectionOver: boolean;
+    paceLabel: string;
+    ahead: boolean;
+    ticks: { x: number; label: string }[];
 }
 
 /** Everything the usage page shows; mirrors `UsageView`. */
@@ -311,10 +317,7 @@ export interface Usage {
     projects: UsageShare[];
     tickets: UsageShare[];
     models: UsageShare[];
-    days: UsageDay[];
-    paceHeight: number | null;
-    paceLabel: string;
-    estimates: UsageEstimatePoint[];
+    weekChart: UsageWeekChart;
     weekResetsAtDefault: string;
 }
 

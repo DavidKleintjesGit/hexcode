@@ -2,6 +2,7 @@ import { useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
 import UsageMeter, { shareColours } from '@/components/UsageMeter';
+import UsageWeekChart from '@/components/UsageWeekChart';
 import WorkDialog from '@/components/WorkDialog';
 import AppLayout from '@/layouts/AppLayout';
 import type { Usage, UsageShare } from '@/types/concept';
@@ -17,7 +18,7 @@ export default function Index({ usage }: { usage: Usage }) {
                         <h1 className="font-serif text-3xl font-semibold">Verbruik</h1>
                         <p className="text-sm text-muted">
                             {usage.measuredLabel}
-                            {usage.estimates.length > 0 && (
+                            {usage.weekChart.limitY !== null && (
                                 <>
                                     {' · '}
                                     <span className={usage.reliable ? 'text-green' : 'text-gold'}>
@@ -41,6 +42,8 @@ export default function Index({ usage }: { usage: Usage }) {
                     <UsageMeter meter={usage.week} />
                 </div>
 
+                <UsageWeekChart chart={usage.weekChart} />
+
                 <div className="grid gap-3.5 lg:grid-cols-2">
                     <section className="flex flex-col gap-2 rounded-2xl bg-column p-4">
                         <h2 className="text-[15px] font-semibold">Per project</h2>
@@ -50,70 +53,6 @@ export default function Index({ usage }: { usage: Usage }) {
                                 <h3 className="mt-2 text-xs text-muted">Duurste tickets</h3>
                                 <ShareList shares={usage.tickets} />
                             </>
-                        )}
-                    </section>
-
-                    <section className="flex flex-col gap-2 rounded-2xl bg-column p-4">
-                        <div className="flex items-baseline gap-2">
-                            <h2 className="text-[15px] font-semibold">Per dag</h2>
-                            {usage.paceLabel && (
-                                <span className="ml-auto flex items-center gap-1.5 text-xs text-muted">
-                                    <i className="inline-block w-4 border-t-2 border-dashed border-green/70" />
-                                    {usage.paceLabel}
-                                </span>
-                            )}
-                        </div>
-                        <div className="relative flex h-44 items-end gap-2.5 pt-1.5">
-                            {usage.paceHeight !== null && (
-                                <span
-                                    className="absolute inset-x-0 border-t-2 border-dashed border-green/70"
-                                    style={{ bottom: `calc(${usage.paceHeight * 0.75}% + 20px)` }}
-                                />
-                            )}
-                            {usage.days.map((day) => (
-                                <div
-                                    key={`${day.label}-${day.tokensLabel}`}
-                                    className="flex h-full flex-1 flex-col items-center justify-end gap-1"
-                                >
-                                    <span className="font-mono text-[10px] whitespace-nowrap text-muted">
-                                        {day.tokensLabel}
-                                    </span>
-                                    <span
-                                        className={`block w-full max-w-[34px] rounded-t-md ${day.overPace ? 'bg-gradient-to-b from-[hsl(25_95%_65%)] to-gold' : 'bg-accent'}`}
-                                        style={{ height: `${Math.max(day.height * 0.75, 1)}%` }}
-                                    />
-                                    <span
-                                        className={`text-xs ${day.today ? 'font-semibold text-accent-ink' : 'text-muted'}`}
-                                    >
-                                        {day.label}
-                                    </span>
-                                </div>
-                            ))}
-                        </div>
-                    </section>
-
-                    <section className="flex flex-col gap-2 rounded-2xl bg-column p-4">
-                        <div className="flex items-baseline gap-2">
-                            <h2 className="text-[15px] font-semibold">Schatting</h2>
-                            <span className="ml-auto text-xs text-muted">weektotaal per meting</span>
-                        </div>
-                        {usage.estimates.length === 0 ? (
-                            <p className="py-6 text-sm text-muted">Nog geen meting.</p>
-                        ) : (
-                            <div className="flex h-36 items-end gap-2">
-                                {usage.estimates.map((estimate, index) => (
-                                    <div
-                                        key={`${index}-${estimate.label}`}
-                                        className="flex h-full flex-1 flex-col items-center justify-end gap-1"
-                                    >
-                                        <span className="font-mono text-[11px] text-muted">{estimate.label}</span>
-                                        <span
-                                            className={`block w-full max-w-[28px] rounded-t-md ${index === usage.estimates.length - 1 ? 'bg-accent' : 'bg-soft'}`}
-                                            style={{ height: `${Math.max(estimate.height * 0.8, 2)}%` }}
-                                        />
-                                    </div>
-                                ))}
-                            </div>
                         )}
                     </section>
 

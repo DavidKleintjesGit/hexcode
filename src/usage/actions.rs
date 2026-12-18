@@ -98,24 +98,18 @@ impl ShowUsageAction {
             now,
         );
 
-        let zone = tz::TimeZone::system();
-        let first_day = week_start.to_zoned_datetime(zone.clone()).date();
-        let today = now.to_zoned_datetime(zone.clone()).date();
-        let mut days = Vec::new();
-        let mut day = first_day;
-        while day <= today {
-            let start = day
-                .to_zoned_datetime(zone.clone())
-                .map(|zoned| zoned.timestamp())
-                .unwrap_or(week_start);
-            let tokens = week_records
-                .iter()
-                .filter(|record| record.at.to_zoned_datetime(zone.clone()).date() == day)
-                .map(|record| record.tokens)
-                .sum();
-            days.push((start.max(week_start), tokens));
-            let Ok(next) = day.tomorrow() else { break };
-            day = next;
+        let mut ordered: Vec<&TokenRecordEntity> = week_records.clone();
+        ordered.sort_by_key(|record| record.at);
+        let mut timeline = vec![(week_start, 0)];
+        let mut running = 0;
+        let mut records_left = ordered.iter().peekable();
+        let mut step = week_start;
+        while step < now {
+            step = step.checked_add(SignedDuration::from_hours(1)).unwrap_or(now).min(now);
+            while let Some(record) = records_left.next_if(|record| record.at <= step) {
+                running += record.tokens;
+            }
+            timeline.push((step, running));
         }
 
         Ok(UsageOverviewEntity {
@@ -143,7 +137,7 @@ impl ShowUsageAction {
                     record.tokens,
                 )
             })),
-            days,
+            timeline,
             measurement_count: measurements.len(),
             last_measured_at: latest.map(|measurement| measurement.taken_at),
             five_hour,

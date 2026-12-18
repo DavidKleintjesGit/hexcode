@@ -9,11 +9,11 @@ export const shareColours = [
     'hsl(226 15% 60%)',
 ];
 
-const tones: Record<UsageTone, { border: string; text: string; mark: string }> = {
-    green: { border: 'border-line', text: 'text-green', mark: 'bg-green' },
-    gold: { border: 'border-gold/50', text: 'text-gold', mark: 'bg-gold' },
-    red: { border: 'border-red/50', text: 'text-red', mark: 'bg-red shadow-[0_0_8px_var(--red)]' },
-    quiet: { border: 'border-line', text: 'text-muted', mark: 'bg-muted' },
+const tones: Record<UsageTone, { border: string; text: string }> = {
+    green: { border: 'border-line', text: 'text-green' },
+    gold: { border: 'border-gold/50', text: 'text-gold' },
+    red: { border: 'border-red/50', text: 'text-red' },
+    quiet: { border: 'border-line', text: 'text-muted' },
 };
 
 /** One limit: what is left, the bar per project and where today's pace ends at the reset. */
@@ -43,13 +43,6 @@ export default function UsageMeter({ meter }: { meter: Meter }) {
                         style={{ width: `${Math.min(segment.width, 100)}%`, background: shareColours[segment.tone] }}
                     />
                 ))}
-                {meter.projection !== null && (
-                    <span
-                        title="Bij de reset"
-                        className={`absolute -top-1.5 -ml-0.5 h-7 w-[3px] rounded-sm ${tone.mark}`}
-                        style={{ left: `${meter.projection}%` }}
-                    />
-                )}
             </div>
             <p className={`text-xs ${tone.text}`}>{meter.paceLabel}</p>
         </section>
