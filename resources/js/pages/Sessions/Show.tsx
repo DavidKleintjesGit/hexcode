@@ -324,9 +324,13 @@ function Timeline({ timeline, sessionId }: { timeline: SessionTimeline; sessionI
                     setDrag({ from: share(event.clientX), to: share(event.clientX) });
                 }}
                 onPointerMove={(event) => drag && setDrag({ ...drag, to: share(event.clientX) })}
-                onPointerUp={() => {
-                    if (drag && right - left > 0.01) {
-                        showStretch(sessionId, { van: moment(left), tot: moment(right) });
+                onPointerUp={(event) => {
+                    const to = share(event.clientX);
+                    if (drag && Math.abs(to - drag.from) > 0.01) {
+                        showStretch(sessionId, {
+                            van: moment(Math.min(drag.from, to)),
+                            tot: moment(Math.max(drag.from, to)),
+                        });
                     }
                     setDrag(null);
                 }}

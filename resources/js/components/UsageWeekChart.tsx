@@ -125,9 +125,10 @@ export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart 
                     setDrag({ from: share(event.clientX), to: share(event.clientX) });
                 }}
                 onPointerMove={(event) => drag && setDrag({ ...drag, to: share(event.clientX) })}
-                onPointerUp={() => {
-                    if (drag && dragRight - dragLeft > 0.005) {
-                        pickStretch(dragLeft, dragRight);
+                onPointerUp={(event) => {
+                    const to = share(event.clientX);
+                    if (drag && Math.abs(to - drag.from) > 0.005) {
+                        pickStretch(Math.min(drag.from, to), Math.max(drag.from, to));
                     }
                     setDrag(null);
                 }}
