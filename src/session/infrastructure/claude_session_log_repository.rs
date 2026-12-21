@@ -113,6 +113,14 @@ impl SessionLogRepository for ClaudeSessionLogRepository {
                 }
             }
         }
+        // A continued session writes a new log; reading them oldest first keeps the steps in order.
+        let mut dated_logs = Vec::new();
+        for main_log in main_logs {
+            let modified = tokio::fs::metadata(&main_log).await?.modified()?;
+            dated_logs.push((modified, main_log));
+        }
+        dated_logs.sort();
+        let main_logs: Vec<PathBuf> = dated_logs.into_iter().map(|(_, main_log)| main_log).collect();
         tokio::task::spawn_blocking(move || read_session(&main_logs, &agent_logs))
             .await
             .map_err(|error| laravel::Error::msg(error.to_string()))?

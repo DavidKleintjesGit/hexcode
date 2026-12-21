@@ -365,8 +365,22 @@ impl SessionUsageEntity {
             })
             .collect();
         let over = steps.iter().filter(|step| step.kinds.context() > LARGE_CONTEXT).count();
+        let local_day = |moment: Timestamp| moment.to_zoned_datetime(laravel::time::tz::TimeZone::system()).date();
+        let one_day = match (
+            steps.first().and_then(|step| step.at),
+            steps.last().and_then(|step| step.at),
+        ) {
+            (Some(first), Some(last)) => local_day(first) == local_day(last),
+            _ => true,
+        };
         let at_label = |index: usize| {
-            let time = steps.get(index).and_then(|step| step.at).map(clock_label);
+            let time = steps.get(index).and_then(|step| step.at).map(|moment| {
+                if one_day {
+                    clock_label(moment)
+                } else {
+                    day_clock_label(moment)
+                }
+            });
             match time {
                 Some(time) => format!("{time} · stap {}", format_count(index as u64 + 1)),
                 None => format!("stap {}", format_count(index as u64 + 1)),
@@ -442,16 +456,22 @@ fn moment_label(moment: Timestamp) -> String {
     if zoned.date() == laravel::now().timestamp().to_zoned_datetime(zone).date() {
         clock_label(moment)
     } else {
-        const MONTHS: [&str; 12] = [
-            "jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec",
-        ];
-        format!(
-            "{} {} {}",
-            zoned.day(),
-            MONTHS[(zoned.month() - 1) as usize],
-            clock_label(moment)
-        )
+        day_clock_label(moment)
     }
+}
+
+/// A moment with its date: `8 dec 14:05`.
+fn day_clock_label(moment: Timestamp) -> String {
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec",
+    ];
+    let zoned = moment.to_zoned_datetime(laravel::time::tz::TimeZone::system());
+    format!(
+        "{} {} {}",
+        zoned.day(),
+        MONTHS[(zoned.month() - 1) as usize],
+        clock_label(moment)
+    )
 }
 
 fn clock_label(moment: Timestamp) -> String {
