@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import type { UsageChartTokens, UsageWeekChart as Chart } from '@/types/concept';
+import { formatTokens, type UsageChartTokens, type UsageWeekChart as Chart } from '@/types/concept';
 
 const STORAGE_KEY = 'hexcode:usage-chart';
 
@@ -60,6 +60,11 @@ export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart 
             ...compared.map((line) => line.points.at(-1)?.tokens ?? 0),
         ) * 1.12;
     const y = (tokens: number) => 100 - (tokens / top) * 100;
+    const magnitude = 10 ** Math.floor(Math.log10(top / 4));
+    const step =
+        [1, 2, 2.5, 5, 10].map((factor) => factor * magnitude).find((candidate) => top / candidate <= 5) ??
+        10 * magnitude;
+    const axis = Array.from({ length: Math.floor(top / step) }, (_, index) => (index + 1) * step);
     const points = (line: UsageChartTokens[]) => line.map((point) => `${point.x},${y(point.tokens)}`).join(' ');
     const used = points(chart.used);
     const area = `0,100 ${used} ${chart.now.x},100`;
@@ -92,7 +97,7 @@ export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart 
                 )}
             </div>
 
-            <div className="relative ml-1 h-56 md:h-64">
+            <div className="relative ml-12 h-56 md:h-64">
                 <svg
                     viewBox="0 0 100 100"
                     preserveAspectRatio="none"
@@ -117,6 +122,20 @@ export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart 
                             vectorEffect="non-scaling-stroke"
                         />
                     ))}
+                    {axis.map((tokens) => (
+                        <line
+                            key={tokens}
+                            x1="0"
+                            x2="100"
+                            y1={y(tokens)}
+                            y2={y(tokens)}
+                            stroke="var(--line)"
+                            strokeOpacity="0.5"
+                            strokeWidth="1"
+                            vectorEffect="non-scaling-stroke"
+                        />
+                    ))}
+                    <line x1="0" x2="0" y1="0" y2="100" stroke="var(--line)" vectorEffect="non-scaling-stroke" />
                     <line x1="0" x2="100" y1="100" y2="100" stroke="var(--line)" vectorEffect="non-scaling-stroke" />
                     {chart.limit !== null && (
                         <>
@@ -160,8 +179,9 @@ export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart 
                             points={points(line.points)}
                             fill="none"
                             stroke={line.colour}
-                            strokeOpacity="0.75"
-                            strokeWidth="1.5"
+                            strokeOpacity={line.key === 'avg' ? 1 : 0.75}
+                            strokeWidth={line.key === 'avg' ? 2.5 : 1.5}
+                            strokeDasharray={line.key === 'avg' ? '6 3' : undefined}
                             strokeLinejoin="round"
                             vectorEffect="non-scaling-stroke"
                         />
@@ -177,6 +197,15 @@ export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart 
                     />
                 </svg>
 
+                {[0, ...axis].map((tokens) => (
+                    <span
+                        key={tokens}
+                        className="absolute -left-12 w-10 -translate-y-1/2 text-right font-mono text-[11px] text-muted"
+                        style={{ top: `${y(tokens)}%` }}
+                    >
+                        {tokens === 0 ? '0' : formatTokens(tokens)}
+                    </span>
+                ))}
                 {chart.limit !== null && (
                     <span
                         className="absolute right-0 -translate-y-full pb-0.5 text-xs text-muted"
@@ -215,7 +244,7 @@ export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart 
                 </span>
             </div>
 
-            <div className="relative ml-1 h-4 text-xs text-muted">
+            <div className="relative ml-12 h-4 text-xs text-muted">
                 {chart.ticks.map((tick, index) => (
                     <span
                         key={tick.x}

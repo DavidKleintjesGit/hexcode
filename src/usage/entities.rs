@@ -117,7 +117,7 @@ pub struct UsageOverviewEntity {
     pub timeline: Vec<(Timestamp, u64)>,
     /// The project of each five-hour token, for the colours of the five-hour bar.
     pub five_hour_projects: Vec<UsageShareEntity>,
-    /// Today and the days before it, today first, counted up every quarter of an hour.
+    /// Today, counted up every quarter of an hour; empty when the day could not be placed.
     pub days: Vec<UsageDayEntity>,
     /// The finished weeks before the running one, newest first.
     pub weeks: Vec<UsageWeekEntity>,
@@ -341,7 +341,7 @@ impl UsageOverviewEntity {
                     .map(|(total, share)| (share * total as f64) as u64),
                 end_label: "bij de reset",
                 ticks: day_ticks(self.week.window_start, end),
-                compare: week_lines(&self.weeks, end.duration_since(self.week.window_start)),
+                compare: with_average(week_lines(&self.weeks, end.duration_since(self.week.window_start))),
             }),
             day_chart: self.day_chart(total),
         }
@@ -373,25 +373,7 @@ impl UsageOverviewEntity {
                     label: format!("{:02}:00", part * 3),
                 })
                 .collect(),
-            compare: self
-                .days
-                .iter()
-                .enumerate()
-                .skip(1)
-                .map(|(back, day)| UsageCompareLineView {
-                    key: format!("d{back}"),
-                    label: if back == 1 {
-                        "gisteren".to_owned()
-                    } else {
-                        format!(
-                            "{} {}",
-                            weekday_label(day_weekday(day.start)),
-                            local_date(day.start).day()
-                        )
-                    },
-                    points: line_points(day.start, span, &day.timeline),
-                })
-                .collect(),
+            compare: with_average(same_weekdays(today.start, span, &self.weeks)),
         }))
     }
 
@@ -497,7 +479,7 @@ impl UsageOverviewEntity {
                 projected: None,
                 end_label: "bij de reset",
                 ticks: day_ticks(week.start, week.end),
-                compare: week_lines(earlier, week.end.duration_since(week.start)),
+                compare: with_average(week_lines(earlier, week.end.duration_since(week.start))),
             }),
             day_chart: None,
         }
@@ -685,6 +667,70 @@ fn week_lines(earlier: &[UsageWeekEntity], span: SignedDuration) -> Vec<UsageCom
             points: line_points(week.start, span, &week.timeline),
         })
         .collect()
+}
+
+/// The same weekday as the day starting at `today_start` in each earlier week, newest first, cut from the
+/// hourly timelines of the stored weeks.
+fn same_weekdays(today_start: Timestamp, span: SignedDuration, weeks: &[UsageWeekEntity]) -> Vec<UsageCompareLineView> {
+    let zone = tz::TimeZone::system();
+    let mut lines = Vec::new();
+    let mut date = local_date(today_start);
+    for back in 1..=weeks.len() {
+        for _ in 0..7 {
+            match date.yesterday() {
+                Ok(earlier) => date = earlier,
+                Err(_) => return lines,
+            }
+        }
+        let bounds = date.to_zoned_datetime(zone.clone()).ok().zip(
+            date.tomorrow()
+                .ok()
+                .and_then(|next| next.to_zoned_datetime(zone.clone()).ok()),
+        );
+        let Some((start, end)) = bounds.map(|(start, end)| (start.timestamp(), end.timestamp())) else {
+            continue;
+        };
+        let Some(week) = weeks.iter().find(|week| week.start <= start && week.end >= end) else {
+            continue;
+        };
+        let day: Vec<&(Timestamp, u64)> = week
+            .timeline
+            .iter()
+            .filter(|(moment, _)| *moment >= start && *moment <= end)
+            .collect();
+        let base = day.first().map_or(0, |(_, tokens)| *tokens);
+        lines.push(UsageCompareLineView {
+            key: format!("d{back}"),
+            label: format!("{} {}", weekday_label(date.weekday()), date.day()),
+            points: day
+                .iter()
+                .map(|(moment, tokens)| UsageChartTokensView {
+                    x: line_x(start, span, *moment),
+                    tokens: tokens.saturating_sub(base),
+                })
+                .collect(),
+        });
+    }
+    lines
+}
+
+/// Puts the average of the lines in front of them, point by point over the points they all have.
+fn with_average(lines: Vec<UsageCompareLineView>) -> Vec<UsageCompareLineView> {
+    let shortest = lines.iter().map(|line| line.points.len()).min().unwrap_or(0);
+    if lines.len() < 2 || shortest == 0 {
+        return lines;
+    }
+    let average = UsageCompareLineView {
+        key: "avg".to_owned(),
+        label: "Gemiddelde".to_owned(),
+        points: (0..shortest)
+            .map(|index| UsageChartTokensView {
+                x: lines[0].points[index].x,
+                tokens: lines.iter().map(|line| line.points[index].tokens).sum::<u64>() / lines.len() as u64,
+            })
+            .collect(),
+    };
+    std::iter::once(average).chain(lines).collect()
 }
 
 /// A tick at every local midnight inside a span, labelled with the day that starts there.

@@ -21,8 +21,6 @@ use crate::worktree::entities::ProjectEntityCollection;
 const WEEK: SignedDuration = SignedDuration::from_hours(24 * 7);
 const FIVE_HOURS: SignedDuration = SignedDuration::from_hours(5);
 const QUARTER_HOUR: SignedDuration = SignedDuration::from_mins(15);
-/// The days before today that the day chart can compare with.
-const DAYS_COMPARED: usize = 7;
 /// How many finished weeks the usage page offers to look back on.
 const WEEKS_SHOWN: usize = 7;
 
@@ -84,14 +82,9 @@ impl ShowUsageAction {
                 .collect(),
             None => Vec::new(),
         };
-        // Today and the seven days before it, from local midnight to midnight.
+        // Today from local midnight to midnight.
         let zone = tz::TimeZone::system();
-        let mut day_dates = vec![now.to_zoned_datetime(zone.clone()).date()];
-        for _ in 0..DAYS_COMPARED {
-            if let Some(Ok(earlier)) = day_dates.last().map(|date| date.yesterday()) {
-                day_dates.push(earlier);
-            }
-        }
+        let day_dates = [now.to_zoned_datetime(zone.clone()).date()];
         let day_bounds: Vec<(Timestamp, Timestamp)> = day_dates
             .iter()
             .filter_map(|date| {
