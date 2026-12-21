@@ -5,6 +5,7 @@ pub mod bundled_clean_ups;
 pub mod claude_starts;
 pub mod clean_ups;
 pub mod dismissals;
+pub mod editor_openings;
 pub mod folder_openings;
 pub mod git_client_openings;
 pub mod loose_copy_clean_ups;

@@ -65,6 +65,20 @@ export function openInGitKraken(cardKey: string): void {
     );
 }
 
+/** Opens the folder a card's work lies in as a project in PhpStorm. */
+export function openInPhpStorm(cardKey: string): void {
+    router.post(
+        `/phpstorm-openingen/${encodeURIComponent(cardKey)}`,
+        {},
+        {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => toast(`${cardKey} opent in PhpStorm`),
+            onError: () => toast('PhpStorm kon niet geopend worden'),
+        },
+    );
+}
+
 /** Opens the folder a card's work lies in, in Windows Explorer. */
 export function openCardFolder(cardKey: string): void {
     router.post(

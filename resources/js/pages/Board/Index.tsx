@@ -10,7 +10,15 @@ import Rune from '@/components/Rune';
 import Select from '@/components/Select';
 import Sorter from '@/components/Sorter';
 import { toneClasses } from '@/components/tone';
-import { continueSession, copyPrompt, openCardFolder, openSession, startClaude, openInGitKraken } from '@/desktop';
+import {
+    continueSession,
+    copyPrompt,
+    openCardFolder,
+    openSession,
+    startClaude,
+    openInGitKraken,
+    openInPhpStorm,
+} from '@/desktop';
 import { archiveCard, restoreCard } from '@/archive';
 import Wand from '@/components/Wand';
 import { legacyPreference, saveBoardPreference } from '@/preference';
@@ -1007,6 +1015,14 @@ function CardDrawer({ card, onClose }: { card: Card; onClose: () => void }) {
                                         >
                                             <Icon name="board" size={15} />
                                             Open in GitKraken
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => openInPhpStorm(card.key)}
+                                            className="flex h-10 items-center gap-2 rounded-[10px] border border-line px-3.5 text-sm font-medium"
+                                        >
+                                            <Icon name="code" size={15} />
+                                            Open in PhpStorm
                                         </button>
                                         {card.copy.siteUrl ? (
                                             <a

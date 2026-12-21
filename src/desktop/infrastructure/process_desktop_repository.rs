@@ -42,6 +42,31 @@ impl DesktopRepository for ProcessDesktopRepository {
         Ok(())
     }
 
+    async fn open_in_editor(&self, folder: &Path) -> laravel::Result<()> {
+        let jetbrains = Path::new(r"C:\Program Files\JetBrains");
+        let mut installs: Vec<std::path::PathBuf> = std::fs::read_dir(jetbrains)?
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|install| {
+                install
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with("PhpStorm"))
+            })
+            .collect();
+        installs.sort();
+        let editor = installs
+            .last()
+            .map(|install| install.join(r"bin\phpstorm64.exe"))
+            .filter(|editor| editor.is_file())
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no PhpStorm under Program Files"))?;
+        // `start` hands the folder to PhpStorm and returns at once.
+        let editor = editor.to_string_lossy().into_owned();
+        let folder = folder.to_string_lossy().into_owned();
+        Process::new(["cmd", "/c", "start", "", editor.as_str(), folder.as_str()])
+            .run()
+            .await?;
+        Ok(())
+    }
+
     async fn open_session(&self, session_id: &SessionId) -> laravel::Result<()> {
         self.open_claude_link(&format!("claude://code/continue?session={}", session_id.0))
             .await

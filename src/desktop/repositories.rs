@@ -20,6 +20,13 @@ pub trait DesktopRepository: Send + Sync {
     /// Returns an error when GitKraken's command line cannot be started.
     async fn open_in_git_client(&self, folder: &Path) -> laravel::Result<()>;
 
+    /// Opens a repository or worktree as a project in the newest PhpStorm installed under Program Files.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no PhpStorm is installed or it cannot be started.
+    async fn open_in_editor(&self, folder: &Path) -> laravel::Result<()>;
+
     /// Opens a Code session in Claude Desktop through its `claude://code/continue` link.
     ///
     /// # Errors

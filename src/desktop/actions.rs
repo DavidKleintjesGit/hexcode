@@ -70,6 +70,33 @@ impl OpenCardInGitClientAction {
     }
 }
 
+/// Opens the folder a card's work lies in as a project in PhpStorm.
+pub struct OpenCardInEditorAction {
+    pub key: CardKey,
+    pub now: Timestamp,
+}
+
+impl OpenCardInEditorAction {
+    /// # Errors
+    ///
+    /// Returns a 404 when the board has no such card or the card has no folder, and an error when the
+    /// board cannot be built or PhpStorm cannot be started.
+    pub async fn handle(
+        self,
+        board_sources: BoardSourcesObject<'_>,
+        desktop_repository: &dyn DesktopRepository,
+    ) -> laravel::Result<()> {
+        let board_entity = ShowBoardAction { now: self.now }.handle(board_sources).await?;
+        let folder = board_entity
+            .cards
+            .iter()
+            .find(|card_entity| card_entity.key == self.key)
+            .and_then(|card_entity| card_entity.folder())
+            .ok_or_else(|| laravel::abort(404))?;
+        desktop_repository.open_in_editor(Path::new(folder)).await
+    }
+}
+
 /// Starts a new Claude Desktop session for a card's work, with its prompt filled in and unsent.
 pub struct StartClaudeAction {
     pub claude_start_object: ClaudeStartObject,
