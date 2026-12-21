@@ -135,7 +135,19 @@ impl UsageRangeEntity {
         UsageRangeView {
             start: self.start.as_second(),
             end: self.end.as_second(),
-            label: format!("{} – {}", clock_label(self.start), clock_label(self.end)),
+            label: if local_date(self.start) == local_date(self.end) {
+                format!("{} – {}", clock_label(self.start), clock_label(self.end))
+            } else {
+                let day = |moment: Timestamp| {
+                    format!(
+                        "{} {} {}",
+                        weekday_label(day_weekday(moment)),
+                        local_date(moment).day(),
+                        clock_label(moment)
+                    )
+                };
+                format!("{} – {}", day(self.start), day(self.end))
+            },
             tokens_label: token_label(total),
             sessions: self
                 .sessions
