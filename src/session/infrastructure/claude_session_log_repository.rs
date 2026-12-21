@@ -11,13 +11,19 @@ use serde::Deserialize;
 use crate::config::services::Sources;
 use crate::disk::{files_in, folders_in};
 use crate::session::entities::{
-    SessionEntity, SessionFillEntity, SessionLogEntity, SessionPromptEntity, SessionStepEntity, SessionTokenKindsEntity,
+    SessionAgentStepEntity, SessionEntity, SessionFillEntity, SessionLogEntity, SessionPromptEntity, SessionStepEntity,
+    SessionTokenKindsEntity,
 };
 use crate::session::repositories::SessionLogRepository;
 
-/// Reads a session's logs under `~/.claude/projects`, its sub-agents included.
+/// The size and last change of every log a session read was made from.
+type LogSignature = Vec<(PathBuf, u64, std::time::SystemTime)>;
+
+/// Reads a session's logs under `~/.claude/projects`, its sub-agents included. A read is kept until one of the
+/// logs it came from changes.
 pub struct ClaudeSessionLogRepository {
     projects: PathBuf,
+    read: std::sync::Mutex<HashMap<String, (LogSignature, SessionLogEntity)>>,
 }
 
 #[singleton(as = dyn SessionLogRepository)]
@@ -32,6 +38,7 @@ async fn claude_session_log_repository(sources: Section<Sources>) -> laravel::Re
         );
     Ok(ClaudeSessionLogRepository {
         projects: home.join("projects"),
+        read: std::sync::Mutex::new(HashMap::new()),
     })
 }
 
@@ -80,6 +87,7 @@ struct LogBlock {
     id: Option<String>,
     name: Option<String>,
     tool_use_id: Option<String>,
+    input: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize, Default, Clone, Copy)]
@@ -116,14 +124,33 @@ impl SessionLogRepository for ClaudeSessionLogRepository {
         // A continued session writes a new log; reading them oldest first keeps the steps in order.
         let mut dated_logs = Vec::new();
         for main_log in main_logs {
-            let modified = tokio::fs::metadata(&main_log).await?.modified()?;
-            dated_logs.push((modified, main_log));
+            let metadata = tokio::fs::metadata(&main_log).await?;
+            dated_logs.push((metadata.modified()?, metadata.len(), main_log));
         }
         dated_logs.sort();
-        let main_logs: Vec<PathBuf> = dated_logs.into_iter().map(|(_, main_log)| main_log).collect();
-        tokio::task::spawn_blocking(move || read_session(&main_logs, &agent_logs))
+        let mut signature: LogSignature = dated_logs
+            .iter()
+            .map(|(modified, length, main_log)| (main_log.clone(), *length, *modified))
+            .collect();
+        for agent_log in &agent_logs {
+            let metadata = tokio::fs::metadata(agent_log).await?;
+            signature.push((agent_log.clone(), metadata.len(), metadata.modified()?));
+        }
+        let key = session_entity.id.0.clone();
+        if let Ok(read) = self.read.lock()
+            && let Some((known, session_log)) = read.get(&key)
+            && *known == signature
+        {
+            return Ok(session_log.clone());
+        }
+        let main_logs: Vec<PathBuf> = dated_logs.into_iter().map(|(_, _, main_log)| main_log).collect();
+        let session_log = tokio::task::spawn_blocking(move || read_session(&main_logs, &agent_logs))
             .await
-            .map_err(|error| laravel::Error::msg(error.to_string()))?
+            .map_err(|error| laravel::Error::msg(error.to_string()))??;
+        if let Ok(mut read) = self.read.lock() {
+            read.insert(key, (signature, session_log.clone()));
+        }
+        Ok(session_log)
     }
 }
 
@@ -168,21 +195,27 @@ fn read_session(main_logs: &[PathBuf], agent_logs: &[PathBuf]) -> laravel::Resul
             };
             match (log_line.kind.as_str(), message.usage) {
                 ("assistant", Some(usage)) => {
+                    let mut actions = Vec::new();
                     if let LogContent::Blocks(blocks) = &message.content {
                         for block in blocks.iter().filter(|block| block.kind == "tool_use") {
                             if let (Some(id), Some(name)) = (&block.id, &block.name) {
                                 tool_names.insert(id.clone(), name.clone());
+                                actions.push(action_label(name, block.input.as_ref()));
                             }
                         }
                     }
-                    let step = SessionStepEntity {
+                    let mut step = SessionStepEntity {
                         at: log_line.timestamp,
                         model: message.model.unwrap_or_default(),
                         kinds: kinds_of(usage),
                         prompt: session_log.prompts.len().checked_sub(1),
+                        actions,
                     };
+                    // A streamed answer is logged once per content block; the last line carries the final usage.
                     let id = message.id.unwrap_or_default();
                     if let Some(&index) = step_index.get(&id) {
+                        let earlier = std::mem::take(&mut session_log.steps[index].actions);
+                        step.actions = earlier.into_iter().chain(step.actions).collect();
                         session_log.steps[index] = step;
                     } else {
                         step_index.insert(id, session_log.steps.len());
@@ -221,9 +254,10 @@ fn read_session(main_logs: &[PathBuf], agent_logs: &[PathBuf]) -> laravel::Resul
         })?;
     }
     for log_path in agent_logs {
-        let mut answers: HashMap<String, LogUsage> = HashMap::new();
+        let mut answers: HashMap<String, (Option<Timestamp>, LogUsage)> = HashMap::new();
         read_lines(log_path, |line, _| {
             if let Ok(LogLine {
+                timestamp,
                 message:
                     Some(LogMessage {
                         id: Some(id),
@@ -233,14 +267,56 @@ fn read_session(main_logs: &[PathBuf], agent_logs: &[PathBuf]) -> laravel::Resul
                 ..
             }) = serde_json::from_slice::<LogLine>(line)
             {
-                answers.insert(id, usage);
+                answers.insert(id, (timestamp, usage));
             }
         })?;
-        for usage in answers.into_values() {
-            session_log.agent_kinds.add(kinds_of(usage));
-        }
+        session_log
+            .agent_steps
+            .extend(answers.into_values().map(|(at, usage)| SessionAgentStepEntity {
+                at,
+                kinds: kinds_of(usage),
+            }));
     }
+    session_log.agent_steps.sort_by_key(|agent_step| agent_step.at);
+    session_log.base = session_log.steps.first().map_or(0, |step| step.kinds.context());
     Ok(session_log)
+}
+
+/// What a tool call did, as people read it: `Bash · cargo build`, `Read · actions.rs`, `Browser · navigate`.
+fn action_label(name: &str, input: Option<&serde_json::Value>) -> String {
+    let tool = match name.rsplit_once("__") {
+        Some((server, tool)) if server.contains("claude-in-chrome") || server.contains("Claude_Browser") => {
+            format!("Browser · {tool}")
+        }
+        Some((_, tool)) => tool.to_owned(),
+        None => name.to_owned(),
+    };
+    let text = |key: &str| {
+        input
+            .and_then(|input| input.get(key))
+            .and_then(serde_json::Value::as_str)
+    };
+    let detail = text("command")
+        .map(|command| command.lines().next().unwrap_or_default().to_owned())
+        .or_else(|| {
+            text("file_path").map(|file| {
+                Path::new(file)
+                    .file_name()
+                    .map_or_else(|| file.to_owned(), |name| name.to_string_lossy().into_owned())
+            })
+        })
+        .or_else(|| text("pattern").map(str::to_owned))
+        .or_else(|| text("url").map(str::to_owned))
+        .or_else(|| text("description").map(str::to_owned))
+        .or_else(|| text("action").map(str::to_owned))
+        .or_else(|| text("query").map(str::to_owned));
+    match detail {
+        Some(detail) => {
+            let detail: String = detail.chars().take(90).collect();
+            format!("{tool} · {detail}")
+        }
+        None => tool,
+    }
 }
 
 fn kinds_of(usage: LogUsage) -> SessionTokenKindsEntity {

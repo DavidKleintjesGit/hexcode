@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use laravel::time::Timestamp;
+use laravel::time::{SignedDuration, Timestamp};
 use serde::Serialize;
 
 use crate::labels::age_label;
@@ -93,21 +93,33 @@ impl SessionTokenKindsEntity {
 }
 
 /// One answer of Claude in a session.
+#[derive(Clone)]
 pub struct SessionStepEntity {
     pub at: Option<Timestamp>,
     pub model: String,
     pub kinds: SessionTokenKindsEntity,
     /// The index of the message of the person this answer followed.
     pub prompt: Option<usize>,
+    /// What the answer asked tools to do, as `Bash · cargo build`.
+    pub actions: Vec<String>,
+}
+
+/// One answer of a sub-agent of a session.
+#[derive(Clone, Copy)]
+pub struct SessionAgentStepEntity {
+    pub at: Option<Timestamp>,
+    pub kinds: SessionTokenKindsEntity,
 }
 
 /// A message the person typed.
+#[derive(Clone)]
 pub struct SessionPromptEntity {
     pub text: String,
     pub at: Option<Timestamp>,
 }
 
 /// One tool result that went into the conversation.
+#[derive(Clone, Copy)]
 pub struct SessionFillEntity {
     pub family: &'static str,
     pub characters: u64,
@@ -116,7 +128,7 @@ pub struct SessionFillEntity {
 }
 
 /// What a session's logs say about where its tokens went.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct SessionLogEntity {
     pub steps: Vec<SessionStepEntity>,
     pub prompts: Vec<SessionPromptEntity>,
@@ -124,15 +136,109 @@ pub struct SessionLogEntity {
     pub compactions: Vec<usize>,
     /// The tool results that went into the conversation, in the order they came.
     pub fills: Vec<SessionFillEntity>,
-    /// The tokens of the session's sub-agents.
-    pub agent_kinds: SessionTokenKindsEntity,
+    /// The answers of the session's sub-agents.
+    pub agent_steps: Vec<SessionAgentStepEntity>,
+    /// What the first answer read: the instructions, tools and rules every answer reads again.
+    pub base: u64,
 }
 
-/// One session with its logs, its task and the other sessions of that task.
+impl SessionLogEntity {
+    /// The answers from `start` up to and including `end`, with the summaries and tool results they read.
+    pub fn within(&self, start: Timestamp, end: Timestamp) -> Self {
+        let kept: Vec<bool> = self
+            .steps
+            .iter()
+            .map(|step| step.at.is_some_and(|at| at >= start && at <= end))
+            .collect();
+        // `before[index]` is how many kept answers come before answer `index`.
+        let mut before = Vec::with_capacity(kept.len() + 1);
+        before.push(0);
+        for keep in &kept {
+            before.push(before.last().copied().unwrap_or(0) + usize::from(*keep));
+        }
+        let renumber = |index: usize| before[index.min(kept.len())];
+        Self {
+            steps: self
+                .steps
+                .iter()
+                .zip(&kept)
+                .filter(|(_, keep)| **keep)
+                .map(|(step, _)| step.clone())
+                .collect(),
+            prompts: self.prompts.clone(),
+            compactions: {
+                let mut compactions: Vec<usize> = self.compactions.iter().map(|index| renumber(*index)).collect();
+                compactions.dedup();
+                compactions.retain(|index| *index > 0 && *index < renumber(kept.len()));
+                compactions
+            },
+            fills: self
+                .fills
+                .iter()
+                .filter(|fill| {
+                    let read_until = self
+                        .compactions
+                        .iter()
+                        .copied()
+                        .find(|compaction| *compaction > fill.step)
+                        .unwrap_or(kept.len());
+                    renumber(read_until) > renumber(fill.step)
+                })
+                .map(|fill| SessionFillEntity {
+                    step: renumber(fill.step),
+                    ..*fill
+                })
+                .collect(),
+            agent_steps: self
+                .agent_steps
+                .iter()
+                .filter(|agent_step| agent_step.at.is_some_and(|at| at >= start && at <= end))
+                .copied()
+                .collect(),
+            base: self.base,
+        }
+    }
+}
+
+/// The stretch of a session its usage page shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SessionPeriodEnum {
+    All,
+    Today,
+    LastPrompt,
+    /// A stretch the person dragged out on the timeline.
+    Chosen,
+}
+
+impl SessionPeriodEnum {
+    /// The value in the page's address, as `vandaag`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::All => "alles",
+            Self::Today => "vandaag",
+            Self::LastPrompt => "laatste",
+            Self::Chosen => "gekozen",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "vandaag" => Self::Today,
+            "laatste" => Self::LastPrompt,
+            _ => Self::All,
+        }
+    }
+}
+
+/// One session with its logs over the stretch shown, its task and the other sessions of that task.
 pub struct SessionUsageEntity {
     pub session: SessionEntity,
     pub task: Option<String>,
+    /// The answers of the stretch shown.
     pub log: SessionLogEntity,
+    pub period: SessionPeriodEnum,
+    /// The stretch shown, from its first to its last moment.
+    pub range: (Timestamp, Timestamp),
     /// The other sessions of the same task with their tokens, most recent first.
     pub others: Vec<(SessionEntity, u64)>,
 }
@@ -191,6 +297,42 @@ pub struct SessionPromptView {
     pub moment_label: String,
     pub steps_label: String,
     pub tokens: u64,
+    /// The stretch from the prompt to Claude's last answer to it, as unix seconds, to zoom in on.
+    pub from: Option<i64>,
+    pub until: Option<i64>,
+    pub steps: Vec<SessionStepView>,
+}
+
+/// One answer of Claude to a prompt: when, what it asked tools to do and what it cost.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionStepView {
+    pub time_label: String,
+    pub actions: Vec<String>,
+    pub tokens: u64,
+}
+
+/// The tokens of a session over the stretch shown, in equal slices of time.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionTimelineView {
+    /// The stretch as unix seconds, to turn a dragged-out part back into moments.
+    pub start: i64,
+    pub end: i64,
+    pub start_label: String,
+    pub end_label: String,
+    pub bars: Vec<SessionTimelineBarView>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionTimelineBarView {
+    pub x: f64,
+    pub width: f64,
+    /// The height from 0 to 100, against the busiest slice.
+    pub height: f64,
+    pub tokens: u64,
+    pub label: String,
 }
 
 #[derive(Serialize)]
@@ -208,6 +350,9 @@ pub struct SessionOtherView {
 pub struct SessionUsageView {
     pub session: SessionView,
     pub task: Option<String>,
+    pub period: &'static str,
+    pub range_label: String,
+    pub timeline: Option<SessionTimelineView>,
     pub total: u64,
     pub tiles: Vec<SessionTileView>,
     pub kinds: Vec<SessionShareView>,
@@ -220,7 +365,11 @@ pub struct SessionUsageView {
 impl SessionUsageEntity {
     pub fn to_view(&self, now: Timestamp) -> SessionUsageView {
         let log = &self.log;
-        let mut kinds = log.agent_kinds;
+        let mut kinds = SessionTokenKindsEntity::default();
+        for agent_step in &log.agent_steps {
+            kinds.add(agent_step.kinds);
+        }
+        let agent_total: u64 = log.agent_steps.iter().map(|agent_step| agent_step.kinds.total()).sum();
         for step in &log.steps {
             kinds.add(step.kinds);
         }
@@ -253,7 +402,7 @@ impl SessionUsageEntity {
         // steps that read it again before the next summary. The context of the first step is the fixed base
         // that every step reads; what tools and the base do not explain is the conversation itself.
         let main_total: u64 = log.steps.iter().map(|step| step.kinds.total()).sum();
-        let base = log.steps.first().map_or(0, |step| step.kinds.context());
+        let base = log.base;
         let base_cost = base.saturating_mul(steps as u64);
         let mut tool_costs: std::collections::BTreeMap<&'static str, u64> = std::collections::BTreeMap::new();
         for fill in &log.fills {
@@ -285,13 +434,16 @@ impl SessionUsageEntity {
             "Gesprek: berichten, antwoorden en samenvattingen".to_owned(),
             main_total.saturating_sub(assigned),
         ));
-        costs.push(("Werk van subagents".to_owned(), log.agent_kinds.total()));
+        costs.push(("Werk van subagents".to_owned(), agent_total));
         costs.retain(|(_, cost)| *cost > 0);
         costs.sort_by_key(|(_, cost)| std::cmp::Reverse(*cost));
 
         SessionUsageView {
             session: self.session.to_view(now),
             task: self.task.clone(),
+            period: self.period.key(),
+            range_label: format!("{} – {}", moment_label(self.range.0), moment_label(self.range.1)),
+            timeline: self.timeline(),
             total,
             tiles: vec![
                 SessionTileView {
@@ -361,11 +513,28 @@ impl SessionUsageEntity {
             prompts: prompt_costs
                 .into_iter()
                 .filter(|(_, tokens, _)| *tokens > 0)
-                .map(|(index, tokens, steps)| SessionPromptView {
-                    text: log.prompts[index].text.clone(),
-                    moment_label: log.prompts[index].at.map(moment_label).unwrap_or_default(),
-                    steps_label: format!("{steps} stappen"),
-                    tokens,
+                .map(|(index, tokens, steps)| {
+                    let answers: Vec<&SessionStepEntity> =
+                        log.steps.iter().filter(|step| step.prompt == Some(index)).collect();
+                    SessionPromptView {
+                        text: log.prompts[index].text.clone(),
+                        moment_label: log.prompts[index].at.map(moment_label).unwrap_or_default(),
+                        steps_label: format!("{steps} stappen"),
+                        tokens,
+                        from: log.prompts[index]
+                            .at
+                            .or_else(|| answers.first().and_then(|step| step.at))
+                            .map(Timestamp::as_second),
+                        until: answers.iter().rev().find_map(|step| step.at).map(Timestamp::as_second),
+                        steps: answers
+                            .iter()
+                            .map(|step| SessionStepView {
+                                time_label: step.at.map(clock_label).unwrap_or_default(),
+                                actions: step.actions.clone(),
+                                tokens: step.kinds.total(),
+                            })
+                            .collect(),
+                    }
                 })
                 .collect(),
             others: self
@@ -380,6 +549,58 @@ impl SessionUsageEntity {
                 })
                 .collect(),
         }
+    }
+
+    /// The tokens of the stretch shown, Claude's and the sub-agents', in slices of equal time.
+    fn timeline(&self) -> Option<SessionTimelineView> {
+        const SLICES: usize = 48;
+        let (start, end) = self.range;
+        let span = end.duration_since(start).as_secs_f64();
+        if span <= 0.0 {
+            return None;
+        }
+        let mut slices = [0_u64; SLICES];
+        let moments = self
+            .log
+            .steps
+            .iter()
+            .filter_map(|step| step.at.map(|at| (at, step.kinds.total())))
+            .chain(
+                self.log
+                    .agent_steps
+                    .iter()
+                    .filter_map(|agent_step| agent_step.at.map(|at| (at, agent_step.kinds.total()))),
+            );
+        for (at, tokens) in moments {
+            let share = at.duration_since(start).as_secs_f64() / span;
+            if (0.0..=1.0).contains(&share) {
+                slices[((share * SLICES as f64) as usize).min(SLICES - 1)] += tokens;
+            }
+        }
+        let busiest = slices.iter().copied().max().unwrap_or(0).max(1);
+        let slice_secs = span / SLICES as f64;
+        Some(SessionTimelineView {
+            start: start.as_second(),
+            end: end.as_second(),
+            start_label: moment_label(start),
+            end_label: moment_label(end),
+            bars: slices
+                .iter()
+                .enumerate()
+                .map(|(index, tokens)| {
+                    let from = start
+                        .checked_add(SignedDuration::from_secs_f64(slice_secs * index as f64))
+                        .unwrap_or(start);
+                    SessionTimelineBarView {
+                        x: index as f64 / SLICES as f64 * 100.0,
+                        width: 100.0 / SLICES as f64,
+                        height: *tokens as f64 / busiest as f64 * 100.0,
+                        tokens: *tokens,
+                        label: format!("{} · {}", clock_label(from), token_label(*tokens)),
+                    }
+                })
+                .collect(),
+        })
     }
 
     fn size_chart(&self) -> Option<SessionSizeChartView> {

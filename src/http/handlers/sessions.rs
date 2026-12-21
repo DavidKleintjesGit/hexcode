@@ -5,7 +5,7 @@ use crate::board::actions::ShowBoardAction;
 use crate::board::infrastructure::board_sources::BoardSources;
 use crate::personal_work::{PersonalWorkStore, apply_projects};
 use crate::session::actions::{ListSessionsAction, ShowSessionUsageAction};
-use crate::session::entities::SessionId;
+use crate::session::entities::{SessionId, SessionPeriodEnum};
 use crate::session::repositories::{SessionLogRepository, SessionRepository};
 use crate::session::usage::ClaudeUsage;
 
@@ -46,21 +46,38 @@ pub async fn index(
     ))
 }
 
+/// The stretch of a session to show: a period by name, or a stretch dragged out as unix seconds.
+#[laravel::query]
+pub struct SessionRangeInput {
+    periode: Option<String>,
+    van: Option<i64>,
+    tot: Option<i64>,
+}
+
 pub async fn show(
     Params(id): Params<String>,
+    Query(input): Query<SessionRangeInput>,
     session_repository: Inject<dyn SessionRepository>,
     session_log_repository: Inject<dyn SessionLogRepository>,
     claude_usage: Inject<ClaudeUsage>,
     personal_work: Inject<PersonalWorkStore>,
 ) -> laravel::Result<Page> {
     let work = personal_work.read().await?;
+    let now = laravel::now().timestamp();
     let session_usage_entity = ShowSessionUsageAction {
         session_id: SessionId(id),
+        period: SessionPeriodEnum::from_key(input.periode.as_deref().unwrap_or_default()),
+        chosen: input.van.zip(input.tot).and_then(|(van, tot)| {
+            laravel::time::Timestamp::from_second(van)
+                .ok()
+                .zip(laravel::time::Timestamp::from_second(tot).ok())
+        }),
+        now,
     }
     .handle(&*session_repository, &*session_log_repository, &claude_usage, &work)
     .await?;
     Ok(inertia::render(
         "Sessions/Show",
-        props! { usage => session_usage_entity.to_view(laravel::now().timestamp()) },
+        props! { usage => session_usage_entity.to_view(now) },
     ))
 }

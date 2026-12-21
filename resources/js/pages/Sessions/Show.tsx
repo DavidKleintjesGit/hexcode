@@ -1,9 +1,15 @@
-import { Link } from '@inertiajs/react';
-import { useState } from 'react';
+import { Link, router } from '@inertiajs/react';
+import { useRef, useState } from 'react';
 
 import { shareColours } from '@/components/UsageMeter';
 import AppLayout from '@/layouts/AppLayout';
-import { formatTokens, type SessionPrompt, type SessionShare, type SessionUsageDetail } from '@/types/concept';
+import {
+    formatTokens,
+    type SessionPrompt,
+    type SessionShare,
+    type SessionTimeline,
+    type SessionUsageDetail,
+} from '@/types/concept';
 
 export default function Show({ usage }: { usage: SessionUsageDetail }) {
     const { session, chart } = usage;
@@ -42,6 +48,8 @@ export default function Show({ usage }: { usage: SessionUsageDetail }) {
                         <span className="text-[13px] text-muted">tokens</span>
                     </div>
                 </header>
+
+                <PeriodBar usage={usage} />
 
                 <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
                     {usage.tiles.map((tile) => (
@@ -191,7 +199,7 @@ export default function Show({ usage }: { usage: SessionUsageDetail }) {
                     <section className="flex flex-col gap-2 rounded-2xl bg-column p-4">
                         <h2 className="text-[15px] font-semibold">Duurste prompts</h2>
                         {usage.prompts.length > 0 ? (
-                            <PromptList prompts={usage.prompts} />
+                            <PromptList key={usage.rangeLabel} prompts={usage.prompts} sessionId={session.id} />
                         ) : (
                             <p className="py-2 text-sm text-muted">Geen prompts gevonden.</p>
                         )}
@@ -250,7 +258,110 @@ function ShareList({ shares, wide = false }: { shares: SessionShare[]; wide?: bo
 
 const PROMPTS_PER_PAGE = 5;
 
-function PromptList({ prompts }: { prompts: SessionPrompt[] }) {
+const PERIODS = [
+    { key: 'alles', label: 'Alles' },
+    { key: 'vandaag', label: 'Vandaag' },
+    { key: 'laatste', label: 'Laatste opdracht' },
+] as const;
+
+/** Shows the stretch of the session with the given period or dragged-out stretch. */
+function showStretch(sessionId: string, query: Record<string, string | number>) {
+    router.get(`/sessies/${encodeURIComponent(sessionId)}`, query, { preserveScroll: true, preserveState: false });
+}
+
+function PeriodBar({ usage }: { usage: SessionUsageDetail }) {
+    return (
+        <section className="flex flex-col gap-3 rounded-2xl bg-column p-4 md:p-5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <div className="flex rounded-[10px] border border-line bg-panel p-0.5 text-xs" role="group">
+                    {PERIODS.map((period) => (
+                        <button
+                            key={period.key}
+                            type="button"
+                            aria-pressed={usage.period === period.key}
+                            onClick={() => showStretch(usage.session.id, { periode: period.key })}
+                            className={`rounded-lg px-3 py-1 ${usage.period === period.key ? 'bg-card font-semibold text-ink' : 'text-muted hover:text-ink'}`}
+                        >
+                            {period.label}
+                        </button>
+                    ))}
+                </div>
+                <span className="font-mono text-xs text-muted">{usage.rangeLabel}</span>
+                {usage.period === 'gekozen' && (
+                    <button
+                        type="button"
+                        onClick={() => showStretch(usage.session.id, { periode: 'alles' })}
+                        className="rounded-lg border border-line px-2.5 py-1 text-xs text-muted hover:text-ink"
+                    >
+                        Uitzoomen
+                    </button>
+                )}
+            </div>
+            {usage.timeline && <Timeline timeline={usage.timeline} sessionId={usage.session.id} />}
+        </section>
+    );
+}
+
+/** The tokens per slice of time; dragging over it zooms in on that stretch, a double click zooms out. */
+function Timeline({ timeline, sessionId }: { timeline: SessionTimeline; sessionId: string }) {
+    const area = useRef<HTMLDivElement>(null);
+    const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
+    const share = (clientX: number) => {
+        const box = area.current?.getBoundingClientRect();
+        return box ? Math.min(Math.max((clientX - box.left) / box.width, 0), 1) : 0;
+    };
+    const moment = (part: number) => Math.round(timeline.start + (timeline.end - timeline.start) * part);
+    const left = drag ? Math.min(drag.from, drag.to) : 0;
+    const right = drag ? Math.max(drag.from, drag.to) : 0;
+
+    return (
+        <div className="flex flex-col gap-1">
+            <div
+                ref={area}
+                className="relative h-24 cursor-crosshair touch-none select-none"
+                onPointerDown={(event) => {
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    setDrag({ from: share(event.clientX), to: share(event.clientX) });
+                }}
+                onPointerMove={(event) => drag && setDrag({ ...drag, to: share(event.clientX) })}
+                onPointerUp={() => {
+                    if (drag && right - left > 0.01) {
+                        showStretch(sessionId, { van: moment(left), tot: moment(right) });
+                    }
+                    setDrag(null);
+                }}
+                onDoubleClick={() => showStretch(sessionId, { periode: 'alles' })}
+            >
+                {timeline.bars.map((bar) => (
+                    <i
+                        key={bar.x}
+                        title={bar.label}
+                        className="absolute bottom-0 rounded-t-sm bg-accent/70 hover:bg-accent"
+                        style={{
+                            left: `calc(${bar.x}% + 1px)`,
+                            width: `calc(${bar.width}% - 2px)`,
+                            height: `${bar.tokens > 0 ? Math.max(bar.height, 3) : 0}%`,
+                        }}
+                    />
+                ))}
+                <span className="absolute inset-x-0 bottom-0 border-t border-line" />
+                {drag && (
+                    <span
+                        className="absolute inset-y-0 rounded-md border border-accent bg-accent/15"
+                        style={{ left: `${left * 100}%`, width: `${(right - left) * 100}%` }}
+                    />
+                )}
+            </div>
+            <div className="flex justify-between font-mono text-[11px] text-muted">
+                <span>{timeline.startLabel}</span>
+                <span>Sleep om in te zoomen</span>
+                <span>{timeline.endLabel}</span>
+            </div>
+        </div>
+    );
+}
+
+function PromptList({ prompts, sessionId }: { prompts: SessionPrompt[]; sessionId: string }) {
     const [shown, setShown] = useState(PROMPTS_PER_PAGE);
     const [open, setOpen] = useState<number | null>(null);
 
@@ -276,6 +387,45 @@ function PromptList({ prompts }: { prompts: SessionPrompt[] }) {
                                 {formatTokens(prompt.tokens)}
                             </span>
                         </button>
+                        {open === index && (
+                            <div className="flex flex-col gap-1 px-1 pb-2">
+                                {prompt.from !== null && prompt.until !== null && (
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            showStretch(sessionId, { van: prompt.from ?? 0, tot: prompt.until ?? 0 })
+                                        }
+                                        className="self-start rounded-lg border border-line px-2.5 py-1 text-xs text-muted hover:text-ink"
+                                    >
+                                        Zoom in op deze prompt
+                                    </button>
+                                )}
+                                <ol className="flex flex-col">
+                                    {prompt.steps.map((step, stepIndex) => (
+                                        <li
+                                            key={stepIndex}
+                                            className="grid grid-cols-[44px_minmax(0,1fr)_72px] gap-2.5 border-b border-line/50 py-1 text-xs last:border-b-0"
+                                        >
+                                            <span className="font-mono text-muted">{step.timeLabel}</span>
+                                            <span className="flex min-w-0 flex-col">
+                                                {step.actions.length > 0 ? (
+                                                    step.actions.map((action, actionIndex) => (
+                                                        <span key={actionIndex} className="truncate" title={action}>
+                                                            {action}
+                                                        </span>
+                                                    ))
+                                                ) : (
+                                                    <span className="text-muted">Antwoord</span>
+                                                )}
+                                            </span>
+                                            <span className="text-right font-mono whitespace-nowrap">
+                                                {formatTokens(step.tokens)}
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ol>
+                            </div>
+                        )}
                     </li>
                 ))}
             </ul>

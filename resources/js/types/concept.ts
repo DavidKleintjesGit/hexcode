@@ -387,11 +387,29 @@ export interface SessionSizeChart {
     endLabel: string;
 }
 
+export interface SessionStep {
+    timeLabel: string;
+    actions: string[];
+    tokens: number;
+}
+
 export interface SessionPrompt {
     text: string;
     momentLabel: string;
     stepsLabel: string;
     tokens: number;
+    from: number | null;
+    until: number | null;
+    steps: SessionStep[];
+}
+
+/** The tokens of a session over the stretch shown; mirrors `SessionTimelineView`. */
+export interface SessionTimeline {
+    start: number;
+    end: number;
+    startLabel: string;
+    endLabel: string;
+    bars: { x: number; width: number; height: number; tokens: number; label: string }[];
 }
 
 export interface SessionOther {
@@ -405,6 +423,9 @@ export interface SessionOther {
 export interface SessionUsageDetail {
     session: Session;
     task: string | null;
+    period: 'alles' | 'vandaag' | 'laatste' | 'gekozen';
+    rangeLabel: string;
+    timeline: SessionTimeline | null;
     total: number;
     tiles: SessionTile[];
     kinds: SessionShare[];

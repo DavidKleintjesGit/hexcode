@@ -1,5 +1,7 @@
 use crate::personal_work::{PersonalWork, apply_projects};
-use crate::session::entities::{SessionEntityCollection, SessionId, SessionUsageEntity};
+use laravel::time::{Timestamp, tz};
+
+use crate::session::entities::{SessionEntityCollection, SessionId, SessionPeriodEnum, SessionUsageEntity};
 use crate::session::repositories::{SessionLogRepository, SessionRepository};
 use crate::session::usage::ClaudeUsage;
 
@@ -18,6 +20,10 @@ impl ListSessionsAction {
 /// Shows where the tokens of one session went, next to the other sessions of its task.
 pub struct ShowSessionUsageAction {
     pub session_id: SessionId,
+    pub period: SessionPeriodEnum,
+    /// The stretch dragged out on the timeline, which wins over `period`.
+    pub chosen: Option<(Timestamp, Timestamp)>,
+    pub now: Timestamp,
 }
 
 impl ShowSessionUsageAction {
@@ -51,9 +57,36 @@ impl ShowSessionUsageAction {
             session_log_repository.get_by_session(&session),
             claude_usage.for_sessions(&others)
         );
+        let log = log?;
+        let first = log.steps.iter().find_map(|step| step.at).unwrap_or(self.now);
+        let last = log.steps.iter().rev().find_map(|step| step.at).unwrap_or(self.now);
+        let (period, range) = match (self.chosen, self.period) {
+            (Some((start, end)), _) if start < end => (SessionPeriodEnum::Chosen, (start, end)),
+            (_, SessionPeriodEnum::Today) => {
+                let midnight = self
+                    .now
+                    .to_zoned_datetime(tz::TimeZone::system())
+                    .date()
+                    .to_zoned_datetime(tz::TimeZone::system())
+                    .map_or(first, |midnight| midnight.timestamp());
+                (SessionPeriodEnum::Today, (midnight, self.now))
+            }
+            (_, SessionPeriodEnum::LastPrompt) => {
+                let asked = log.prompts.iter().rev().find_map(|prompt| prompt.at).unwrap_or(first);
+                (SessionPeriodEnum::LastPrompt, (asked, self.now.max(last)))
+            }
+            _ => (SessionPeriodEnum::All, (first, last)),
+        };
+        let shown = if period == SessionPeriodEnum::All {
+            log
+        } else {
+            log.within(range.0, range.1)
+        };
         Ok(SessionUsageEntity {
             task,
-            log: log?,
+            log: shown,
+            period,
+            range,
             others: others
                 .0
                 .into_iter()
