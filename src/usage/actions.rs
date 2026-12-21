@@ -3,10 +3,12 @@ use std::path::{Component, Path};
 use laravel::time::{SignedDuration, Timestamp, tz};
 
 use crate::personal_work::PersonalWork;
+use crate::session::entities::SessionEntity;
+use crate::session::repositories::SessionRepository;
 use crate::ticket::entities::TicketKey;
 use crate::usage::entities::{
     ClaudeRateLimitEntity, TokenRecordEntity, UsageDayEntity, UsageLimitEntity, UsageMeasurementEntity,
-    UsageOverviewEntity, UsageShareEntity, model_family, tally,
+    UsageOverviewEntity, UsageRangeEntity, UsageShareEntity, model_family, tally,
 };
 use crate::usage::policies::{
     UsageEstimateFactsObject, UsageEstimatePolicy, UsagePaceFactsObject, UsagePacePolicy, UsageReadingEnum,
@@ -222,6 +224,72 @@ impl ShowUsageAction {
             week,
             chosen_week: self.weeks_back.checked_sub(1).filter(|index| *index < weeks.len()),
             weeks,
+        })
+    }
+}
+
+/// Shows which sessions used the tokens of a stretch of time, most first.
+pub struct ShowRangeSessionsAction {
+    pub start: Timestamp,
+    pub end: Timestamp,
+}
+
+impl ShowRangeSessionsAction {
+    /// # Errors
+    ///
+    /// Returns an error when the Claude Code logs or the sessions cannot be read.
+    pub async fn handle(
+        self,
+        token_log_repository: &dyn TokenLogRepository,
+        session_repository: &dyn SessionRepository,
+    ) -> laravel::Result<UsageRangeEntity> {
+        let (records, sessions) =
+            tokio::try_join!(token_log_repository.since(self.start), session_repository.all_open())?;
+        let mut per_session: std::collections::HashMap<String, (u64, String)> = std::collections::HashMap::new();
+        for record in records
+            .0
+            .iter()
+            .filter(|record| record.at >= self.start && record.at <= self.end)
+        {
+            let entry = per_session
+                .entry(record.session.clone().unwrap_or_default())
+                .or_insert_with(|| {
+                    let folder = record
+                        .folder
+                        .file_name()
+                        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+                    (0, folder)
+                });
+            entry.0 += record.tokens;
+        }
+        let mut open = sessions.0;
+        let mut found: Vec<(Option<SessionEntity>, String, u64)> = per_session
+            .into_iter()
+            .map(|(cli_id, (tokens, folder))| {
+                let session = open
+                    .iter()
+                    .position(|session| session.cli_session_ids.contains(&cli_id))
+                    .map(|position| open.swap_remove(position));
+                let fallback = format!("{folder} · sessie {}", cli_id.chars().take(8).collect::<String>());
+                (session, fallback, tokens)
+            })
+            .collect();
+        // One Claude Desktop session can hold several Claude Code sessions.
+        let mut merged: Vec<(Option<SessionEntity>, String, u64)> = Vec::new();
+        for (session, fallback, tokens) in found.drain(..) {
+            match merged.iter_mut().find(|(known, _, _)| {
+                known.as_ref().map(|known| &known.id) == session.as_ref().map(|session| &session.id)
+                    && session.is_some()
+            }) {
+                Some(known) => known.2 += tokens,
+                None => merged.push((session, fallback, tokens)),
+            }
+        }
+        merged.sort_by_key(|(_, _, tokens)| std::cmp::Reverse(*tokens));
+        Ok(UsageRangeEntity {
+            start: self.start,
+            end: self.end,
+            sessions: merged,
         })
     }
 }

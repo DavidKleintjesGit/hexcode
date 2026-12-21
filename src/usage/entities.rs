@@ -5,6 +5,7 @@ use laravel::time::civil::Weekday;
 use laravel::time::{SignedDuration, Timestamp, tz};
 use serde::Serialize;
 
+use crate::session::entities::SessionEntity;
 use crate::usage::policies::{
     UsageConfidenceEnum, UsageEstimateDecisionObject, UsagePaceDecisionObject, UsagePaceEnum,
 };
@@ -39,6 +40,8 @@ pub struct TokenRecordEntity {
     pub model: String,
     /// The folder the session worked in.
     pub folder: PathBuf,
+    /// The Claude Code session the answer belongs to; a sub-agent's answers carry the session that started it.
+    pub session: Option<String>,
     pub branch: Option<String>,
     pub tokens: u64,
 }
@@ -94,6 +97,68 @@ pub struct UsageWeekEntity {
 pub struct UsageWeekEntityCollection(pub Vec<UsageWeekEntity>);
 
 /// Everything the usage page shows.
+/// A stretch dragged out on the usage chart, with the sessions that used tokens in it.
+pub struct UsageRangeEntity {
+    pub start: Timestamp,
+    pub end: Timestamp,
+    /// Each session with its tokens in the stretch, most first; `None` for a session Claude Desktop no longer
+    /// shows.
+    pub sessions: Vec<(Option<SessionEntity>, String, u64)>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageRangeSessionView {
+    /// The id to open the session's usage page with; `None` when it is no longer open.
+    pub id: Option<String>,
+    pub name: String,
+    pub project: String,
+    pub tokens: u64,
+    pub tokens_label: String,
+    pub share_label: String,
+    pub width: f64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageRangeView {
+    pub start: i64,
+    pub end: i64,
+    pub label: String,
+    pub tokens_label: String,
+    pub sessions: Vec<UsageRangeSessionView>,
+}
+
+impl UsageRangeEntity {
+    pub fn to_view(&self) -> UsageRangeView {
+        let total: u64 = self.sessions.iter().map(|(_, _, tokens)| tokens).sum();
+        UsageRangeView {
+            start: self.start.as_second(),
+            end: self.end.as_second(),
+            label: format!("{} – {}", clock_label(self.start), clock_label(self.end)),
+            tokens_label: token_label(total),
+            sessions: self
+                .sessions
+                .iter()
+                .map(|(session, fallback, tokens)| UsageRangeSessionView {
+                    id: session.as_ref().map(|session| session.id.0.clone()),
+                    name: session
+                        .as_ref()
+                        .map_or_else(|| fallback.clone(), |session| session.title.clone()),
+                    project: session
+                        .as_ref()
+                        .and_then(|session| session.project.clone())
+                        .unwrap_or_default(),
+                    tokens: *tokens,
+                    tokens_label: token_label(*tokens),
+                    share_label: format!("{}%", (*tokens as f64 / total.max(1) as f64 * 100.0).round()),
+                    width: *tokens as f64 / total.max(1) as f64 * 100.0,
+                })
+                .collect(),
+        }
+    }
+}
+
 /// One local day from midnight to midnight, with its tokens counted up until now.
 pub struct UsageDayEntity {
     pub start: Timestamp,
@@ -195,6 +260,9 @@ pub struct UsageCompareLineView {
 #[serde(rename_all = "camelCase")]
 pub struct UsageWeekChartView {
     pub title: String,
+    /// The span as unix seconds, to turn a dragged-out part back into moments.
+    pub start: i64,
+    pub end: i64,
     pub used: Vec<UsageChartTokensView>,
     pub now: UsageChartTokensView,
     pub now_label: String,
@@ -610,6 +678,8 @@ fn usage_chart(facts: ChartFacts<'_>) -> UsageWeekChartView {
     let even_at = facts.total.map(|total| (total as f64 * now_x / 100.0) as u64);
     UsageWeekChartView {
         title: facts.title,
+        start: facts.start.as_second(),
+        end: facts.end.as_second(),
         used: line_points(facts.start, span, facts.timeline),
         now: UsageChartTokensView {
             x: now_x,

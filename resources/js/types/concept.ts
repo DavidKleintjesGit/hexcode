@@ -307,6 +307,8 @@ export interface UsageCompareLine {
 /** A week from reset to reset, or today from midnight; mirrors `UsageWeekChartView`. */
 export interface UsageWeekChart {
     title: string;
+    start: number;
+    end: number;
     used: UsageChartTokens[];
     now: UsageChartTokens;
     nowLabel: string;
@@ -319,6 +321,23 @@ export interface UsageWeekChart {
     ahead: boolean;
     ticks: { x: number; label: string }[];
     compare: UsageCompareLine[];
+}
+
+/** A stretch dragged out on the usage chart with its sessions; mirrors `UsageRangeView`. */
+export interface UsageRange {
+    start: number;
+    end: number;
+    label: string;
+    tokensLabel: string;
+    sessions: {
+        id: string | null;
+        name: string;
+        project: string;
+        tokens: number;
+        tokensLabel: string;
+        shareLabel: string;
+        width: number;
+    }[];
 }
 
 /** Everything the usage page shows; mirrors `UsageView`. */

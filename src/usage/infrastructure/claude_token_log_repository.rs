@@ -53,6 +53,7 @@ const READERS: usize = 4;
 #[serde(rename_all = "camelCase")]
 struct LogLine {
     timestamp: Timestamp,
+    session_id: Option<String>,
     cwd: Option<PathBuf>,
     git_branch: Option<String>,
     message: LogMessage,
@@ -176,6 +177,7 @@ fn read_log(log_path: &Path, mut parsed_log: ParsedLog) -> laravel::Result<Parse
                 at: log_line.timestamp,
                 model: log_line.message.model,
                 folder: log_line.cwd.unwrap_or_default(),
+                session: log_line.session_id,
                 branch: log_line.git_branch.filter(|branch| !branch.is_empty()),
                 tokens: usage.input_tokens
                     + usage.output_tokens

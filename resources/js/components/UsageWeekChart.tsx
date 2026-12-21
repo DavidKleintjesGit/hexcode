@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { Link } from '@inertiajs/react';
+import { useEffect, useRef, useState } from 'react';
 
-import { formatTokens, type UsageChartTokens, type UsageWeekChart as Chart } from '@/types/concept';
+import { formatTokens, type UsageChartTokens, type UsageRange, type UsageWeekChart as Chart } from '@/types/concept';
 
 const STORAGE_KEY = 'hexcode:usage-chart';
 
@@ -37,6 +38,9 @@ function storedChoice(): ChartChoice {
  * the pace ends, and the earlier weeks or days the person picked to compare with. */
 export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart | null }) {
     const [choice, setChoice] = useState<ChartChoice>(storedChoice);
+    const plot = useRef<HTMLDivElement>(null);
+    const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
+    const [range, setRange] = useState<UsageRange | null>(null);
     useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(choice)), [choice]);
 
     const view = choice.view === 'day' && day ? 'day' : 'week';
@@ -70,6 +74,22 @@ export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart 
     const area = `0,100 ${used} ${chart.now.x},100`;
     const overTone = chart.projectionOver ? 'var(--red)' : 'var(--gold)';
     const nowY = y(chart.now.tokens);
+    const share = (clientX: number) => {
+        const box = plot.current?.getBoundingClientRect();
+        return box ? Math.min(Math.max((clientX - box.left) / box.width, 0), 1) : 0;
+    };
+    const moment = (part: number) => Math.round(chart.start + (chart.end - chart.start) * part);
+    const at = (seconds: number) => ((seconds - chart.start) / (chart.end - chart.start)) * 100;
+    const pickStretch = (from: number, to: number) => {
+        const query = new URLSearchParams({ van: String(moment(from)), tot: String(moment(to)) });
+        fetch(`/verbruiksperiodes?${query}`, { headers: { Accept: 'application/json' } })
+            .then((response) => (response.ok ? response.json() : null))
+            .then((body: UsageRange | null) => setRange(body))
+            .catch(() => setRange(null));
+    };
+    const dragLeft = drag ? Math.min(drag.from, drag.to) : 0;
+    const dragRight = drag ? Math.max(drag.from, drag.to) : 0;
+    const shownRange = range && range.end > chart.start && range.start < chart.end ? range : null;
 
     return (
         <section className="flex flex-col gap-3 rounded-2xl bg-column p-4 md:p-5">
@@ -97,7 +117,36 @@ export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart 
                 )}
             </div>
 
-            <div className="relative ml-12 h-56 md:h-64">
+            <div
+                ref={plot}
+                className="relative ml-12 h-56 cursor-crosshair touch-none select-none md:h-64"
+                onPointerDown={(event) => {
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    setDrag({ from: share(event.clientX), to: share(event.clientX) });
+                }}
+                onPointerMove={(event) => drag && setDrag({ ...drag, to: share(event.clientX) })}
+                onPointerUp={() => {
+                    if (drag && dragRight - dragLeft > 0.005) {
+                        pickStretch(dragLeft, dragRight);
+                    }
+                    setDrag(null);
+                }}
+            >
+                {drag && (
+                    <span
+                        className="absolute inset-y-0 rounded-md border border-accent bg-accent/15"
+                        style={{ left: `${dragLeft * 100}%`, width: `${(dragRight - dragLeft) * 100}%` }}
+                    />
+                )}
+                {!drag && shownRange && (
+                    <span
+                        className="absolute inset-y-0 rounded-md border border-accent/60 bg-accent/10"
+                        style={{
+                            left: `${Math.max(at(shownRange.start), 0)}%`,
+                            width: `${Math.min(at(shownRange.end), 100) - Math.max(at(shownRange.start), 0)}%`,
+                        }}
+                    />
+                )}
                 <svg
                     viewBox="0 0 100 100"
                     preserveAspectRatio="none"
@@ -284,6 +333,60 @@ export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart 
                     </span>
                 )}
             </div>
+
+            {shownRange && (
+                <div className="flex flex-col gap-1.5 border-t border-line pt-3">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                        <b className="font-semibold">Sessies {shownRange.label}</b>
+                        <span className="font-mono text-xs text-gold">{shownRange.tokensLabel}</span>
+                        <button
+                            type="button"
+                            onClick={() => setRange(null)}
+                            className="ml-auto rounded-lg border border-line px-2.5 py-1 text-xs text-muted hover:text-ink"
+                        >
+                            Wis selectie
+                        </button>
+                    </div>
+                    {shownRange.sessions.length > 0 ? (
+                        <ul className="flex flex-col">
+                            {shownRange.sessions.map((session, index) => (
+                                <li
+                                    key={`${session.id ?? session.name}-${index}`}
+                                    className="grid grid-cols-[minmax(0,1fr)_120px_64px_44px] items-center gap-2.5 border-b border-line px-1 py-1.5 text-[13px] last:border-b-0"
+                                >
+                                    <span className="flex min-w-0 flex-col">
+                                        {session.id ? (
+                                            <Link
+                                                href={`/sessies/${encodeURIComponent(session.id)}?van=${shownRange.start}&tot=${shownRange.end}`}
+                                                className="truncate font-semibold hover:underline"
+                                            >
+                                                {session.name}
+                                            </Link>
+                                        ) : (
+                                            <span className="truncate text-muted">{session.name}</span>
+                                        )}
+                                        {session.project && (
+                                            <span className="font-mono text-[11px] text-muted">{session.project}</span>
+                                        )}
+                                    </span>
+                                    <i className="block h-1.5 overflow-hidden rounded-full bg-panel">
+                                        <i
+                                            className="block h-full rounded-full bg-accent"
+                                            style={{ width: `${session.width}%` }}
+                                        />
+                                    </i>
+                                    <span className="text-right font-mono whitespace-nowrap">
+                                        {session.tokensLabel}
+                                    </span>
+                                    <span className="text-right text-xs text-muted">{session.shareLabel}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    ) : (
+                        <p className="py-1 text-sm text-muted">Geen tokens in dit stuk.</p>
+                    )}
+                </div>
+            )}
 
             {chart.compare.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 border-t border-line pt-3 text-xs">

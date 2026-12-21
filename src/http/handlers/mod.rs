@@ -25,4 +25,5 @@ pub mod settings;
 pub mod spellbook;
 pub mod summons;
 pub mod usage;
+pub mod usage_ranges;
 pub mod usage_summaries;
