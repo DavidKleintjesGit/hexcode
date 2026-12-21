@@ -198,8 +198,9 @@ fn read_session(main_logs: &[PathBuf], agent_logs: &[PathBuf]) -> laravel::Resul
                     let mut actions = Vec::new();
                     if let LogContent::Blocks(blocks) = &message.content {
                         for block in blocks.iter().filter(|block| block.kind == "tool_use") {
-                            if let (Some(id), Some(name)) = (&block.id, &block.name) {
-                                tool_names.insert(id.clone(), name.clone());
+                            if let (Some(id), Some(name)) = (&block.id, &block.name)
+                                && tool_names.insert(id.clone(), name.clone()).is_none()
+                            {
                                 actions.push(action_label(name, block.input.as_ref()));
                             }
                         }

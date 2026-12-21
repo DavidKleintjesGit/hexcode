@@ -449,7 +449,10 @@ impl SessionUsageEntity {
                 SessionTileView {
                     label: "Stappen van Claude",
                     value: format_count(steps as u64),
-                    sub: format!("bij {} berichten van jou", log.prompts.len()),
+                    sub: format!(
+                        "bij {} berichten van jou",
+                        prompt_costs.iter().filter(|(_, _, answers)| *answers > 0).count()
+                    ),
                 },
                 SessionTileView {
                     label: "Gem. sessiegrootte",
