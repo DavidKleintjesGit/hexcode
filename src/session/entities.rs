@@ -107,6 +107,14 @@ pub struct SessionPromptEntity {
     pub at: Option<Timestamp>,
 }
 
+/// One tool result that went into the conversation.
+pub struct SessionFillEntity {
+    pub family: &'static str,
+    pub characters: u64,
+    /// The number of steps Claude had taken when the result came in.
+    pub step: usize,
+}
+
 /// What a session's logs say about where its tokens went.
 #[derive(Default)]
 pub struct SessionLogEntity {
@@ -114,8 +122,8 @@ pub struct SessionLogEntity {
     pub prompts: Vec<SessionPromptEntity>,
     /// The step counts at which the conversation was summarised.
     pub compactions: Vec<usize>,
-    /// The size in characters of the tool results that went into the conversation, per tool family.
-    pub fills: Vec<(String, u64)>,
+    /// The tool results that went into the conversation, in the order they came.
+    pub fills: Vec<SessionFillEntity>,
     /// The tokens of the session's sub-agents.
     pub agent_kinds: SessionTokenKindsEntity,
 }
@@ -240,9 +248,45 @@ impl SessionUsageEntity {
         }
         prompt_costs.sort_by_key(|(_, tokens, _)| std::cmp::Reverse(*tokens));
 
-        let fill_total = log.fills.iter().map(|(_, size)| size).sum::<u64>().max(1);
-        let mut fills: Vec<&(String, u64)> = log.fills.iter().filter(|(_, size)| *size > 0).collect();
-        fills.sort_by_key(|(_, size)| std::cmp::Reverse(*size));
+        // Estimates what each part of the conversation cost: its tokens (about four characters each) times the
+        // steps that read it again before the next summary. The context of the first step is the fixed base
+        // that every step reads; what tools and the base do not explain is the conversation itself.
+        let main_total: u64 = log.steps.iter().map(|step| step.kinds.total()).sum();
+        let base = log.steps.first().map_or(0, |step| step.kinds.context());
+        let base_cost = base.saturating_mul(steps as u64);
+        let mut tool_costs: std::collections::BTreeMap<&'static str, u64> = std::collections::BTreeMap::new();
+        for fill in &log.fills {
+            let read_until = log
+                .compactions
+                .iter()
+                .copied()
+                .find(|compaction| *compaction > fill.step)
+                .unwrap_or(steps);
+            let reads = read_until.saturating_sub(fill.step) as u64;
+            *tool_costs.entry(fill.family).or_default() += (fill.characters / 4).saturating_mul(reads);
+        }
+        let explained = base_cost + tool_costs.values().sum::<u64>();
+        let scale = if explained > main_total {
+            main_total as f64 / explained as f64
+        } else {
+            1.0
+        };
+        let mut costs: Vec<(String, u64)> = tool_costs
+            .into_iter()
+            .map(|(family, cost)| (family.to_owned(), (cost as f64 * scale) as u64))
+            .collect();
+        costs.push((
+            "Vaste basis: instructies, hulpmiddelen en regels".to_owned(),
+            (base_cost as f64 * scale) as u64,
+        ));
+        let assigned: u64 = costs.iter().map(|(_, cost)| cost).sum();
+        costs.push((
+            "Gesprek: berichten, antwoorden en samenvattingen".to_owned(),
+            main_total.saturating_sub(assigned),
+        ));
+        costs.push(("Subagents zelf".to_owned(), log.agent_kinds.total()));
+        costs.retain(|(_, cost)| *cost > 0);
+        costs.sort_by_key(|(_, cost)| std::cmp::Reverse(*cost));
 
         SessionUsageView {
             session: self.session.to_view(now),
@@ -302,14 +346,14 @@ impl SessionUsageEntity {
             })
             .collect(),
             chart: self.size_chart(),
-            fills: fills
+            fills: costs
                 .into_iter()
                 .enumerate()
-                .map(|(tone, (name, size))| SessionShareView {
-                    name: name.clone(),
-                    value_label: format!("{} tekens", token_label(*size)),
-                    share_label: format!("{}%", (*size as f64 / fill_total as f64 * 100.0).round()),
-                    width: *size as f64 / fill_total as f64 * 100.0,
+                .map(|(tone, (name, cost))| SessionShareView {
+                    name,
+                    value_label: format!("≈ {}", token_label(cost)),
+                    share_label: format!("{}%", (cost as f64 / total.max(1) as f64 * 100.0).round()),
+                    width: cost as f64 / total.max(1) as f64 * 100.0,
                     tone: tone.min(4),
                 })
                 .collect(),

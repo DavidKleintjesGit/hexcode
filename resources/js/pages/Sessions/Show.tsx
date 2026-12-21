@@ -180,7 +180,7 @@ export default function Show({ usage }: { usage: SessionUsageDetail }) {
 
                 <div className="grid gap-3.5 lg:grid-cols-2">
                     <section className="flex flex-col gap-2 rounded-2xl bg-column p-4">
-                        <h2 className="text-[15px] font-semibold">Waarmee de sessie volliep</h2>
+                        <h2 className="text-[15px] font-semibold">Waar de tokens heen gingen</h2>
                         {usage.fills.length > 0 ? (
                             <ShareList shares={usage.fills} wide />
                         ) : (

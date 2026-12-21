@@ -11,7 +11,7 @@ use serde::Deserialize;
 use crate::config::services::Sources;
 use crate::disk::{files_in, folders_in};
 use crate::session::entities::{
-    SessionEntity, SessionLogEntity, SessionPromptEntity, SessionStepEntity, SessionTokenKindsEntity,
+    SessionEntity, SessionFillEntity, SessionLogEntity, SessionPromptEntity, SessionStepEntity, SessionTokenKindsEntity,
 };
 use crate::session::repositories::SessionLogRepository;
 
@@ -150,7 +150,6 @@ fn read_session(main_logs: &[PathBuf], agent_logs: &[PathBuf]) -> laravel::Resul
     let mut session_log = SessionLogEntity::default();
     let mut step_index: HashMap<String, usize> = HashMap::new();
     let mut tool_names: HashMap<String, String> = HashMap::new();
-    let mut fills: HashMap<&'static str, u64> = HashMap::new();
     for log_path in main_logs {
         read_lines(log_path, |line, length| {
             let Ok(log_line) = serde_json::from_slice::<LogLine>(line) else {
@@ -209,7 +208,11 @@ fn read_session(main_logs: &[PathBuf], agent_logs: &[PathBuf]) -> laravel::Resul
                                 .as_ref()
                                 .and_then(|id| tool_names.get(id))
                                 .map_or("", String::as_str);
-                            *fills.entry(tool_family(name, image)).or_default() += share;
+                            session_log.fills.push(SessionFillEntity {
+                                family: tool_family(name, image),
+                                characters: share,
+                                step: session_log.steps.len(),
+                            });
                         }
                     }
                 },
@@ -237,7 +240,6 @@ fn read_session(main_logs: &[PathBuf], agent_logs: &[PathBuf]) -> laravel::Resul
             session_log.agent_kinds.add(kinds_of(usage));
         }
     }
-    session_log.fills = fills.into_iter().map(|(name, size)| (name.to_owned(), size)).collect();
     Ok(session_log)
 }
 
