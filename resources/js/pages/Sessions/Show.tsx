@@ -1,8 +1,9 @@
 import { Link } from '@inertiajs/react';
+import { useState } from 'react';
 
 import { shareColours } from '@/components/UsageMeter';
 import AppLayout from '@/layouts/AppLayout';
-import { formatTokens, type SessionShare, type SessionUsageDetail } from '@/types/concept';
+import { formatTokens, type SessionPrompt, type SessionShare, type SessionUsageDetail } from '@/types/concept';
 
 export default function Show({ usage }: { usage: SessionUsageDetail }) {
     const { session, chart } = usage;
@@ -188,26 +189,11 @@ export default function Show({ usage }: { usage: SessionUsageDetail }) {
                         )}
                     </section>
                     <section className="flex flex-col gap-2 rounded-2xl bg-column p-4">
-                        <h2 className="text-[15px] font-semibold">Duurste berichten</h2>
+                        <h2 className="text-[15px] font-semibold">Duurste prompts</h2>
                         {usage.prompts.length > 0 ? (
-                            <ul className="flex flex-col">
-                                {usage.prompts.map((prompt, index) => (
-                                    <li
-                                        key={index}
-                                        className="grid grid-cols-[minmax(0,1fr)_84px_72px] items-center gap-2.5 border-b border-line px-1 py-1.5 text-[13px] last:border-b-0"
-                                    >
-                                        <span className="truncate" title={prompt.text}>
-                                            “{prompt.text}”
-                                        </span>
-                                        <span className="text-right text-xs text-muted">{prompt.stepsLabel}</span>
-                                        <span className="text-right font-mono whitespace-nowrap">
-                                            {formatTokens(prompt.tokens)}
-                                        </span>
-                                    </li>
-                                ))}
-                            </ul>
+                            <PromptList prompts={usage.prompts} />
                         ) : (
-                            <p className="py-2 text-sm text-muted">Geen berichten gevonden.</p>
+                            <p className="py-2 text-sm text-muted">Geen prompts gevonden.</p>
                         )}
                     </section>
                 </div>
@@ -259,5 +245,49 @@ function ShareList({ shares, wide = false }: { shares: SessionShare[]; wide?: bo
                 </li>
             ))}
         </ul>
+    );
+}
+
+const PROMPTS_PER_PAGE = 5;
+
+function PromptList({ prompts }: { prompts: SessionPrompt[] }) {
+    const [shown, setShown] = useState(PROMPTS_PER_PAGE);
+    const [open, setOpen] = useState<number | null>(null);
+
+    return (
+        <>
+            <ul className="flex flex-col">
+                {prompts.slice(0, shown).map((prompt, index) => (
+                    <li key={index} className="border-b border-line last:border-b-0">
+                        <button
+                            type="button"
+                            aria-expanded={open === index}
+                            onClick={() => setOpen(open === index ? null : index)}
+                            className="grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_84px_72px] items-start gap-2.5 px-1 py-1.5 text-left text-[13px] rounded-md hover:bg-card"
+                        >
+                            <span className={open === index ? 'whitespace-pre-wrap break-words' : 'truncate'}>
+                                “{prompt.text}”
+                                {open === index && prompt.momentLabel && (
+                                    <span className="mt-1 block text-xs text-muted">{prompt.momentLabel}</span>
+                                )}
+                            </span>
+                            <span className="text-right text-xs text-muted">{prompt.stepsLabel}</span>
+                            <span className="text-right font-mono whitespace-nowrap">
+                                {formatTokens(prompt.tokens)}
+                            </span>
+                        </button>
+                    </li>
+                ))}
+            </ul>
+            {shown < prompts.length && (
+                <button
+                    type="button"
+                    onClick={() => setShown(shown + PROMPTS_PER_PAGE * 2)}
+                    className="mt-1 self-start rounded-lg border border-line px-3 py-1 text-xs text-muted hover:text-ink"
+                >
+                    Meer laden ({prompts.length - shown})
+                </button>
+            )}
+        </>
     );
 }

@@ -377,6 +377,7 @@ export interface SessionSizeChart {
 
 export interface SessionPrompt {
     text: string;
+    momentLabel: string;
     stepsLabel: string;
     tokens: number;
 }

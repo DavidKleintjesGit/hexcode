@@ -259,7 +259,7 @@ fn push_prompt(session_log: &mut SessionLogEntity, text: &str, at: Option<Timest
         return;
     }
     session_log.prompts.push(SessionPromptEntity {
-        text: text.chars().take(160).collect::<String>().replace('\n', " "),
+        text: text.to_owned(),
         at,
     });
 }

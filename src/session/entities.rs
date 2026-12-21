@@ -188,6 +188,7 @@ pub struct SessionAxisTickView {
 #[serde(rename_all = "camelCase")]
 pub struct SessionPromptView {
     pub text: String,
+    pub moment_label: String,
     pub steps_label: String,
     pub tokens: u64,
 }
@@ -360,9 +361,9 @@ impl SessionUsageEntity {
             prompts: prompt_costs
                 .into_iter()
                 .filter(|(_, tokens, _)| *tokens > 0)
-                .take(5)
                 .map(|(index, tokens, steps)| SessionPromptView {
                     text: log.prompts[index].text.clone(),
+                    moment_label: log.prompts[index].at.map(moment_label).unwrap_or_default(),
                     steps_label: format!("{steps} stappen"),
                     tokens,
                 })
