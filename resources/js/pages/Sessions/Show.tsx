@@ -75,7 +75,7 @@ export default function Show({ usage }: { usage: SessionUsageDetail }) {
                                 {chart.overLabel}
                             </span>
                         </div>
-                        <div className="relative ml-1 h-56 md:h-64">
+                        <div className="relative ml-12 h-56 md:h-64">
                             <svg
                                 viewBox="0 0 100 100"
                                 preserveAspectRatio="none"
@@ -88,10 +88,22 @@ export default function Show({ usage }: { usage: SessionUsageDetail }) {
                                         <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
                                     </linearGradient>
                                 </defs>
+                                {chart.yTicks.map((tick) => (
+                                    <line
+                                        key={tick.y}
+                                        x1="0"
+                                        x2="100"
+                                        y1={100 - tick.y}
+                                        y2={100 - tick.y}
+                                        stroke="var(--line)"
+                                        strokeOpacity={tick.y === 0 ? 1 : 0.5}
+                                        vectorEffect="non-scaling-stroke"
+                                    />
+                                ))}
                                 <line
                                     x1="0"
-                                    x2="100"
-                                    y1="100"
+                                    x2="0"
+                                    y1="0"
                                     y2="100"
                                     stroke="var(--line)"
                                     vectorEffect="non-scaling-stroke"
@@ -116,11 +128,33 @@ export default function Show({ usage }: { usage: SessionUsageDetail }) {
                                     vectorEffect="non-scaling-stroke"
                                 />
                             </svg>
+                            {chart.yTicks.map((tick) => (
+                                <span
+                                    key={tick.y}
+                                    className="absolute -left-12 w-10 -translate-y-1/2 text-right font-mono text-[11px] text-muted"
+                                    style={{ top: `${100 - tick.y}%` }}
+                                >
+                                    {tick.label}
+                                </span>
+                            ))}
                             <span
                                 className="absolute right-0 -translate-y-full pb-0.5 text-xs text-gold"
                                 style={{ top: `${100 - chart.limitY}%` }}
                             >
                                 {chart.limitLabel}
+                            </span>
+                            <span
+                                className="absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-bg bg-accent"
+                                style={{ left: `${chart.peak.x}%`, top: `${100 - chart.peak.y}%` }}
+                            />
+                            <span
+                                className="absolute -translate-x-1/2 -translate-y-[calc(100%+8px)] rounded-md bg-panel px-1.5 py-0.5 font-mono text-xs font-semibold whitespace-nowrap text-accent-ink"
+                                style={{
+                                    left: `${Math.min(Math.max(chart.peak.x, 6), 94)}%`,
+                                    top: `${100 - chart.peak.y}%`,
+                                }}
+                            >
+                                {chart.peakLabel}
                             </span>
                             {chart.compactions.map((x) => (
                                 <span
@@ -133,7 +167,7 @@ export default function Show({ usage }: { usage: SessionUsageDetail }) {
                                 </span>
                             ))}
                         </div>
-                        <div className="flex justify-between gap-3 text-xs text-muted">
+                        <div className="ml-12 flex justify-between gap-3 text-xs text-muted">
                             <span>{chart.startLabel}</span>
                             <span className="hidden sm:inline">
                                 {chart.compactions.length > 0 && `↓ ${chart.compactions.length}× samengevat · `}

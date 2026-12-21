@@ -154,6 +154,11 @@ pub struct SessionShareView {
 #[serde(rename_all = "camelCase")]
 pub struct SessionSizeChartView {
     pub points: Vec<UsageChartPointView>,
+    /// The values along the side, from the bottom up.
+    pub y_ticks: Vec<SessionAxisTickView>,
+    /// The largest size the session reached.
+    pub peak: UsageChartPointView,
+    pub peak_label: String,
     pub limit_y: f64,
     pub limit_label: String,
     pub compactions: Vec<f64>,
@@ -162,6 +167,13 @@ pub struct SessionSizeChartView {
     pub start_label: String,
     pub middle_label: String,
     pub end_label: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionAxisTickView {
+    pub y: f64,
+    pub label: String,
 }
 
 #[derive(Serialize)]
@@ -330,8 +342,17 @@ impl SessionUsageEntity {
         if steps.len() < 2 {
             return None;
         }
-        let largest = steps.iter().map(|step| step.kinds.context()).max().unwrap_or(0);
-        let top = largest.max(LARGE_CONTEXT) as f64 * 1.1;
+        let (peak_index, largest) = steps
+            .iter()
+            .map(|step| step.kinds.context())
+            .enumerate()
+            .max_by_key(|(_, size)| *size)
+            .unwrap_or((0, 0));
+        let step_size = [50_000, 100_000, 200_000, 250_000, 500_000]
+            .into_iter()
+            .find(|size| largest.max(LARGE_CONTEXT) / size <= 5)
+            .unwrap_or(1_000_000);
+        let top = (largest.max(LARGE_CONTEXT) / step_size + 1) as f64 * step_size as f64;
         let span = (steps.len() - 1) as f64;
         let every = (steps.len() / 400).max(1);
         let points = steps
@@ -353,6 +374,19 @@ impl SessionUsageEntity {
         };
         Some(SessionSizeChartView {
             points,
+            y_ticks: (0..)
+                .map(|index| index * step_size)
+                .take_while(|value| (*value as f64) < top)
+                .map(|value| SessionAxisTickView {
+                    y: value as f64 / top * 100.0,
+                    label: token_label(value),
+                })
+                .collect(),
+            peak: UsageChartPointView {
+                x: peak_index as f64 / span * 100.0,
+                y: largest as f64 / top * 100.0,
+            },
+            peak_label: format!("hoogst {}", token_label(largest)),
             limit_y: LARGE_CONTEXT as f64 / top * 100.0,
             limit_label: token_label(LARGE_CONTEXT),
             compactions: self

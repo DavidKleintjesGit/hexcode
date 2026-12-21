@@ -362,6 +362,9 @@ export interface SessionShare {
 
 export interface SessionSizeChart {
     points: UsageChartPoint[];
+    yTicks: { y: number; label: string }[];
+    peak: UsageChartPoint;
+    peakLabel: string;
     limitY: number;
     limitLabel: string;
     compactions: number[];
