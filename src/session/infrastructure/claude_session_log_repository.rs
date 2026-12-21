@@ -140,7 +140,7 @@ fn tool_family(name: &str, image: bool) -> &'static str {
     } else if matches!(name, "Edit" | "Write" | "NotebookEdit") {
         "Bewerkte bestanden"
     } else if matches!(name, "Agent" | "Task") {
-        "Subagents"
+        "Antwoorden van subagents"
     } else {
         "Overige hulpmiddelen"
     }

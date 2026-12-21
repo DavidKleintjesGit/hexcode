@@ -284,7 +284,7 @@ impl SessionUsageEntity {
             "Gesprek: berichten, antwoorden en samenvattingen".to_owned(),
             main_total.saturating_sub(assigned),
         ));
-        costs.push(("Subagents zelf".to_owned(), log.agent_kinds.total()));
+        costs.push(("Werk van subagents".to_owned(), log.agent_kinds.total()));
         costs.retain(|(_, cost)| *cost > 0);
         costs.sort_by_key(|(_, cost)| std::cmp::Reverse(*cost));
 
