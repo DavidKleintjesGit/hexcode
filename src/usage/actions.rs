@@ -63,15 +63,8 @@ impl ShowUsageAction {
             end
         });
         let week_start = week_end.map_or_else(|| minus(now, WEEK), |end| minus(end, WEEK));
-        // A five-hour window whose reset passed starts again at that reset; Claude opens the next one on the
-        // first answer after it.
         let five_hour_reset = latest.map(|measurement| measurement.five_hour_resets_at);
-        let five_hour_end = five_hour_reset.filter(|end| *end > now);
-        let five_hour_start = match (five_hour_reset, five_hour_end) {
-            (_, Some(end)) => minus(end, FIVE_HOURS),
-            (Some(passed), None) => passed,
-            (None, None) => minus(now, FIVE_HOURS),
-        };
+        let five_hour_from = five_hour_reset.map_or(minus(now, FIVE_HOURS), |reset| minus(reset, FIVE_HOURS).min(now));
 
         // A finished week is stored once; one the store lacks is counted again from the logs.
         let mut weeks = usage_week_repository.all().await?.0;
@@ -91,8 +84,34 @@ impl ShowUsageAction {
         let earliest = missing_weeks
             .last()
             .map_or(week_start, |(start, _)| *start)
-            .min(five_hour_start);
+            .min(five_hour_from);
         let records = token_log_repository.since(earliest).await?;
+
+        // Claude opens a five-hour window on the first answer after the previous window ended, so a window whose
+        // reset passed is followed by the windows the logs opened since.
+        let (five_hour_start, five_hour_end) = match five_hour_reset {
+            Some(end) if end > now => (minus(end, FIVE_HOURS), Some(end)),
+            Some(passed) => {
+                let mut window_from = passed;
+                let mut window = None;
+                while let Some(opened) = records
+                    .0
+                    .iter()
+                    .map(|record| record.at)
+                    .filter(|at| *at >= window_from && *at <= now)
+                    .min()
+                {
+                    let closes = opened.checked_add(FIVE_HOURS).unwrap_or(now);
+                    if closes > now {
+                        window = Some((opened, Some(closes)));
+                        break;
+                    }
+                    window_from = closes;
+                }
+                window.unwrap_or((window_from, None))
+            }
+            None => (minus(now, FIVE_HOURS), None),
+        };
 
         for (start, end) in missing_weeks {
             let week_records: Vec<&TokenRecordEntity> = records
