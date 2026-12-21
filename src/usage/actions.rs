@@ -1,12 +1,12 @@
 use std::path::{Component, Path};
 
-use laravel::time::{SignedDuration, Timestamp};
+use laravel::time::{SignedDuration, Timestamp, tz};
 
 use crate::personal_work::PersonalWork;
 use crate::ticket::entities::TicketKey;
 use crate::usage::entities::{
-    ClaudeRateLimitEntity, TokenRecordEntity, UsageLimitEntity, UsageMeasurementEntity, UsageOverviewEntity,
-    UsageShareEntity, model_family, tally,
+    ClaudeRateLimitEntity, TokenRecordEntity, UsageDayEntity, UsageLimitEntity, UsageMeasurementEntity,
+    UsageOverviewEntity, UsageShareEntity, model_family, tally,
 };
 use crate::usage::policies::{
     UsageEstimateFactsObject, UsageEstimatePolicy, UsagePaceFactsObject, UsagePacePolicy, UsageReadingEnum,
@@ -20,6 +20,9 @@ use crate::worktree::entities::ProjectEntityCollection;
 
 const WEEK: SignedDuration = SignedDuration::from_hours(24 * 7);
 const FIVE_HOURS: SignedDuration = SignedDuration::from_hours(5);
+const QUARTER_HOUR: SignedDuration = SignedDuration::from_mins(15);
+/// The days before today that the day chart can compare with.
+const DAYS_COMPARED: usize = 7;
 /// How many finished weeks the usage page offers to look back on.
 const WEEKS_SHOWN: usize = 7;
 
@@ -81,10 +84,27 @@ impl ShowUsageAction {
                 .collect(),
             None => Vec::new(),
         };
+        // Today and the seven days before it, from local midnight to midnight.
+        let zone = tz::TimeZone::system();
+        let mut day_dates = vec![now.to_zoned_datetime(zone.clone()).date()];
+        for _ in 0..DAYS_COMPARED {
+            if let Some(Ok(earlier)) = day_dates.last().map(|date| date.yesterday()) {
+                day_dates.push(earlier);
+            }
+        }
+        let day_bounds: Vec<(Timestamp, Timestamp)> = day_dates
+            .iter()
+            .filter_map(|date| {
+                let start = date.to_zoned_datetime(zone.clone()).ok()?.timestamp();
+                let end = date.tomorrow().ok()?.to_zoned_datetime(zone.clone()).ok()?.timestamp();
+                Some((start, end))
+            })
+            .collect();
         let earliest = missing_weeks
             .last()
             .map_or(week_start, |(start, _)| *start)
-            .min(five_hour_from);
+            .min(five_hour_from)
+            .min(day_bounds.last().map_or(now, |(start, _)| *start));
         let records = token_log_repository.since(earliest).await?;
 
         // Claude opens a five-hour window on the first answer after the previous window ended, so a window whose
@@ -172,6 +192,23 @@ impl ShowUsageAction {
             now,
         );
         let current = summarise(&week_records, week_start, now, project_entities, personal_work);
+        let mut ordered: Vec<&TokenRecordEntity> = records.0.iter().collect();
+        ordered.sort_by_key(|record| record.at);
+        let days = day_bounds
+            .into_iter()
+            .map(|(start, end)| {
+                let day_records: Vec<&TokenRecordEntity> = ordered
+                    .iter()
+                    .copied()
+                    .filter(|record| record.at >= start && record.at < end)
+                    .collect();
+                UsageDayEntity {
+                    start,
+                    end,
+                    timeline: count_up(&day_records, start, end.min(now), QUARTER_HOUR),
+                }
+            })
+            .collect();
 
         Ok(UsageOverviewEntity {
             now,
@@ -185,6 +222,7 @@ impl ShowUsageAction {
                 )
             })),
             timeline: current.timeline,
+            days,
             measurement_count: measurements.len(),
             last_measured_at: latest.map(|measurement| measurement.taken_at),
             five_hour,
@@ -193,6 +231,27 @@ impl ShowUsageAction {
             weeks,
         })
     }
+}
+
+/// Counts the tokens of time-ordered answers up from `start`, one point per `step` until `until`.
+fn count_up(
+    ordered: &[&TokenRecordEntity],
+    start: Timestamp,
+    until: Timestamp,
+    step: SignedDuration,
+) -> Vec<(Timestamp, u64)> {
+    let mut timeline = vec![(start, 0)];
+    let mut running = 0;
+    let mut records_left = ordered.iter().peekable();
+    let mut moment = start;
+    while moment < until {
+        moment = moment.checked_add(step).unwrap_or(until).min(until);
+        while let Some(record) = records_left.next_if(|record| record.at <= moment) {
+            running += record.tokens;
+        }
+        timeline.push((moment, running));
+    }
+    timeline
 }
 
 /// Adds up the answers of one week: per project, ticket and model, the tokens counted up every hour and the
@@ -206,21 +265,7 @@ fn summarise(
 ) -> UsageWeekObject {
     let mut ordered = records.to_vec();
     ordered.sort_by_key(|record| record.at);
-
-    let mut timeline = vec![(start, 0)];
-    let mut running = 0;
-    let mut records_left = ordered.iter().peekable();
-    let mut step = start;
-    while step < until {
-        step = step
-            .checked_add(SignedDuration::from_hours(1))
-            .unwrap_or(until)
-            .min(until);
-        while let Some(record) = records_left.next_if(|record| record.at <= step) {
-            running += record.tokens;
-        }
-        timeline.push((step, running));
-    }
+    let timeline = count_up(&ordered, start, until, SignedDuration::from_hours(1));
 
     let (mut busiest_from, mut busiest_until, mut busiest_tokens) = (0, 0, 0);
     let (mut window_from, mut window_tokens) = (0, 0);
@@ -251,7 +296,7 @@ fn summarise(
     UsageWeekObject {
         start,
         end: until,
-        tokens: running,
+        tokens: timeline.last().map_or(0, |(_, tokens)| *tokens),
         final_percent: None,
         projects: projects_of(&ordered),
         tickets: tally(

@@ -14,7 +14,7 @@ export default function Index({ usage }: { usage: Usage }) {
                         <h1 className="font-serif text-3xl font-semibold">Verbruik</h1>
                         <p className="text-sm text-muted">
                             {usage.measuredLabel}
-                            {usage.confidenceLabel && usage.weekChart.limitY !== null && (
+                            {usage.confidenceLabel && usage.weekChart.limit !== null && (
                                 <>
                                     {' · '}
                                     <span className={usage.reliable ? 'text-green' : 'text-gold'}>
@@ -62,7 +62,7 @@ export default function Index({ usage }: { usage: Usage }) {
                     <UsageMeter meter={usage.week} />
                 </div>
 
-                <UsageWeekChart chart={usage.weekChart} />
+                <UsageWeekChart week={usage.weekChart} day={usage.dayChart} />
 
                 <div className="grid gap-3.5 lg:grid-cols-2">
                     <section className="flex flex-col gap-2 rounded-2xl bg-column p-4">

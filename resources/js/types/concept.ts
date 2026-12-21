@@ -292,22 +292,33 @@ export interface UsageChartPoint {
     y: number;
 }
 
-/** The week from reset to reset; mirrors `UsageWeekChartView`. */
+export interface UsageChartTokens {
+    x: number;
+    tokens: number;
+}
+
+/** An earlier week or day on the same time axis; mirrors `UsageCompareLineView`. */
+export interface UsageCompareLine {
+    key: string;
+    label: string;
+    points: UsageChartTokens[];
+}
+
+/** A week from reset to reset, or today from midnight; mirrors `UsageWeekChartView`. */
 export interface UsageWeekChart {
     title: string;
-    used: UsageChartPoint[];
-    previous: UsageChartPoint[];
-    previousLabel: string;
-    now: UsageChartPoint;
+    used: UsageChartTokens[];
+    now: UsageChartTokens;
     nowLabel: string;
-    limitY: number | null;
+    limit: number | null;
     limitLabel: string;
-    projection: UsageChartPoint | null;
+    projection: UsageChartTokens | null;
     projectionLabel: string;
     projectionOver: boolean;
     paceLabel: string;
     ahead: boolean;
     ticks: { x: number; label: string }[];
+    compare: UsageCompareLine[];
 }
 
 /** Everything the usage page shows; mirrors `UsageView`. */
@@ -334,6 +345,7 @@ export interface Usage {
     tickets: UsageShare[];
     models: UsageShare[];
     weekChart: UsageWeekChart;
+    dayChart: UsageWeekChart | null;
 }
 
 /** The two meters in the sidebar; mirrors `UsageSummaryView`. */
