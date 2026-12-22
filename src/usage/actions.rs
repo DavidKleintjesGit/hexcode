@@ -109,7 +109,8 @@ impl ShowUsageAction {
             .min(five_hour_from)
             .min(weighed_from)
             .min(day_bounds.last().map_or(now, |(start, _)| *start));
-        let records = token_log_repository.since(earliest).await?;
+        let mut records = token_log_repository.since(earliest).await?;
+        records.0.sort_by_key(|record| record.at);
         let mut openings = token_log_repository
             .openings_since(minus(now, SignedDuration::from_hours(24 * 14)))
             .await?
@@ -214,11 +215,9 @@ impl ShowUsageAction {
             weeks = weeks
                 .iter()
                 .filter_map(|week| {
-                    let week_records: Vec<&TokenRecordEntity> = records
-                        .0
-                        .iter()
-                        .filter(|record| record.at >= week.start && record.at < week.end)
-                        .collect();
+                    let from = records.0.partition_point(|record| record.at < week.start);
+                    let until = records.0.partition_point(|record| record.at < week.end);
+                    let week_records: Vec<&TokenRecordEntity> = records.0[from..until].iter().collect();
                     (!week_records.is_empty()).then(|| {
                         let summary = summarise(
                             &week_records,

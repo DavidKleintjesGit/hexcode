@@ -144,6 +144,33 @@ struct LogCacheCreation {
 #[async_trait]
 impl TokenLogRepository for ClaudeTokenLogRepository {
     async fn since(&self, since: Timestamp) -> laravel::Result<TokenRecordEntityCollection> {
+        self.read_changed_logs(since).await?;
+        let parsed = self.parsed.lock().await;
+        let records: Vec<TokenRecordEntity> = parsed
+            .values()
+            .flat_map(|parsed_log| parsed_log.answers.values())
+            .filter(|record| record.at >= since)
+            .cloned()
+            .collect();
+        Ok(TokenRecordEntityCollection(records))
+    }
+
+    async fn openings_since(&self, since: Timestamp) -> laravel::Result<SessionOpeningEntityCollection> {
+        self.read_changed_logs(since).await?;
+        let parsed = self.parsed.lock().await;
+        Ok(SessionOpeningEntityCollection(
+            parsed
+                .values()
+                .filter_map(|parsed_log| parsed_log.opening.clone())
+                .filter(|opening| opening.at >= since)
+                .collect(),
+        ))
+    }
+}
+
+impl ClaudeTokenLogRepository {
+    /// Reads what was added to every log changed since `since`.
+    async fn read_changed_logs(&self, since: Timestamp) -> laravel::Result<()> {
         let since_time =
             SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(since.as_second()).unwrap_or(0));
         let mut log_paths = Vec::new();
@@ -162,27 +189,7 @@ impl TokenLogRepository for ClaudeTokenLogRepository {
         tokio::spawn(read_new_lines(self.parsed.clone(), log_paths, since_time))
             .await
             .map_err(|error| laravel::Error::msg(error.to_string()))??;
-
-        let parsed = self.parsed.lock().await;
-        let records: Vec<TokenRecordEntity> = parsed
-            .values()
-            .flat_map(|parsed_log| parsed_log.answers.values())
-            .filter(|record| record.at >= since)
-            .cloned()
-            .collect();
-        Ok(TokenRecordEntityCollection(records))
-    }
-
-    async fn openings_since(&self, since: Timestamp) -> laravel::Result<SessionOpeningEntityCollection> {
-        self.since(since).await?;
-        let parsed = self.parsed.lock().await;
-        Ok(SessionOpeningEntityCollection(
-            parsed
-                .values()
-                .filter_map(|parsed_log| parsed_log.opening.clone())
-                .filter(|opening| opening.at >= since)
-                .collect(),
-        ))
+        Ok(())
     }
 }
 

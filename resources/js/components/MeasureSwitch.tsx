@@ -22,7 +22,14 @@ export default function MeasureSwitch({ measure }: { measure: UsageMeasure }) {
         const stored = localStorage.getItem(STORAGE_KEY);
         if (stored === 'gewicht' && measure === 'aantal' && !window.location.search.includes('maat=')) {
             router.visit(withMeasure(window.location.href, 'gewicht'), { replace: true, preserveScroll: true });
+            return;
         }
+        // Loads the page in the other measure ahead, so switching shows it at once.
+        router.prefetch(
+            withMeasure(window.location.href, measure === 'aantal' ? 'gewicht' : 'aantal'),
+            { preserveScroll: true },
+            { cacheFor: '5m' },
+        );
     }, [measure]);
 
     const choose = (chosen: UsageMeasure) => {
