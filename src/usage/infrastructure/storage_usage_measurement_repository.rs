@@ -77,6 +77,13 @@ impl UsageMeasurementRepository for StorageUsageMeasurementRepository {
     async fn create(&self, usage_count_object: UsageCountObject) -> laravel::Result<UsageMeasurementEntity> {
         let _writing = self.writing.lock().await;
         let mut records = records().await?;
+        // A measurement is known by its moment: two requests that took the same report store it once.
+        if let Some(known) = records
+            .iter()
+            .find(|record| record.taken_at == usage_count_object.taken_at)
+        {
+            return Ok(to_entity(known.clone()));
+        }
         let record = UsageMeasurementRecord {
             taken_at: usage_count_object.taken_at,
             week_percent: usage_count_object.week_percent,

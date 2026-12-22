@@ -37,8 +37,8 @@ export default function UsageLimitHistory({ history }: { history: History }) {
                 </div>
             </div>
             <div className="grid gap-6 lg:grid-cols-[minmax(0,8fr)_minmax(0,9fr)]">
-                <Strip title="Per week" strip={history.weeks} weighed={weighed} />
-                <Strip title="Per 5 uur" strip={history.fiveHours} weighed={weighed} onlyCurrentValue />
+                <Strip title="Per week" strip={history.weeks} weighed={weighed} slots={8} />
+                <Strip title="Per 5 uur" strip={history.fiveHours} weighed={weighed} slots={12} onlyCurrentValue />
             </div>
             <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted">
                 <span className="flex items-center gap-1.5">
@@ -62,11 +62,13 @@ function Strip({
     title,
     strip,
     weighed,
+    slots,
     onlyCurrentValue = false,
 }: {
     title: string;
     strip: UsageReleaseStrip;
     weighed: boolean;
+    slots: number;
     onlyCurrentValue?: boolean;
 }) {
     return (
@@ -81,6 +83,9 @@ function Strip({
                 <p className="text-xs text-muted">Nog geen meting</p>
             ) : (
                 <div className="flex items-end gap-1.5">
+                    {Array.from({ length: Math.max(slots - strip.bars.length, 0) }, (_, index) => (
+                        <div key={`empty-${index}`} className="min-w-0 flex-1" />
+                    ))}
                     {strip.bars.map((bar) => {
                         const value = weighed ? bar.weighed : bar.counted;
                         const other = weighed ? bar.counted : bar.weighed;

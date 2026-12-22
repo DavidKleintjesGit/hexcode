@@ -269,21 +269,28 @@ pub struct UsageLimitChangeDecisionObject {
 }
 
 /// Calls a limit changed when the last two measured windows differ by more than both their margins together,
-/// with room for the weighing of tokens, which is itself an estimate.
+/// with room for the weighing of tokens, which is itself an estimate; with fewer than three measured windows one
+/// odd measurement would decide it.
 pub struct UsageLimitChangePolicy;
 
 impl UsageLimitChangePolicy {
     /// The share two windows may differ by on top of their margins.
     const WEIGHING_ROOM: f64 = 0.05;
+    const FEWEST_MEASURED: usize = 3;
 
     pub fn decide(&self, facts: UsageLimitChangeFactsObject) -> UsageLimitChangeDecisionObject {
-        let mut measured = facts
+        let measured: Vec<(usize, UsageReleaseObject)> = facts
             .releases
             .iter()
             .enumerate()
             .rev()
-            .filter_map(|(index, release)| release.map(|release| (index, release)));
-        let (Some((_, last)), Some((index, earlier))) = (measured.next(), measured.next()) else {
+            .filter_map(|(index, release)| release.map(|release| (index, release)))
+            .collect();
+        let (Some(&(_, last)), Some(&(index, earlier)), true) = (
+            measured.first(),
+            measured.get(1),
+            measured.len() >= Self::FEWEST_MEASURED,
+        ) else {
             return UsageLimitChangeDecisionObject {
                 change: UsageLimitChangeEnum::Unmeasured,
                 difference: 0.0,
@@ -316,9 +323,9 @@ mod tests {
     }
 
     #[test]
-    fn usage_limit_change_policy_is_unmeasured_with_one_window() {
+    fn usage_limit_change_policy_is_unmeasured_with_two_windows() {
         let decision = UsageLimitChangePolicy.decide(UsageLimitChangeFactsObject {
-            releases: vec![None, release(100)],
+            releases: vec![release(100), None, release(200)],
         });
 
         assert_eq!(decision.change, UsageLimitChangeEnum::Unmeasured);
@@ -327,7 +334,7 @@ mod tests {
     #[test]
     fn usage_limit_change_policy_is_same_within_the_margins() {
         let decision = UsageLimitChangePolicy.decide(UsageLimitChangeFactsObject {
-            releases: vec![release(100), release(104)],
+            releases: vec![release(100), release(100), release(104)],
         });
 
         assert_eq!(decision.change, UsageLimitChangeEnum::Same);
@@ -336,17 +343,17 @@ mod tests {
     #[test]
     fn usage_limit_change_policy_is_raised_beyond_the_margins() {
         let decision = UsageLimitChangePolicy.decide(UsageLimitChangeFactsObject {
-            releases: vec![release(100), None, release(120)],
+            releases: vec![release(100), release(100), None, release(120)],
         });
 
         assert_eq!(decision.change, UsageLimitChangeEnum::Raised);
-        assert_eq!(decision.compared_with, Some(0));
+        assert_eq!(decision.compared_with, Some(1));
     }
 
     #[test]
     fn usage_limit_change_policy_is_lowered_beyond_the_margins() {
         let decision = UsageLimitChangePolicy.decide(UsageLimitChangeFactsObject {
-            releases: vec![release(100), release(80)],
+            releases: vec![release(100), release(100), release(80)],
         });
 
         assert_eq!(decision.change, UsageLimitChangeEnum::Lowered);

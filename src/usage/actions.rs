@@ -1,4 +1,6 @@
-use std::path::{Component, Path};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Component, Path, PathBuf};
 
 use laravel::time::{SignedDuration, Timestamp, tz};
 
@@ -52,6 +54,7 @@ impl ShowUsageAction {
     ) -> laravel::Result<UsageOverviewEntity> {
         let now = self.now;
         let measure = self.measure;
+        let project_folders = ProjectFolders::new(project_entities, personal_work);
         TakeClaudeRateLimitAction { now }
             .handle(
                 claude_rate_limit_repository,
@@ -151,7 +154,7 @@ impl ShowUsageAction {
                 &week_records,
                 start,
                 end,
-                project_entities,
+                &project_folders,
                 personal_work,
                 UsageMeasureEnum::Count,
             );
@@ -185,7 +188,7 @@ impl ShowUsageAction {
                             &week_records,
                             week.start,
                             week.end,
-                            project_entities,
+                            &project_folders,
                             personal_work,
                             measure,
                         );
@@ -283,7 +286,7 @@ impl ShowUsageAction {
                     })
                     .collect()
             });
-        let current = summarise(&week_records, week_start, now, project_entities, personal_work, measure);
+        let current = summarise(&week_records, week_start, now, &project_folders, personal_work, measure);
         let mut ordered: Vec<&TokenRecordEntity> = records.0.iter().collect();
         ordered.sort_by_key(|record| record.at);
         let days = day_bounds
@@ -312,7 +315,7 @@ impl ShowUsageAction {
             models: current.models,
             five_hour_projects: tally(five_hour_records.iter().map(|record| {
                 (
-                    project_of(&record.folder, project_entities, personal_work),
+                    project_folders.project_of(&record.folder),
                     record.tokens(),
                     record.cost(),
                 )
@@ -432,7 +435,7 @@ fn summarise(
     records: &[&TokenRecordEntity],
     start: Timestamp,
     until: Timestamp,
-    project_entities: &ProjectEntityCollection,
+    project_folders: &ProjectFolders,
     personal_work: &PersonalWork,
     measure: UsageMeasureEnum,
 ) -> UsageWeekObject {
@@ -460,7 +463,7 @@ fn summarise(
     let projects_of = |records: &[&TokenRecordEntity]| -> Vec<UsageShareEntity> {
         tally(records.iter().map(|record| {
             (
-                project_of(&record.folder, project_entities, personal_work),
+                project_folders.project_of(&record.folder),
                 record.tokens(),
                 record.cost(),
             )
@@ -686,23 +689,34 @@ fn limit_history(
             })
             .collect()
     });
-    let mut window_ends: Vec<Timestamp> = Vec::new();
-    for measurement in measurements {
-        let end = measurement.five_hour_resets_at;
-        if !window_ends
-            .iter()
-            .any(|known| known.duration_since(end).abs() < SignedDuration::from_hours(1))
-        {
-            window_ends.push(end);
+    // Claude opens a five-hour window on the first answer after the previous one closed; a measured window takes
+    // the reset Claude reported, which falls on the hour.
+    let mut windows: Vec<(Timestamp, Timestamp)> = Vec::new();
+    for record in &records.0 {
+        if windows.last().is_none_or(|(_, end)| record.at >= *end) {
+            windows.push((record.at, record.at.checked_add(FIVE_HOURS).unwrap_or(record.at)));
         }
     }
-    window_ends.sort();
-    let mut five_hours: Vec<UsageReleaseEntity> = window_ends
+    windows.drain(..windows.len().saturating_sub(FIVE_HOURS_SHOWN));
+    let five_hours: Vec<UsageReleaseEntity> = windows
         .iter()
-        .map(|end| release(minus(*end, FIVE_HOURS), *end, &five_hour_reading))
-        .filter(|release| release.tokens.is_some())
+        .map(|(start, end)| {
+            let reported_end = measurements
+                .iter()
+                .map(|measurement| measurement.five_hour_resets_at)
+                .find(|resets_at| resets_at.duration_since(*end).abs() < SignedDuration::from_hours(1))
+                .unwrap_or(*end);
+            let measured = release(minus(reported_end, FIVE_HOURS), reported_end, &five_hour_reading);
+            if measured.tokens.is_some() {
+                measured
+            } else {
+                UsageReleaseEntity {
+                    start: *start,
+                    ..measured
+                }
+            }
+        })
         .collect();
-    five_hours.drain(..five_hours.len().saturating_sub(FIVE_HOURS_SHOWN));
     let changes = |releases: &[UsageReleaseEntity]| {
         UsageLimitChangePolicy.decide(UsageLimitChangeFactsObject {
             releases: releases
@@ -755,38 +769,69 @@ fn limit(
 }
 
 /// The project a session folder belongs to: a known project or own project whose folder holds it, else its last
-/// folder name before a working-copy folder.
-fn project_of(folder: &Path, project_entities: &ProjectEntityCollection, personal_work: &PersonalWork) -> String {
-    let known = project_entities
-        .0
-        .iter()
-        .map(|project| (project.name.as_str(), project.path.as_path()))
-        .chain(
-            personal_work
-                .projects
-                .iter()
-                .map(|project| (project.name.as_str(), project.folder.as_path())),
-        )
-        .filter(|(_, path)| starts_with_ignoring_case(folder, path))
-        .max_by_key(|(_, path)| path.components().count());
-    if let Some((name, _)) = known {
-        return name.to_owned();
-    }
-    folder
-        .components()
-        .filter_map(|component| match component {
-            Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
-            _ => None,
-        })
-        .take_while(|part| !part.starts_with('.'))
-        .last()
-        .unwrap_or_else(|| "Zonder project".to_owned())
+/// folder name before a working-copy folder. Each folder is looked up once.
+struct ProjectFolders {
+    /// The name and lower-case folder of every project, ending in a separator, deepest first.
+    roots: Vec<(String, String)>,
+    found: RefCell<HashMap<PathBuf, String>>,
 }
 
-fn starts_with_ignoring_case(folder: &Path, root: &Path) -> bool {
-    let folder = folder.to_string_lossy().to_lowercase().replace('/', "\\");
-    let root = root.to_string_lossy().to_lowercase().replace('/', "\\");
-    !root.is_empty() && (folder == root || folder.starts_with(&format!("{}\\", root.trim_end_matches('\\'))))
+impl ProjectFolders {
+    fn new(project_entities: &ProjectEntityCollection, personal_work: &PersonalWork) -> Self {
+        let mut roots: Vec<(String, String)> = project_entities
+            .0
+            .iter()
+            .map(|project| (project.name.as_str(), project.path.as_path()))
+            .chain(
+                personal_work
+                    .projects
+                    .iter()
+                    .map(|project| (project.name.as_str(), project.folder.as_path())),
+            )
+            .filter_map(|(name, path)| {
+                let root = comparable(path);
+                let root = root.trim_end_matches('\\');
+                (!root.is_empty()).then(|| (name.to_owned(), format!("{root}\\")))
+            })
+            .collect();
+        roots.sort_by_key(|(_, root)| std::cmp::Reverse(root.matches('\\').count()));
+        Self {
+            roots,
+            found: RefCell::new(HashMap::new()),
+        }
+    }
+
+    fn project_of(&self, folder: &Path) -> String {
+        if let Some(project) = self.found.borrow().get(folder) {
+            return project.clone();
+        }
+        let inside = format!("{}\\", comparable(folder).trim_end_matches('\\'));
+        let project = self
+            .roots
+            .iter()
+            .find(|(_, root)| inside.starts_with(root.as_str()))
+            .map_or_else(
+                || {
+                    folder
+                        .components()
+                        .filter_map(|component| match component {
+                            Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+                            _ => None,
+                        })
+                        .take_while(|part| !part.starts_with('.'))
+                        .last()
+                        .unwrap_or_else(|| "Zonder project".to_owned())
+                },
+                |(name, _)| name.clone(),
+            );
+        self.found.borrow_mut().insert(folder.to_path_buf(), project.clone());
+        project
+    }
+}
+
+/// A path in lower case with backslashes, to compare folders as Windows does.
+fn comparable(path: &Path) -> String {
+    path.to_string_lossy().to_lowercase().replace('/', "\\")
 }
 
 /// The ticket or own task an answer was given for, read off the session's branch.
