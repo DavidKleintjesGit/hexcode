@@ -121,10 +121,10 @@ export default function Index({ usage }: { usage: Usage }) {
                                 {usage.servers.map((server) => (
                                     <li
                                         key={server.name}
-                                        className="grid grid-cols-[minmax(0,1fr)_72px_120px] items-center gap-2.5 border-b border-line px-1 py-1.5 text-[13px] last:border-b-0"
+                                        className="grid grid-cols-[minmax(0,1fr)_96px_128px] items-center gap-2.5 border-b border-line px-1 py-1.5 text-[13px] last:border-b-0"
                                     >
                                         <span className="truncate">{server.name}</span>
-                                        <span className="text-right font-mono text-xs text-muted">
+                                        <span className="text-right font-mono text-xs whitespace-nowrap text-muted">
                                             {server.sizeLabel}
                                         </span>
                                         <span
