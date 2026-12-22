@@ -2,7 +2,7 @@ use laravel::prelude::*;
 
 use crate::personal_work::PersonalWorkStore;
 use crate::usage::actions::ShowUsageAction;
-use crate::usage::entities::UsageSummaryView;
+use crate::usage::entities::{UsageMeasureEnum, UsageSummaryView};
 use crate::usage::repositories::{
     ClaudeRateLimitRepository, TokenLogRepository, UsageMeasurementRepository, UsageWeekRepository,
 };
@@ -20,6 +20,7 @@ pub async fn index(
     let usage_overview_entity = ShowUsageAction {
         now: laravel::now().timestamp(),
         weeks_back: 0,
+        measure: UsageMeasureEnum::Count,
     }
     .handle(
         &*claude_rate_limit_repository,

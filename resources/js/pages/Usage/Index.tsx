@@ -1,9 +1,10 @@
 import { Link } from '@inertiajs/react';
 
+import MeasureSwitch, { withMeasure } from '@/components/MeasureSwitch';
 import UsageMeter, { shareColours } from '@/components/UsageMeter';
 import UsageWeekChart from '@/components/UsageWeekChart';
 import AppLayout from '@/layouts/AppLayout';
-import type { Usage, UsageShare } from '@/types/concept';
+import type { Usage, UsageMeasure, UsageShare } from '@/types/concept';
 
 export default function Index({ usage }: { usage: Usage }) {
     return (
@@ -24,37 +25,40 @@ export default function Index({ usage }: { usage: Usage }) {
                             )}
                         </p>
                     </div>
-                    <nav className="ml-auto flex flex-col items-stretch gap-2" aria-label="Week kiezen">
-                        <div className="flex h-10 items-center rounded-[10px] border border-line bg-panel text-sm">
-                            <WeekLink weeksBack={usage.older} label="Vorige week">
-                                ‹
-                            </WeekLink>
-                            <span className="flex-1 px-2 text-center font-medium whitespace-nowrap">
-                                {usage.weekLabel}
-                            </span>
-                            <WeekLink weeksBack={usage.newer} label="Volgende week">
-                                ›
-                            </WeekLink>
-                        </div>
-                        {usage.strip.length > 1 && (
-                            <div className="flex h-9 items-end gap-1">
-                                {usage.strip.map((bar) => (
-                                    <Link
-                                        key={bar.weeksBack}
-                                        href={weekHref(bar.weeksBack)}
-                                        preserveScroll
-                                        title={`${bar.label} · ${bar.tokensLabel}`}
-                                        className="flex h-full flex-1 items-end"
-                                    >
-                                        <i
-                                            className={`block w-full rounded-t-[3px] ${bar.chosen ? 'bg-gold' : 'bg-line hover:bg-muted'}`}
-                                            style={{ height: `${bar.height}%` }}
-                                        />
-                                    </Link>
-                                ))}
+                    <div className="ml-auto flex flex-wrap items-start gap-3">
+                        <MeasureSwitch measure={usage.measure} />
+                        <nav className="flex flex-col items-stretch gap-2" aria-label="Week kiezen">
+                            <div className="flex h-10 items-center rounded-[10px] border border-line bg-panel text-sm">
+                                <WeekLink weeksBack={usage.older} measure={usage.measure} label="Vorige week">
+                                    ‹
+                                </WeekLink>
+                                <span className="flex-1 px-2 text-center font-medium whitespace-nowrap">
+                                    {usage.weekLabel}
+                                </span>
+                                <WeekLink weeksBack={usage.newer} measure={usage.measure} label="Volgende week">
+                                    ›
+                                </WeekLink>
                             </div>
-                        )}
-                    </nav>
+                            {usage.strip.length > 1 && (
+                                <div className="flex h-9 items-end gap-1">
+                                    {usage.strip.map((bar) => (
+                                        <Link
+                                            key={bar.weeksBack}
+                                            href={weekHref(bar.weeksBack, usage.measure)}
+                                            preserveScroll
+                                            title={`${bar.label} · ${bar.tokensLabel}`}
+                                            className="flex h-full flex-1 items-end"
+                                        >
+                                            <i
+                                                className={`block w-full rounded-t-[3px] ${bar.chosen ? 'bg-gold' : 'bg-line hover:bg-muted'}`}
+                                                style={{ height: `${bar.height}%` }}
+                                            />
+                                        </Link>
+                                    ))}
+                                </div>
+                            )}
+                        </nav>
+                    </div>
                 </header>
 
                 <div className="grid gap-3.5 lg:grid-cols-2">
@@ -62,7 +66,7 @@ export default function Index({ usage }: { usage: Usage }) {
                     <UsageMeter meter={usage.week} />
                 </div>
 
-                <UsageWeekChart week={usage.weekChart} day={usage.dayChart} />
+                <UsageWeekChart week={usage.weekChart} day={usage.dayChart} measure={usage.measure} />
 
                 <div className="grid gap-3.5 lg:grid-cols-2">
                     <section className="flex flex-col gap-2 rounded-2xl bg-column p-4">
@@ -86,16 +90,18 @@ export default function Index({ usage }: { usage: Usage }) {
     );
 }
 
-function weekHref(weeksBack: number) {
-    return weeksBack === 0 ? '/verbruik' : `/verbruik?week=${weeksBack}`;
+function weekHref(weeksBack: number, measure: UsageMeasure) {
+    return withMeasure(weeksBack === 0 ? '/verbruik' : `/verbruik?week=${weeksBack}`, measure);
 }
 
 function WeekLink({
     weeksBack,
+    measure,
     label,
     children,
 }: {
     weeksBack: number | null;
+    measure: UsageMeasure;
     label: string;
     children: React.ReactNode;
 }) {
@@ -108,7 +114,7 @@ function WeekLink({
     }
     return (
         <Link
-            href={weekHref(weeksBack)}
+            href={weekHref(weeksBack, measure)}
             preserveScroll
             aria-label={label}
             className="flex h-full w-9 items-center justify-center text-lg text-muted hover:text-ink"

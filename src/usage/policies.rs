@@ -1,5 +1,7 @@
 use laravel::time::{SignedDuration, Timestamp};
 
+use crate::session::entities::SessionTokenKindsEntity;
+
 /// How far a total estimated from measurements can be trusted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UsageConfidenceEnum {
@@ -352,5 +354,60 @@ mod tests {
         };
 
         assert_eq!(UsageReadingPolicy.decide(facts), UsageReadingEnum::Known);
+    }
+}
+
+/// The tokens of one answer and the model that gave it.
+pub struct TokenPriceFactsObject<'a> {
+    pub model: &'a str,
+    pub kinds: SessionTokenKindsEntity,
+}
+
+/// What an answer would cost on the Claude API.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TokenPriceDecisionObject {
+    /// The cost in millionths of a dollar.
+    pub cost: u64,
+}
+
+/// Prices an answer by the Claude API price list: input, output and cache reads per model, a cache write at
+/// 1.25 times the input price when kept five minutes and twice the input price when kept an hour.
+pub struct TokenPricePolicy;
+
+impl TokenPricePolicy {
+    pub fn decide(&self, facts: TokenPriceFactsObject<'_>) -> TokenPriceDecisionObject {
+        let model = facts.model;
+        // Dollars per million tokens: input, output, cache read.
+        let (input, output, cache_read) = if model.contains("fable-5-2") || model.contains("mythos-5-2") {
+            (8.0, 40.0, 0.2)
+        } else if model.contains("fable") || model.contains("mythos") {
+            (10.0, 50.0, 1.0)
+        } else if model.contains("opus-5-5") {
+            (4.0, 20.0, 0.2)
+        } else if model.contains("opus") {
+            (5.0, 25.0, 0.5)
+        } else if model.contains("sonnet-5-5") {
+            (2.0, 10.0, 0.1)
+        } else if model.contains("sonnet-5") {
+            (2.0, 10.0, 0.2)
+        } else if model.contains("sonnet") {
+            (3.0, 15.0, 0.3)
+        } else if model.contains("haiku-5-5") {
+            (0.1, 0.5, 0.01)
+        } else if model.contains("haiku") {
+            (1.0, 5.0, 0.1)
+        } else {
+            (0.0, 0.0, 0.0)
+        };
+        let kinds = facts.kinds;
+        let write_5m = kinds.cache_write.saturating_sub(kinds.cache_write_1h);
+        let cost = kinds.input as f64 * input
+            + kinds.output as f64 * output
+            + kinds.cache_read as f64 * cache_read
+            + write_5m as f64 * input * 1.25
+            + kinds.cache_write_1h as f64 * input * 2.0;
+        TokenPriceDecisionObject {
+            cost: cost.round() as u64,
+        }
     }
 }

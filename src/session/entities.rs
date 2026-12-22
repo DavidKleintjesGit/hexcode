@@ -71,6 +71,8 @@ pub struct SessionTokenKindsEntity {
     pub input: u64,
     pub output: u64,
     pub cache_write: u64,
+    /// The part of `cache_write` kept in the cache for an hour; the rest is kept for five minutes.
+    pub cache_write_1h: u64,
     pub cache_read: u64,
 }
 
@@ -79,6 +81,7 @@ impl SessionTokenKindsEntity {
         self.input += other.input;
         self.output += other.output;
         self.cache_write += other.cache_write;
+        self.cache_write_1h += other.cache_write_1h;
         self.cache_read += other.cache_read;
     }
 
@@ -105,9 +108,10 @@ pub struct SessionStepEntity {
 }
 
 /// One answer of a sub-agent of a session.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct SessionAgentStepEntity {
     pub at: Option<Timestamp>,
+    pub model: String,
     pub kinds: SessionTokenKindsEntity,
 }
 
@@ -193,7 +197,7 @@ impl SessionLogEntity {
                 .agent_steps
                 .iter()
                 .filter(|agent_step| agent_step.at.is_some_and(|at| at >= start && at <= end))
-                .copied()
+                .cloned()
                 .collect(),
             base: self.base,
         }

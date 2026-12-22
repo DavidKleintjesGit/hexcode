@@ -7,8 +7,9 @@ use crate::session::entities::SessionEntity;
 use crate::session::repositories::SessionRepository;
 use crate::ticket::entities::TicketKey;
 use crate::usage::entities::{
-    ClaudeRateLimitEntity, TokenRecordEntity, UsageDayEntity, UsageLimitEntity, UsageMeasurementEntity,
-    UsageOverviewEntity, UsageRangeEntity, UsageShareEntity, model_family, tally,
+    ClaudeRateLimitEntity, TokenRecordEntity, TokenRecordEntityCollection, UsageDayEntity, UsageLimitEntity,
+    UsageMeasureEnum, UsageMeasurementEntity, UsageOverviewEntity, UsageRangeEntity, UsageShareEntity, UsageWeekEntity,
+    model_family, tally,
 };
 use crate::usage::policies::{
     UsageEstimateFactsObject, UsageEstimatePolicy, UsagePaceFactsObject, UsagePacePolicy, UsageReadingEnum,
@@ -32,6 +33,7 @@ pub struct ShowUsageAction {
     pub now: Timestamp,
     /// How many weeks back the chosen week lies; `0` is the running week.
     pub weeks_back: usize,
+    pub measure: UsageMeasureEnum,
 }
 
 impl ShowUsageAction {
@@ -48,6 +50,7 @@ impl ShowUsageAction {
         personal_work: &PersonalWork,
     ) -> laravel::Result<UsageOverviewEntity> {
         let now = self.now;
+        let measure = self.measure;
         TakeClaudeRateLimitAction { now }
             .handle(
                 claude_rate_limit_repository,
@@ -95,10 +98,16 @@ impl ShowUsageAction {
                 Some((start, end))
             })
             .collect();
+        // Weighed weeks are counted from the logs, which hold the price of every answer.
+        let weighed_from = match measure {
+            UsageMeasureEnum::Weight => minus(week_start, WEEK * WEEKS_SHOWN as i32),
+            UsageMeasureEnum::Count => week_start,
+        };
         let earliest = missing_weeks
             .last()
             .map_or(week_start, |(start, _)| *start)
             .min(five_hour_from)
+            .min(weighed_from)
             .min(day_bounds.last().map_or(now, |(start, _)| *start));
         let records = token_log_repository.since(earliest).await?;
 
@@ -137,7 +146,14 @@ impl ShowUsageAction {
             if week_records.is_empty() {
                 continue;
             }
-            let summary = summarise(&week_records, start, end, project_entities, personal_work);
+            let summary = summarise(
+                &week_records,
+                start,
+                end,
+                project_entities,
+                personal_work,
+                UsageMeasureEnum::Count,
+            );
             let final_percent = measurements
                 .iter()
                 .rev()
@@ -156,6 +172,41 @@ impl ShowUsageAction {
         }
         weeks.sort_by_key(|week| std::cmp::Reverse(week.end));
         weeks.retain(|week| week.end <= week_start);
+        if measure == UsageMeasureEnum::Weight {
+            weeks = weeks
+                .iter()
+                .filter_map(|week| {
+                    let week_records: Vec<&TokenRecordEntity> = records
+                        .0
+                        .iter()
+                        .filter(|record| record.at >= week.start && record.at < week.end)
+                        .collect();
+                    (!week_records.is_empty()).then(|| {
+                        let summary = summarise(
+                            &week_records,
+                            week.start,
+                            week.end,
+                            project_entities,
+                            personal_work,
+                            measure,
+                        );
+                        UsageWeekEntity {
+                            start: summary.start,
+                            end: summary.end,
+                            tokens: summary.tokens,
+                            final_percent: week.final_percent,
+                            projects: summary.projects,
+                            tickets: summary.tickets,
+                            models: summary.models,
+                            busiest_start: summary.busiest_start,
+                            busiest_tokens: summary.busiest_tokens,
+                            busiest_projects: summary.busiest_projects,
+                            timeline: summary.timeline,
+                        }
+                    })
+                })
+                .collect();
+        }
 
         let week_records: Vec<&TokenRecordEntity> = records
             .0
@@ -168,25 +219,71 @@ impl ShowUsageAction {
             .filter(|record| record.at >= five_hour_start && record.at <= now)
             .collect();
 
-        let week = limit(
+        let week_samples = weighed_samples(&measurements, &records, earliest, WEEK, |measurement| {
+            (measurement.week_resets_at, measurement.week_percent)
+        });
+        let five_hour_samples = weighed_samples(&measurements, &records, earliest, FIVE_HOURS, |measurement| {
+            (measurement.five_hour_resets_at, measurement.five_hour_percent)
+        });
+        let counted_samples = |sample: fn(&UsageMeasurementEntity) -> (u64, f64)| -> Vec<UsageSampleObject> {
+            measurements
+                .iter()
+                .map(|measurement| {
+                    let (tokens, percent) = sample(measurement);
+                    UsageSampleObject { tokens, percent }
+                })
+                .collect()
+        };
+        let week_count = limit(
             "Week",
             week_start,
             week_end,
-            records.total_between(week_start, now),
-            &measurements,
-            |measurement| (measurement.week_tokens, measurement.week_percent),
+            records.total_between(week_start, now, UsageMeasureEnum::Count),
+            counted_samples(|measurement| (measurement.week_tokens, measurement.week_percent)),
             now,
         );
-        let five_hour = limit(
+        let week_weight = limit(
+            "Week",
+            week_start,
+            week_end,
+            records.total_between(week_start, now, UsageMeasureEnum::Weight),
+            week_samples,
+            now,
+        );
+        let five_hour_count = limit(
             "5 uur",
             five_hour_start,
             five_hour_end,
-            records.total_between(five_hour_start, now),
-            &measurements,
-            |measurement| (measurement.five_hour_tokens, measurement.five_hour_percent),
+            records.total_between(five_hour_start, now, UsageMeasureEnum::Count),
+            counted_samples(|measurement| (measurement.five_hour_tokens, measurement.five_hour_percent)),
             now,
         );
-        let current = summarise(&week_records, week_start, now, project_entities, personal_work);
+        let five_hour_weight = limit(
+            "5 uur",
+            five_hour_start,
+            five_hour_end,
+            records.total_between(five_hour_start, now, UsageMeasureEnum::Weight),
+            five_hour_samples,
+            now,
+        );
+        // How many tokens the weight left this week buys, were every answer of this week given by one model.
+        let reach = week_weight
+            .estimate
+            .total
+            .filter(|_| week_end.is_some())
+            .map(|total| total.saturating_sub(week_weight.used))
+            .map_or_else(Vec::new, |weight_left| {
+                [("Sonnet", "claude-sonnet-5-5"), ("Opus", "claude-opus-5-5")]
+                    .into_iter()
+                    .map(|(family, model)| {
+                        let tokens: u64 = week_records.iter().map(|record| record.tokens()).sum();
+                        let weight: u64 = week_records.iter().map(|record| record.cost_as(model)).sum();
+                        let reached = (weight_left as f64 * tokens as f64 / weight.max(1) as f64) as u64;
+                        (family.to_owned(), reached)
+                    })
+                    .collect()
+            });
+        let current = summarise(&week_records, week_start, now, project_entities, personal_work, measure);
         let mut ordered: Vec<&TokenRecordEntity> = records.0.iter().collect();
         ordered.sort_by_key(|record| record.at);
         let days = day_bounds
@@ -200,7 +297,7 @@ impl ShowUsageAction {
                 UsageDayEntity {
                     start,
                     end,
-                    timeline: count_up(&day_records, start, end.min(now), QUARTER_HOUR),
+                    timeline: count_up(&day_records, start, end.min(now), QUARTER_HOUR, measure),
                 }
             })
             .collect();
@@ -213,15 +310,19 @@ impl ShowUsageAction {
             five_hour_projects: tally(five_hour_records.iter().map(|record| {
                 (
                     project_of(&record.folder, project_entities, personal_work),
-                    record.tokens,
+                    record.amount(measure),
                 )
             })),
             timeline: current.timeline,
             days,
             measurement_count: measurements.len(),
             last_measured_at: latest.map(|measurement| measurement.taken_at),
-            five_hour,
-            week,
+            measure,
+            reach,
+            five_hour_count,
+            five_hour_weight,
+            week_count,
+            week_weight,
             chosen_week: self.weeks_back.checked_sub(1).filter(|index| *index < weeks.len()),
             weeks,
         })
@@ -232,6 +333,7 @@ impl ShowUsageAction {
 pub struct ShowRangeSessionsAction {
     pub start: Timestamp,
     pub end: Timestamp,
+    pub measure: UsageMeasureEnum,
 }
 
 impl ShowRangeSessionsAction {
@@ -260,7 +362,7 @@ impl ShowRangeSessionsAction {
                         .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
                     (0, folder)
                 });
-            entry.0 += record.tokens;
+            entry.0 += record.amount(self.measure);
         }
         let mut open = sessions.0;
         let mut found: Vec<(Option<SessionEntity>, String, u64)> = per_session
@@ -289,6 +391,7 @@ impl ShowRangeSessionsAction {
         Ok(UsageRangeEntity {
             start: self.start,
             end: self.end,
+            measure: self.measure,
             sessions: merged,
         })
     }
@@ -300,6 +403,7 @@ fn count_up(
     start: Timestamp,
     until: Timestamp,
     step: SignedDuration,
+    measure: UsageMeasureEnum,
 ) -> Vec<(Timestamp, u64)> {
     let mut timeline = vec![(start, 0)];
     let mut running = 0;
@@ -308,7 +412,7 @@ fn count_up(
     while moment < until {
         moment = moment.checked_add(step).unwrap_or(until).min(until);
         while let Some(record) = records_left.next_if(|record| record.at <= moment) {
-            running += record.tokens;
+            running += record.amount(measure);
         }
         timeline.push((moment, running));
     }
@@ -323,17 +427,18 @@ fn summarise(
     until: Timestamp,
     project_entities: &ProjectEntityCollection,
     personal_work: &PersonalWork,
+    measure: UsageMeasureEnum,
 ) -> UsageWeekObject {
     let mut ordered = records.to_vec();
     ordered.sort_by_key(|record| record.at);
-    let timeline = count_up(&ordered, start, until, SignedDuration::from_hours(1));
+    let timeline = count_up(&ordered, start, until, SignedDuration::from_hours(1), measure);
 
     let (mut busiest_from, mut busiest_until, mut busiest_tokens) = (0, 0, 0);
     let (mut window_from, mut window_tokens) = (0, 0);
     for (window_until, record) in ordered.iter().enumerate() {
-        window_tokens += record.tokens;
+        window_tokens += record.amount(measure);
         while ordered[window_from].at < minus(record.at, FIVE_HOURS) {
-            window_tokens -= ordered[window_from].tokens;
+            window_tokens -= ordered[window_from].amount(measure);
             window_from += 1;
         }
         if window_tokens > busiest_tokens {
@@ -349,7 +454,7 @@ fn summarise(
         tally(records.iter().map(|record| {
             (
                 project_of(&record.folder, project_entities, personal_work),
-                record.tokens,
+                record.amount(measure),
             )
         }))
     };
@@ -363,13 +468,13 @@ fn summarise(
         tickets: tally(
             ordered
                 .iter()
-                .filter_map(|record| task_of(record, personal_work).map(|task| (task, record.tokens))),
+                .filter_map(|record| task_of(record, personal_work).map(|task| (task, record.amount(measure)))),
         ),
         models: tally(
             ordered
                 .iter()
                 .filter(|record| !record.model.starts_with('<'))
-                .map(|record| (model_family(&record.model), record.tokens)),
+                .map(|record| (model_family(&record.model), record.amount(measure))),
         ),
         busiest_start: busiest.first().map(|record| record.at),
         busiest_tokens,
@@ -435,11 +540,72 @@ impl TakeClaudeRateLimitAction {
                 five_hour_percent,
                 week_resets_at,
                 five_hour_resets_at,
-                week_tokens: records.total_between(week_start, taken_at),
-                five_hour_tokens: records.total_between(five_hour_start, taken_at),
+                week_tokens: records.total_between(week_start, taken_at, UsageMeasureEnum::Count),
+                five_hour_tokens: records.total_between(five_hour_start, taken_at, UsageMeasureEnum::Count),
             })
             .await?;
         Ok(())
+    }
+}
+
+/// The weight used in each measured window up to the moment of its measurement, beside the percentage Claude
+/// reported; a window that starts before `loaded_from` is left out, its logs not being read.
+fn weighed_samples(
+    measurements: &[UsageMeasurementEntity],
+    records: &TokenRecordEntityCollection,
+    loaded_from: Timestamp,
+    window: SignedDuration,
+    reading: impl Fn(&UsageMeasurementEntity) -> (Timestamp, f64),
+) -> Vec<UsageSampleObject> {
+    measurements
+        .iter()
+        .filter_map(|measurement| {
+            let (resets_at, percent) = reading(measurement);
+            let start = minus(resets_at, window);
+            (start >= loaded_from).then(|| UsageSampleObject {
+                tokens: records.total_between(start, measurement.taken_at, UsageMeasureEnum::Weight),
+                percent,
+            })
+        })
+        .collect()
+}
+
+/// Estimates the weight of a whole week's limit from what Claude reported, for pages that write weight as a
+/// share of the week.
+pub struct EstimateWeekBudgetAction {
+    pub now: Timestamp,
+}
+
+impl EstimateWeekBudgetAction {
+    /// # Errors
+    ///
+    /// Returns an error when the report, the measurements or the logs cannot be read.
+    pub async fn handle(
+        self,
+        claude_rate_limit_repository: &dyn ClaudeRateLimitRepository,
+        usage_measurement_repository: &dyn UsageMeasurementRepository,
+        token_log_repository: &dyn TokenLogRepository,
+    ) -> laravel::Result<Option<u64>> {
+        TakeClaudeRateLimitAction { now: self.now }
+            .handle(
+                claude_rate_limit_repository,
+                usage_measurement_repository,
+                token_log_repository,
+            )
+            .await?;
+        let measurements = usage_measurement_repository.all().await?.0;
+        let Some(loaded_from) = measurements
+            .iter()
+            .map(|measurement| minus(measurement.week_resets_at, WEEK))
+            .min()
+        else {
+            return Ok(None);
+        };
+        let records = token_log_repository.since(loaded_from).await?;
+        let samples = weighed_samples(&measurements, &records, loaded_from, WEEK, |measurement| {
+            (measurement.week_resets_at, measurement.week_percent)
+        });
+        Ok(UsageEstimatePolicy.decide(UsageEstimateFactsObject { samples }).total)
     }
 }
 
@@ -452,19 +618,10 @@ fn limit(
     window_start: Timestamp,
     window_end: Option<Timestamp>,
     used: u64,
-    measurements: &[UsageMeasurementEntity],
-    sample: impl Fn(&UsageMeasurementEntity) -> (u64, f64),
+    samples: Vec<UsageSampleObject>,
     now: Timestamp,
 ) -> UsageLimitEntity {
-    let estimate = UsageEstimatePolicy.decide(UsageEstimateFactsObject {
-        samples: measurements
-            .iter()
-            .map(|measurement| {
-                let (tokens, percent) = sample(measurement);
-                UsageSampleObject { tokens, percent }
-            })
-            .collect(),
-    });
+    let estimate = UsageEstimatePolicy.decide(UsageEstimateFactsObject { samples });
     let pace = UsagePacePolicy.decide(UsagePaceFactsObject {
         used,
         total: estimate.total,

@@ -274,6 +274,8 @@ export interface UsageSegment {
 export interface UsageMeter {
     name: string;
     leftLabel: string;
+    leftSuffix: string;
+    reachLabel: string | null;
     usedLabel: string;
     resetLabel: string;
     percent: number | null;
@@ -323,6 +325,7 @@ export interface UsageWeekChart {
     ahead: boolean;
     ticks: { x: number; label: string }[];
     compare: UsageCompareLine[];
+    axisBudget: number | null;
 }
 
 /** A stretch dragged out on the usage chart with its sessions; mirrors `UsageRangeView`. */
@@ -367,7 +370,11 @@ export interface Usage {
     models: UsageShare[];
     weekChart: UsageWeekChart;
     dayChart: UsageWeekChart | null;
+    measure: UsageMeasure;
 }
+
+/** What usage is written in: tokens as counted, or their weight as a share of the week. */
+export type UsageMeasure = 'aantal' | 'gewicht';
 
 /** The two meters in the sidebar; mirrors `UsageSummaryView`. */
 export interface UsageSummary {

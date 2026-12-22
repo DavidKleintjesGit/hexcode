@@ -1,7 +1,20 @@
 import { Link } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 
-import { formatTokens, type UsageChartTokens, type UsageRange, type UsageWeekChart as Chart } from '@/types/concept';
+import {
+    formatTokens,
+    type UsageChartTokens,
+    type UsageMeasure,
+    type UsageRange,
+    type UsageWeekChart as Chart,
+} from '@/types/concept';
+
+/** A value on the axis: tokens, or a share of the week when the chart is weighed. */
+function axisLabel(value: number, budget: number | null) {
+    return budget === null
+        ? formatTokens(value)
+        : `${((value / budget) * 100).toLocaleString('nl-NL', { maximumFractionDigits: 1 })}%`;
+}
 
 const STORAGE_KEY = 'hexcode:usage-chart';
 
@@ -36,7 +49,15 @@ function storedChoice(): ChartChoice {
 
 /** The week from reset to reset or today from midnight: tokens used so far, an even pace up to the limit, where
  * the pace ends, and the earlier weeks or days the person picked to compare with. */
-export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart | null }) {
+export default function UsageWeekChart({
+    week,
+    day,
+    measure,
+}: {
+    week: Chart;
+    day: Chart | null;
+    measure: UsageMeasure;
+}) {
     const [choice, setChoice] = useState<ChartChoice>(storedChoice);
     const plot = useRef<HTMLDivElement>(null);
     const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
@@ -81,7 +102,7 @@ export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart 
     const moment = (part: number) => Math.round(chart.start + (chart.end - chart.start) * part);
     const at = (seconds: number) => ((seconds - chart.start) / (chart.end - chart.start)) * 100;
     const pickStretch = (from: number, to: number) => {
-        const query = new URLSearchParams({ van: String(moment(from)), tot: String(moment(to)) });
+        const query = new URLSearchParams({ van: String(moment(from)), tot: String(moment(to)), maat: measure });
         fetch(`/verbruiksperiodes?${query}`, { headers: { Accept: 'application/json' } })
             .then((response) => (response.ok ? response.json() : null))
             .then((body: UsageRange | null) => setRange(body))
@@ -253,7 +274,7 @@ export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart 
                         className="absolute -left-12 w-10 -translate-y-1/2 text-right font-mono text-[11px] text-muted"
                         style={{ top: `${y(tokens)}%` }}
                     >
-                        {tokens === 0 ? '0' : formatTokens(tokens)}
+                        {tokens === 0 ? '0' : axisLabel(tokens, chart.axisBudget)}
                     </span>
                 ))}
                 {chart.limit !== null && (

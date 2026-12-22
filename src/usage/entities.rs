@@ -5,10 +5,60 @@ use laravel::time::civil::Weekday;
 use laravel::time::{SignedDuration, Timestamp, tz};
 use serde::Serialize;
 
-use crate::session::entities::SessionEntity;
+use crate::session::entities::{SessionEntity, SessionTokenKindsEntity};
 use crate::usage::policies::{
-    UsageConfidenceEnum, UsageEstimateDecisionObject, UsagePaceDecisionObject, UsagePaceEnum,
+    TokenPriceFactsObject, TokenPricePolicy, UsageConfidenceEnum, UsageEstimateDecisionObject, UsagePaceDecisionObject,
+    UsagePaceEnum,
 };
+
+/// What usage is measured in: tokens as counted, or their weight by what they cost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum UsageMeasureEnum {
+    #[default]
+    Count,
+    Weight,
+}
+
+impl UsageMeasureEnum {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Count => "aantal",
+            Self::Weight => "gewicht",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Self {
+        if key == "gewicht" { Self::Weight } else { Self::Count }
+    }
+}
+
+/// How an amount of usage is written: tokens, or a share of the week's limit when usage is weighed.
+#[derive(Clone, Copy)]
+pub struct UsageScaleView {
+    pub measure: UsageMeasureEnum,
+    /// The weight of a whole week's limit; `None` while Claude has not reported a percentage.
+    pub week_budget: Option<u64>,
+}
+
+impl UsageScaleView {
+    pub fn label(self, amount: u64) -> String {
+        match (self.measure, self.week_budget) {
+            (UsageMeasureEnum::Count, _) => token_label(amount),
+            (UsageMeasureEnum::Weight, Some(budget)) => share_of_week_label(amount, budget),
+            (UsageMeasureEnum::Weight, None) => format!("$ {:.2}", amount as f64 / 1_000_000.0).replace('.', ","),
+        }
+    }
+}
+
+/// A weight as a share of the week's limit: `≈ 3,4%`, or `< 0,1%` for a sliver.
+pub fn share_of_week_label(amount: u64, budget: u64) -> String {
+    let percent = amount as f64 / budget.max(1) as f64 * 100.0;
+    if percent < 0.05 {
+        "< 0,1%".to_owned()
+    } else {
+        format!("≈ {percent:.1}%").replace('.', ",")
+    }
+}
 
 /// One reading of Claude's usage screen, with the tokens counted on this computer at that moment.
 #[derive(Clone)]
@@ -43,18 +93,46 @@ pub struct TokenRecordEntity {
     /// The Claude Code session the answer belongs to; a sub-agent's answers carry the session that started it.
     pub session: Option<String>,
     pub branch: Option<String>,
-    pub tokens: u64,
+    pub kinds: SessionTokenKindsEntity,
+}
+
+impl TokenRecordEntity {
+    pub fn tokens(&self) -> u64 {
+        self.kinds.total()
+    }
+
+    /// What the answer would cost on the Claude API, in millionths of a dollar.
+    pub fn cost(&self) -> u64 {
+        self.cost_as(&self.model)
+    }
+
+    /// What the answer would cost had `model` given it.
+    pub fn cost_as(&self, model: &str) -> u64 {
+        TokenPricePolicy
+            .decide(TokenPriceFactsObject {
+                model,
+                kinds: self.kinds,
+            })
+            .cost
+    }
+
+    pub fn amount(&self, measure: UsageMeasureEnum) -> u64 {
+        match measure {
+            UsageMeasureEnum::Count => self.tokens(),
+            UsageMeasureEnum::Weight => self.cost(),
+        }
+    }
 }
 
 pub struct TokenRecordEntityCollection(pub Vec<TokenRecordEntity>);
 
 impl TokenRecordEntityCollection {
-    /// The tokens taken from `from` up to and including `until`.
-    pub fn total_between(&self, from: Timestamp, until: Timestamp) -> u64 {
+    /// The usage from `from` up to and including `until`.
+    pub fn total_between(&self, from: Timestamp, until: Timestamp, measure: UsageMeasureEnum) -> u64 {
         self.0
             .iter()
             .filter(|record| record.at >= from && record.at <= until)
-            .map(|record| record.tokens)
+            .map(|record| record.amount(measure))
             .sum()
     }
 }
@@ -101,6 +179,7 @@ pub struct UsageWeekEntityCollection(pub Vec<UsageWeekEntity>);
 pub struct UsageRangeEntity {
     pub start: Timestamp,
     pub end: Timestamp,
+    pub measure: UsageMeasureEnum,
     /// Each session with its tokens in the stretch, most first; `None` for a session Claude Desktop no longer
     /// shows.
     pub sessions: Vec<(Option<SessionEntity>, String, u64)>,
@@ -130,8 +209,12 @@ pub struct UsageRangeView {
 }
 
 impl UsageRangeEntity {
-    pub fn to_view(&self) -> UsageRangeView {
+    pub fn to_view(&self, week_budget: Option<u64>) -> UsageRangeView {
         let total: u64 = self.sessions.iter().map(|(_, _, tokens)| tokens).sum();
+        let scale = UsageScaleView {
+            measure: self.measure,
+            week_budget,
+        };
         UsageRangeView {
             start: self.start.as_second(),
             end: self.end.as_second(),
@@ -148,7 +231,7 @@ impl UsageRangeEntity {
                 };
                 format!("{} – {}", day(self.start), day(self.end))
             },
-            tokens_label: token_label(total),
+            tokens_label: scale.label(total),
             sessions: self
                 .sessions
                 .iter()
@@ -162,7 +245,7 @@ impl UsageRangeEntity {
                         .and_then(|session| session.project.clone())
                         .unwrap_or_default(),
                     tokens: *tokens,
-                    tokens_label: token_label(*tokens),
+                    tokens_label: scale.label(*tokens),
                     share_label: format!("{}%", (*tokens as f64 / total.max(1) as f64 * 100.0).round()),
                     width: *tokens as f64 / total.max(1) as f64 * 100.0,
                 })
@@ -180,8 +263,13 @@ pub struct UsageDayEntity {
 
 pub struct UsageOverviewEntity {
     pub now: Timestamp,
-    pub five_hour: UsageLimitEntity,
-    pub week: UsageLimitEntity,
+    pub measure: UsageMeasureEnum,
+    pub five_hour_count: UsageLimitEntity,
+    pub five_hour_weight: UsageLimitEntity,
+    pub week_count: UsageLimitEntity,
+    pub week_weight: UsageLimitEntity,
+    /// How many tokens the weight left this week buys with each model family.
+    pub reach: Vec<(String, u64)>,
     pub measurement_count: usize,
     pub last_measured_at: Option<Timestamp>,
     /// Tokens per project in the week window, most first.
@@ -216,6 +304,10 @@ pub struct UsageSegmentView {
 pub struct UsageMeterView {
     pub name: &'static str,
     pub left_label: String,
+    /// What the share left is of, as `van je week`; empty when the left label holds no share.
+    pub left_suffix: String,
+    /// How many tokens the weight left buys per model family; `None` outside the running week.
+    pub reach_label: Option<String>,
     pub used_label: String,
     pub reset_label: String,
     /// The share in use, from 0 to 100; `None` without an estimated total.
@@ -290,6 +382,8 @@ pub struct UsageWeekChartView {
     pub ahead: bool,
     pub ticks: Vec<UsageChartTickView>,
     pub compare: Vec<UsageCompareLineView>,
+    /// The weight of a whole week, to write the axis as shares of it; `None` when the axis counts tokens.
+    pub axis_budget: Option<u64>,
 }
 
 /// One week in the strip of weeks above the usage page.
@@ -323,6 +417,8 @@ pub struct UsageView {
     pub week_chart: UsageWeekChartView,
     /// Today from midnight; `None` for a finished week.
     pub day_chart: Option<UsageWeekChartView>,
+    /// The measure the page is written in, as `aantal` or `gewicht`.
+    pub measure: &'static str,
 }
 
 /// The two meters in the sidebar.
@@ -338,7 +434,31 @@ pub struct UsageSummaryView {
 }
 
 impl UsageOverviewEntity {
+    /// The week limit in the chosen measure.
+    pub fn week(&self) -> &UsageLimitEntity {
+        match self.measure {
+            UsageMeasureEnum::Count => &self.week_count,
+            UsageMeasureEnum::Weight => &self.week_weight,
+        }
+    }
+
+    /// The five-hour limit in the chosen measure.
+    pub fn five_hour(&self) -> &UsageLimitEntity {
+        match self.measure {
+            UsageMeasureEnum::Count => &self.five_hour_count,
+            UsageMeasureEnum::Weight => &self.five_hour_weight,
+        }
+    }
+
+    pub fn scale(&self) -> UsageScaleView {
+        UsageScaleView {
+            measure: self.measure,
+            week_budget: self.week_weight.estimate.total,
+        }
+    }
+
     pub fn to_view(&self) -> UsageView {
+        let scale = self.scale();
         let chosen = self.chosen_week.map(|index| index + 1).unwrap_or(0);
         let strip_weeks: Vec<(usize, Timestamp, u64)> = self
             .weeks
@@ -347,7 +467,7 @@ impl UsageOverviewEntity {
             .take(7)
             .map(|(index, week)| (index + 1, week.start, week.tokens))
             .rev()
-            .chain(std::iter::once((0, self.week.window_start, self.week.used)))
+            .chain(std::iter::once((0, self.week().window_start, self.week().used)))
             .collect();
         let highest = strip_weeks
             .iter()
@@ -360,7 +480,7 @@ impl UsageOverviewEntity {
             .map(|(weeks_back, start, tokens)| UsageWeekBarView {
                 weeks_back: *weeks_back,
                 label: format!("wk {}", week_number(*start)),
-                tokens_label: token_label(*tokens),
+                tokens_label: scale.label(*tokens),
                 height: (*tokens as f64 / highest as f64 * 100.0).max(4.0),
                 chosen: *weeks_back == chosen,
             })
@@ -381,17 +501,17 @@ impl UsageOverviewEntity {
             };
         }
 
-        let week_total = self.week.estimate.total;
-        let share_base = week_total.unwrap_or(self.week.used).max(1);
-        let end = self.week.window_end.unwrap_or_else(|| {
-            self.week
+        let week_total = self.week().estimate.total;
+        let share_base = week_total.unwrap_or(self.week().used).max(1);
+        let end = self.week().window_end.unwrap_or_else(|| {
+            self.week()
                 .window_start
                 .checked_add(SignedDuration::from_hours(24 * 7))
                 .unwrap_or(self.now)
         });
-        let total = week_total.filter(|_| self.week.window_end.is_some());
+        let total = week_total.filter(|_| self.week().window_end.is_some());
         UsageView {
-            week_label: week_label(self.week.window_start, end),
+            week_label: week_label(self.week().window_start, end),
             older,
             newer,
             strip,
@@ -400,28 +520,33 @@ impl UsageOverviewEntity {
                 Some(last) => format!("{} metingen · laatst {}", self.measurement_count, clock_label(last)),
                 None => "Nog geen meting".to_owned(),
             },
-            confidence_label: self.week.estimate.confidence.label(),
-            reliable: self.week.estimate.confidence == UsageConfidenceEnum::Reliable,
-            five_hour: self.five_hour.to_view(&self.five_hour_projects, self.now),
-            week: self.week.to_view(&self.projects, self.now),
-            projects: shares(&self.projects, share_base),
-            tickets: shares(&self.tickets, share_base).into_iter().take(5).collect(),
-            models: shares(&self.models, self.week.used.max(1)),
+            confidence_label: self.week().estimate.confidence.label(),
+            reliable: self.week().estimate.confidence == UsageConfidenceEnum::Reliable,
+            five_hour: self.meter(&self.five_hour_count, &self.five_hour_weight, &self.five_hour_projects),
+            week: UsageMeterView {
+                reach_label: self.reach_label(),
+                ..self.meter(&self.week_count, &self.week_weight, &self.projects)
+            },
+            measure: self.measure.key(),
+            projects: shares(scale, &self.projects, share_base),
+            tickets: shares(scale, &self.tickets, share_base).into_iter().take(5).collect(),
+            models: shares(scale, &self.models, self.week().used.max(1)),
             week_chart: usage_chart(ChartFacts {
+                scale,
                 title: "Deze week".to_owned(),
-                start: self.week.window_start,
+                start: self.week().window_start,
                 end,
                 timeline: &self.timeline,
-                used: self.week.used,
+                used: self.week().used,
                 at: self.now,
-                at_label: format!("nu {}", token_label(self.week.used)),
+                at_label: format!("nu {}", scale.label(self.week().used)),
                 total,
                 projected: total
-                    .zip(self.week.pace.projected_share)
+                    .zip(self.week().pace.projected_share)
                     .map(|(total, share)| (share * total as f64) as u64),
                 end_label: "bij de reset",
-                ticks: day_ticks(self.week.window_start, end),
-                compare: with_average(week_lines(&self.weeks, end.duration_since(self.week.window_start))),
+                ticks: day_ticks(self.week().window_start, end),
+                compare: with_average(week_lines(&self.weeks, end.duration_since(self.week().window_start))),
             }),
             day_chart: self.day_chart(total),
         }
@@ -429,6 +554,7 @@ impl UsageOverviewEntity {
 
     /// Today from midnight against a seventh of the week's limit, with the days before it to compare with.
     fn day_chart(&self, week_total: Option<u64>) -> Option<UsageWeekChartView> {
+        let scale = self.scale();
         let today = self.days.first()?;
         let used = today.timeline.last().map_or(0, |(_, tokens)| *tokens);
         let span = today.end.duration_since(today.start);
@@ -437,13 +563,14 @@ impl UsageOverviewEntity {
         let projected = (total.is_some() && elapsed >= SignedDuration::from_hours(1))
             .then(|| (used as f64 * span.as_secs_f64() / elapsed.as_secs_f64()) as u64);
         Some(usage_chart(ChartFacts {
+            scale,
             title: "Vandaag".to_owned(),
             start: today.start,
             end: today.end,
             timeline: &today.timeline,
             used,
             at: self.now,
-            at_label: format!("nu {}", token_label(used)),
+            at_label: format!("nu {}", scale.label(used)),
             total,
             projected,
             end_label: "om middernacht",
@@ -458,6 +585,7 @@ impl UsageOverviewEntity {
     }
 
     fn past_view(&self, week: &UsageWeekEntity, earlier: &[UsageWeekEntity]) -> UsageView {
+        let scale = self.scale();
         let previous = earlier.first();
         let total = week
             .final_percent
@@ -480,7 +608,7 @@ impl UsageOverviewEntity {
                 .iter()
                 .enumerate()
                 .map(|(index, project)| UsageSegmentView {
-                    name: format!("{} {}", project.name, token_label(project.tokens)),
+                    name: format!("{} {}", project.name, scale.label(project.tokens)),
                     width: project.tokens as f64 / base.max(1) as f64 * 100.0,
                     tone: index.min(4),
                 })
@@ -504,7 +632,7 @@ impl UsageOverviewEntity {
             reliable: false,
             five_hour: UsageMeterView {
                 name: "Drukste 5 uur",
-                left_label: token_label(week.busiest_tokens),
+                left_label: scale.label(week.busiest_tokens),
                 used_label: match (week.busiest_start, busiest_end) {
                     (Some(start), Some(end)) => format!(
                         "{} {}–{}",
@@ -517,6 +645,11 @@ impl UsageOverviewEntity {
                 reset_label: String::new(),
                 percent: None,
                 segments: segments(&week.busiest_projects, week.busiest_tokens),
+                left_suffix: match scale.measure {
+                    UsageMeasureEnum::Count => "tokens".to_owned(),
+                    UsageMeasureEnum::Weight => "van je week".to_owned(),
+                },
+                reach_label: None,
                 pace_label: format!(
                     "{}% van deze week",
                     (week.busiest_tokens as f64 / week.tokens.max(1) as f64 * 100.0).round()
@@ -525,13 +658,18 @@ impl UsageOverviewEntity {
             },
             week: UsageMeterView {
                 name: "Week",
-                left_label: token_label(week.tokens),
+                left_label: scale.label(week.tokens),
                 used_label: match week.final_percent {
                     Some(percent) => format!("Eindigde op {}% van de limiet{delta_label}", percent.round()),
                     None => format!("Limiet niet gemeten{delta_label}"),
                 },
                 reset_label: week_label(week.start, week.end),
                 percent: week.final_percent.map(|percent| percent.min(100.0)),
+                left_suffix: match scale.measure {
+                    UsageMeasureEnum::Count => "tokens".to_owned(),
+                    UsageMeasureEnum::Weight => "van je week".to_owned(),
+                },
+                reach_label: None,
                 segments: segments(&week.projects, share_base),
                 pace_label: match week.final_percent {
                     Some(percent) if percent >= 90.0 => "Bijna op".to_owned(),
@@ -544,17 +682,18 @@ impl UsageOverviewEntity {
                     None => "quiet",
                 },
             },
-            projects: shares(&week.projects, share_base),
-            tickets: shares(&week.tickets, share_base).into_iter().take(5).collect(),
-            models: shares(&week.models, week.tokens.max(1)),
+            projects: shares(scale, &week.projects, share_base),
+            tickets: shares(scale, &week.tickets, share_base).into_iter().take(5).collect(),
+            models: shares(scale, &week.models, week.tokens.max(1)),
             week_chart: usage_chart(ChartFacts {
+                scale,
                 title: format!("Week {}", week_number(week.start)),
                 start: week.start,
                 end: week.end,
                 timeline: &week.timeline,
                 used: week.tokens,
                 at: week.end,
-                at_label: token_label(week.tokens),
+                at_label: scale.label(week.tokens),
                 total,
                 projected: None,
                 end_label: "bij de reset",
@@ -562,17 +701,65 @@ impl UsageOverviewEntity {
                 compare: with_average(week_lines(earlier, week.end.duration_since(week.start))),
             }),
             day_chart: None,
+            measure: self.measure.key(),
         }
+    }
+
+    /// One meter: the share left of the limit, read off the weighed estimate, which holds when the mix of models
+    /// changes, with the tokens it buys at this week's way of working.
+    fn meter(
+        &self,
+        count: &UsageLimitEntity,
+        weight: &UsageLimitEntity,
+        projects: &[UsageShareEntity],
+    ) -> UsageMeterView {
+        let chosen = match self.measure {
+            UsageMeasureEnum::Count => count,
+            UsageMeasureEnum::Weight => weight,
+        };
+        let view = chosen.to_view(projects, self.now, self.scale());
+        let Some(percent) = weight.percent().or_else(|| count.percent()) else {
+            return view;
+        };
+        let window = if count.name == "Week" {
+            "van je week"
+        } else {
+            "van je 5 uur"
+        };
+        UsageMeterView {
+            left_label: format!("nog {}%", (100.0 - percent).max(0.0).round()),
+            left_suffix: window.to_owned(),
+            used_label: match count.estimate.total {
+                Some(total) => format!(
+                    "≈ {} tokens bij je huidige manier van werken",
+                    token_label(total.saturating_sub(count.used))
+                ),
+                None => view.used_label.clone(),
+            },
+            percent: Some(percent),
+            ..view
+        }
+    }
+
+    fn reach_label(&self) -> Option<String> {
+        (!self.reach.is_empty()).then(|| {
+            let parts: Vec<String> = self
+                .reach
+                .iter()
+                .map(|(family, tokens)| format!("{family} ≈ {}", token_label(*tokens)))
+                .collect();
+            format!("Met wat je over hebt: {} tokens", parts.join(" · "))
+        })
     }
 
     pub fn to_summary_view(&self) -> UsageSummaryView {
         UsageSummaryView {
-            week_left_label: self.week.left_label(),
-            week_percent: self.week.percent(),
-            week_tone: self.week.pace.pace.tone(),
-            five_hour_left_label: self.five_hour.left_label(),
-            five_hour_percent: self.five_hour.percent(),
-            five_hour_tone: self.five_hour.pace.pace.tone(),
+            week_left_label: self.week().left_label(),
+            week_percent: self.week().percent(),
+            week_tone: self.week().pace.pace.tone(),
+            five_hour_left_label: self.five_hour().left_label(),
+            five_hour_percent: self.five_hour().percent(),
+            five_hour_tone: self.five_hour().pace.pace.tone(),
         }
     }
 }
@@ -592,7 +779,7 @@ impl UsageLimitEntity {
         }
     }
 
-    fn to_view(&self, projects: &[UsageShareEntity], now: Timestamp) -> UsageMeterView {
+    fn to_view(&self, projects: &[UsageShareEntity], now: Timestamp, scale: UsageScaleView) -> UsageMeterView {
         let percent = self.percent();
         let base = self
             .estimate
@@ -603,8 +790,8 @@ impl UsageLimitEntity {
         let used_label = match (self.estimate.total, percent) {
             (Some(total), Some(percent)) => format!(
                 "{} van ≈ {} gebruikt · {}%",
-                token_label(self.used),
-                token_label(total),
+                scale.label(self.used),
+                scale.label(total),
                 percent.round()
             ),
             (Some(_), _) => format!("gebruikt sinds de reset om {}", clock_label(self.window_start)),
@@ -645,8 +832,11 @@ impl UsageLimitEntity {
         UsageMeterView {
             name: self.name,
             left_label: match (self.estimate.total, self.window_end) {
-                (Some(_), Some(_)) => self.left_label(),
-                _ => token_label(self.used),
+                (Some(_), Some(_)) => format!(
+                    "nog {}",
+                    scale.label(self.estimate.total.unwrap_or(0).saturating_sub(self.used))
+                ),
+                _ => scale.label(self.used),
             },
             used_label,
             reset_label,
@@ -655,11 +845,16 @@ impl UsageLimitEntity {
                 .iter()
                 .enumerate()
                 .map(|(index, project)| UsageSegmentView {
-                    name: format!("{} {}", project.name, token_label(project.tokens)),
+                    name: format!("{} {}", project.name, scale.label(project.tokens)),
                     width: project.tokens as f64 / base as f64 * 100.0,
                     tone: index.min(4),
                 })
                 .collect(),
+            left_suffix: match scale.measure {
+                UsageMeasureEnum::Count => "tokens".to_owned(),
+                UsageMeasureEnum::Weight => "van je week".to_owned(),
+            },
+            reach_label: None,
             pace_label,
             tone: self.pace.pace.tone(),
         }
@@ -668,6 +863,7 @@ impl UsageLimitEntity {
 
 /// What the week chart is drawn from.
 struct ChartFacts<'a> {
+    scale: UsageScaleView,
     title: String,
     start: Timestamp,
     end: Timestamp,
@@ -701,25 +897,29 @@ fn usage_chart(facts: ChartFacts<'_>) -> UsageWeekChartView {
         limit: facts.total,
         limit_label: facts
             .total
-            .map_or_else(String::new, |total| format!("limiet ≈ {}", token_label(total))),
+            .map_or_else(String::new, |total| format!("limiet ≈ {}", facts.scale.label(total))),
         projection: facts.projected.map(|projected| UsageChartTokensView {
             x: 100.0,
             tokens: projected,
         }),
         projection_label: facts.projected.map_or_else(String::new, |projected| {
-            format!("Bij dit tempo ≈ {} {}", token_label(projected), facts.end_label)
+            format!("Bij dit tempo ≈ {} {}", facts.scale.label(projected), facts.end_label)
         }),
         projection_over: matches!((facts.projected, facts.total), (Some(projected), Some(total)) if projected > total),
         pace_label: match (even_at, facts.projected) {
             (Some(even), Some(_)) if facts.used > even => {
-                format!("{} boven gelijkmatig tempo", token_label(facts.used - even))
+                format!("{} boven gelijkmatig tempo", facts.scale.label(facts.used - even))
             }
-            (Some(even), Some(_)) => format!("{} onder gelijkmatig tempo", token_label(even - facts.used)),
+            (Some(even), Some(_)) => format!("{} onder gelijkmatig tempo", facts.scale.label(even - facts.used)),
             _ => String::new(),
         },
         ahead: even_at.is_some_and(|even| facts.used > even),
         ticks: facts.ticks,
         compare: facts.compare,
+        axis_budget: match facts.scale.measure {
+            UsageMeasureEnum::Weight => facts.scale.week_budget,
+            UsageMeasureEnum::Count => None,
+        },
     }
 }
 
@@ -858,14 +1058,18 @@ fn week_label(start: Timestamp, end: Timestamp) -> String {
     format!("Week {} · {range}", week_number(start))
 }
 
-fn shares(shares: &[UsageShareEntity], base: u64) -> Vec<UsageShareView> {
+fn shares(scale: UsageScaleView, shares: &[UsageShareEntity], base: u64) -> Vec<UsageShareView> {
     shares
         .iter()
         .enumerate()
         .map(|(index, share)| UsageShareView {
             name: share.name.clone(),
-            tokens_label: token_label(share.tokens),
-            share_label: format!("{}%", (share.tokens as f64 / base as f64 * 100.0).round()),
+            tokens_label: scale.label(share.tokens),
+            // Weighed, the label already is a share of the week.
+            share_label: match scale.measure {
+                UsageMeasureEnum::Count => format!("{}%", (share.tokens as f64 / base as f64 * 100.0).round()),
+                UsageMeasureEnum::Weight => String::new(),
+            },
             tone: index.min(4),
         })
         .collect()

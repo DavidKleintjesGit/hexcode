@@ -14,6 +14,7 @@ use tokio::task::JoinSet;
 
 use crate::config::services::Sources;
 use crate::disk::{files_in, folders_in};
+use crate::session::entities::SessionTokenKindsEntity;
 use crate::usage::entities::{TokenRecordEntity, TokenRecordEntityCollection};
 use crate::usage::repositories::TokenLogRepository;
 
@@ -74,6 +75,13 @@ struct LogUsage {
     output_tokens: u64,
     cache_creation_input_tokens: u64,
     cache_read_input_tokens: u64,
+    cache_creation: LogCacheCreation,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct LogCacheCreation {
+    ephemeral_1h_input_tokens: u64,
 }
 
 #[async_trait]
@@ -179,10 +187,13 @@ fn read_log(log_path: &Path, mut parsed_log: ParsedLog) -> laravel::Result<Parse
                 folder: log_line.cwd.unwrap_or_default(),
                 session: log_line.session_id,
                 branch: log_line.git_branch.filter(|branch| !branch.is_empty()),
-                tokens: usage.input_tokens
-                    + usage.output_tokens
-                    + usage.cache_creation_input_tokens
-                    + usage.cache_read_input_tokens,
+                kinds: SessionTokenKindsEntity {
+                    input: usage.input_tokens,
+                    output: usage.output_tokens,
+                    cache_write: usage.cache_creation_input_tokens,
+                    cache_write_1h: usage.cache_creation.ephemeral_1h_input_tokens,
+                    cache_read: usage.cache_read_input_tokens,
+                },
             },
         );
     }

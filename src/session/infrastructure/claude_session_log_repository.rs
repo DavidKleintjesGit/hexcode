@@ -97,6 +97,13 @@ struct LogUsage {
     output_tokens: u64,
     cache_creation_input_tokens: u64,
     cache_read_input_tokens: u64,
+    cache_creation: LogCacheCreation,
+}
+
+#[derive(Deserialize, Default, Clone, Copy)]
+#[serde(default)]
+struct LogCacheCreation {
+    ephemeral_1h_input_tokens: u64,
 }
 
 #[async_trait]
@@ -255,26 +262,28 @@ fn read_session(main_logs: &[PathBuf], agent_logs: &[PathBuf]) -> laravel::Resul
         })?;
     }
     for log_path in agent_logs {
-        let mut answers: HashMap<String, (Option<Timestamp>, LogUsage)> = HashMap::new();
+        let mut answers: HashMap<String, (Option<Timestamp>, String, LogUsage)> = HashMap::new();
         read_lines(log_path, |line, _| {
             if let Ok(LogLine {
                 timestamp,
                 message:
                     Some(LogMessage {
                         id: Some(id),
+                        model,
                         usage: Some(usage),
                         ..
                     }),
                 ..
             }) = serde_json::from_slice::<LogLine>(line)
             {
-                answers.insert(id, (timestamp, usage));
+                answers.insert(id, (timestamp, model.unwrap_or_default(), usage));
             }
         })?;
         session_log
             .agent_steps
-            .extend(answers.into_values().map(|(at, usage)| SessionAgentStepEntity {
+            .extend(answers.into_values().map(|(at, model, usage)| SessionAgentStepEntity {
                 at,
+                model,
                 kinds: kinds_of(usage),
             }));
     }
@@ -325,6 +334,7 @@ fn kinds_of(usage: LogUsage) -> SessionTokenKindsEntity {
         input: usage.input_tokens,
         output: usage.output_tokens,
         cache_write: usage.cache_creation_input_tokens,
+        cache_write_1h: usage.cache_creation.ephemeral_1h_input_tokens,
         cache_read: usage.cache_read_input_tokens,
     }
 }

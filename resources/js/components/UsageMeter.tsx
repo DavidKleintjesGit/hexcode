@@ -31,7 +31,7 @@ export default function UsageMeter({ meter }: { meter: Meter }) {
                 >
                     {meter.leftLabel}
                 </b>
-                <span className="text-muted">tokens</span>
+                <span className="text-muted">{meter.leftSuffix}</span>
             </p>
             <p className="text-[13px] text-muted">{meter.usedLabel}</p>
             <div className="relative flex h-4 rounded-lg bg-[repeating-linear-gradient(135deg,var(--panel)_0_6px,var(--soft)_6px_12px)]">
@@ -45,6 +45,7 @@ export default function UsageMeter({ meter }: { meter: Meter }) {
                 ))}
             </div>
             <p className={`text-xs ${tone.text}`}>{meter.paceLabel}</p>
+            {meter.reachLabel && <p className="text-[13px] text-muted">{meter.reachLabel}</p>}
         </section>
     );
 }
