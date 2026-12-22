@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 
 import { TokenFactors, TokenKindBars } from '@/components/TokenKinds';
+import UsageLimitHistory from '@/components/UsageLimitHistory';
 import UsageMeter, { shareColours } from '@/components/UsageMeter';
 import UsageWeekChart from '@/components/UsageWeekChart';
 import AppLayout from '@/layouts/AppLayout';
@@ -65,6 +66,8 @@ export default function Index({ usage }: { usage: Usage }) {
                     <UsageMeter meter={usage.fiveHour} />
                     <UsageMeter meter={usage.week} />
                 </div>
+
+                {usage.limitHistory && <UsageLimitHistory history={usage.limitHistory} />}
 
                 <UsageWeekChart week={usage.weekChart} day={usage.dayChart} />
 

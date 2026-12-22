@@ -1,7 +1,7 @@
-# Starts Hexcode in the background: the web server on 127.0.0.1:8000 and the queue worker.
+# Starts Hexcode in the background: the web server on 127.0.0.1:8000, the queue worker and the scheduler.
 # Runs the release build from a copy in target\live, so `cargo build --release` can replace the
 # build while Hexcode keeps running. Running it again restarts Hexcode on the newest build.
-# Output goes to storage\logs\server.log and storage\logs\queue.log.
+# Output goes to storage\logs\server.log, storage\logs\queue.log and storage\logs\schedule.log.
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -30,3 +30,5 @@ Start-Process -FilePath $exe -WorkingDirectory $root -WindowStyle Hidden `
     -RedirectStandardOutput (Join-Path $logs 'server.log') -RedirectStandardError (Join-Path $logs 'server-error.log')
 Start-Process -FilePath $exe -ArgumentList 'queue:work' -WorkingDirectory $root -WindowStyle Hidden `
     -RedirectStandardOutput (Join-Path $logs 'queue.log') -RedirectStandardError (Join-Path $logs 'queue-error.log')
+Start-Process -FilePath $exe -ArgumentList 'schedule:work' -WorkingDirectory $root -WindowStyle Hidden `
+    -RedirectStandardOutput (Join-Path $logs 'schedule.log') -RedirectStandardError (Join-Path $logs 'schedule-error.log')

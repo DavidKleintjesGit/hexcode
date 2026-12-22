@@ -32,6 +32,16 @@ struct UsageMeasurementRecord {
     five_hour_percent: f64,
     five_hour_resets_at: Timestamp,
     five_hour_tokens: u64,
+    #[serde(default)]
+    week_weight: Option<u64>,
+    #[serde(default)]
+    five_hour_weight: Option<u64>,
+    #[serde(default = "whole_percent")]
+    step: f64,
+}
+
+fn whole_percent() -> f64 {
+    1.0
 }
 
 fn to_entity(record: UsageMeasurementRecord) -> UsageMeasurementEntity {
@@ -43,6 +53,9 @@ fn to_entity(record: UsageMeasurementRecord) -> UsageMeasurementEntity {
         five_hour_percent: record.five_hour_percent,
         five_hour_resets_at: record.five_hour_resets_at,
         five_hour_tokens: record.five_hour_tokens,
+        week_weight: record.week_weight,
+        five_hour_weight: record.five_hour_weight,
+        step: record.step,
     }
 }
 
@@ -72,6 +85,9 @@ impl UsageMeasurementRepository for StorageUsageMeasurementRepository {
             five_hour_percent: usage_count_object.five_hour_percent,
             five_hour_resets_at: usage_count_object.five_hour_resets_at,
             five_hour_tokens: usage_count_object.five_hour_tokens,
+            week_weight: Some(usage_count_object.week_weight),
+            five_hour_weight: Some(usage_count_object.five_hour_weight),
+            step: usage_count_object.step,
         };
         records.push(record.clone());
         storage::put(USAGE_MEASUREMENT_FILE, serde_json::to_vec_pretty(&records)?).await?;

@@ -398,6 +398,32 @@ export interface Usage {
     dayChart: UsageWeekChart | null;
     kinds: TokenKinds;
     factors: TokenFactorTable;
+    limitHistory: UsageLimitHistory | null;
+}
+
+export interface UsageReleaseValue {
+    label: string;
+    height: number;
+    low: number;
+    high: number;
+}
+
+export interface UsageReleaseBar {
+    label: string;
+    current: boolean;
+    weighed: UsageReleaseValue | null;
+    counted: UsageReleaseValue | null;
+}
+
+export interface UsageReleaseStrip {
+    changeLabel: string;
+    changeTone: 'muted' | 'green' | 'red';
+    bars: UsageReleaseBar[];
+}
+
+export interface UsageLimitHistory {
+    weeks: UsageReleaseStrip;
+    fiveHours: UsageReleaseStrip;
 }
 
 /** The two meters in the sidebar; mirrors `UsageSummaryView`. */

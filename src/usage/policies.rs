@@ -50,7 +50,7 @@ pub struct UsageEstimatePolicy;
 
 impl UsageEstimatePolicy {
     /// Percentages this low give too coarse an estimate to count.
-    const LOWEST_PERCENT: f64 = 3.0;
+    pub const LOWEST_PERCENT: f64 = 3.0;
 
     pub fn decide(&self, facts: UsageEstimateFactsObject) -> UsageEstimateDecisionObject {
         let history: Vec<u64> = facts
@@ -219,9 +219,138 @@ impl UsageReadingPolicy {
     }
 }
 
+/// Whether Claude changed a limit between two measured windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UsageLimitChangeEnum {
+    Unmeasured,
+    Same,
+    Raised,
+    Lowered,
+}
+
+impl UsageLimitChangeEnum {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Unmeasured => "Nog niet te zeggen",
+            Self::Same => "Gelijk gebleven",
+            Self::Raised => "Verhoogd",
+            Self::Lowered => "Verlaagd",
+        }
+    }
+
+    pub fn tone(self) -> &'static str {
+        match self {
+            Self::Unmeasured | Self::Same => "muted",
+            Self::Raised => "green",
+            Self::Lowered => "red",
+        }
+    }
+}
+
+/// The weight Claude released for one window, with how far it may be off as a share of it.
+#[derive(Clone, Copy)]
+pub struct UsageReleaseObject {
+    pub weight: u64,
+    pub margin: f64,
+}
+
+/// The windows of one limit, oldest first; `None` for a window without a measurement.
+pub struct UsageLimitChangeFactsObject {
+    pub releases: Vec<Option<UsageReleaseObject>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct UsageLimitChangeDecisionObject {
+    pub change: UsageLimitChangeEnum,
+    /// The last measured window against the one measured before it: 0.18 is 18% more.
+    pub difference: f64,
+    /// The index of the window it was compared with.
+    pub compared_with: Option<usize>,
+}
+
+/// Calls a limit changed when the last two measured windows differ by more than both their margins together,
+/// with room for the weighing of tokens, which is itself an estimate.
+pub struct UsageLimitChangePolicy;
+
+impl UsageLimitChangePolicy {
+    /// The share two windows may differ by on top of their margins.
+    const WEIGHING_ROOM: f64 = 0.05;
+
+    pub fn decide(&self, facts: UsageLimitChangeFactsObject) -> UsageLimitChangeDecisionObject {
+        let mut measured = facts
+            .releases
+            .iter()
+            .enumerate()
+            .rev()
+            .filter_map(|(index, release)| release.map(|release| (index, release)));
+        let (Some((_, last)), Some((index, earlier))) = (measured.next(), measured.next()) else {
+            return UsageLimitChangeDecisionObject {
+                change: UsageLimitChangeEnum::Unmeasured,
+                difference: 0.0,
+                compared_with: None,
+            };
+        };
+        let difference = last.weight as f64 / earlier.weight.max(1) as f64 - 1.0;
+        let room = last.margin + earlier.margin + Self::WEIGHING_ROOM;
+        let change = if difference > room {
+            UsageLimitChangeEnum::Raised
+        } else if difference < -room {
+            UsageLimitChangeEnum::Lowered
+        } else {
+            UsageLimitChangeEnum::Same
+        };
+        UsageLimitChangeDecisionObject {
+            change,
+            difference,
+            compared_with: Some(index),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn release(weight: u64) -> Option<UsageReleaseObject> {
+        Some(UsageReleaseObject { weight, margin: 0.01 })
+    }
+
+    #[test]
+    fn usage_limit_change_policy_is_unmeasured_with_one_window() {
+        let decision = UsageLimitChangePolicy.decide(UsageLimitChangeFactsObject {
+            releases: vec![None, release(100)],
+        });
+
+        assert_eq!(decision.change, UsageLimitChangeEnum::Unmeasured);
+    }
+
+    #[test]
+    fn usage_limit_change_policy_is_same_within_the_margins() {
+        let decision = UsageLimitChangePolicy.decide(UsageLimitChangeFactsObject {
+            releases: vec![release(100), release(104)],
+        });
+
+        assert_eq!(decision.change, UsageLimitChangeEnum::Same);
+    }
+
+    #[test]
+    fn usage_limit_change_policy_is_raised_beyond_the_margins() {
+        let decision = UsageLimitChangePolicy.decide(UsageLimitChangeFactsObject {
+            releases: vec![release(100), None, release(120)],
+        });
+
+        assert_eq!(decision.change, UsageLimitChangeEnum::Raised);
+        assert_eq!(decision.compared_with, Some(0));
+    }
+
+    #[test]
+    fn usage_limit_change_policy_is_lowered_beyond_the_margins() {
+        let decision = UsageLimitChangePolicy.decide(UsageLimitChangeFactsObject {
+            releases: vec![release(100), release(80)],
+        });
+
+        assert_eq!(decision.change, UsageLimitChangeEnum::Lowered);
+    }
 
     fn sample(tokens: u64, percent: f64) -> UsageSampleObject {
         UsageSampleObject { tokens, percent }

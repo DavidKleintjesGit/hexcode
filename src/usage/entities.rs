@@ -7,8 +7,8 @@ use serde::Serialize;
 
 use crate::session::entities::{SessionEntity, SessionTokenKindsEntity};
 use crate::usage::policies::{
-    TokenPriceFactsObject, TokenPricePolicy, UsageConfidenceEnum, UsageEstimateDecisionObject, UsagePaceDecisionObject,
-    UsagePaceEnum,
+    TokenPriceFactsObject, TokenPricePolicy, UsageConfidenceEnum, UsageEstimateDecisionObject,
+    UsageLimitChangeDecisionObject, UsageLimitChangeEnum, UsagePaceDecisionObject, UsagePaceEnum,
 };
 
 /// What usage is measured in: tokens as counted, or their weight by what they cost.
@@ -54,20 +54,28 @@ pub struct UsageMeasurementEntity {
     pub week_percent: f64,
     pub week_resets_at: Timestamp,
     pub week_tokens: u64,
+    /// The weight used in the week up to the measurement; `None` for a measurement stored without it.
+    pub week_weight: Option<u64>,
     pub five_hour_percent: f64,
     pub five_hour_resets_at: Timestamp,
     pub five_hour_tokens: u64,
+    pub five_hour_weight: Option<u64>,
+    /// The step Claude gave the percentages in: 0.1 or 1.
+    pub step: f64,
 }
 
 pub struct UsageMeasurementEntityCollection(pub Vec<UsageMeasurementEntity>);
 
-/// The limits Claude Code reported for this account: how much of each window is used and when it resets.
+/// The limits Claude reported for this account: how much of each window is used and when it resets.
+#[derive(Clone)]
 pub struct ClaudeRateLimitEntity {
     pub reported_at: Timestamp,
     pub week_percent: f64,
     pub week_resets_at: Timestamp,
     pub five_hour_percent: f64,
     pub five_hour_resets_at: Timestamp,
+    /// The step the percentages are given in: 0.1 or 1.
+    pub step: f64,
 }
 
 /// One answer Claude Code logged, with the tokens it took.
@@ -316,6 +324,142 @@ pub struct UsageOverviewEntity {
     pub weeks: Vec<UsageWeekEntity>,
     /// The index in `weeks` of the week to show; `None` shows the running week.
     pub chosen_week: Option<usize>,
+    pub limit_history: UsageLimitHistoryEntity,
+}
+
+/// What Claude released for one window of a limit: the tokens and the weight counted up to the last
+/// measurement of that window, divided by the share Claude reported then.
+pub struct UsageReleaseEntity {
+    pub start: Timestamp,
+    pub current: bool,
+    /// `None` when no measurement of this window was high enough to count.
+    pub tokens: Option<u64>,
+    pub weight: Option<u64>,
+    /// How far the release may be off, as a share of it, from the step Claude rounds its percentage to.
+    pub margin: f64,
+}
+
+/// The released totals of the last weeks and five-hour windows, oldest first, with whether Claude changed them.
+pub struct UsageLimitHistoryEntity {
+    pub weeks: Vec<UsageReleaseEntity>,
+    pub week_change: UsageLimitChangeDecisionObject,
+    pub five_hours: Vec<UsageReleaseEntity>,
+    pub five_hour_change: UsageLimitChangeDecisionObject,
+}
+
+impl UsageLimitHistoryEntity {
+    pub fn to_view(&self) -> UsageLimitHistoryView {
+        UsageLimitHistoryView {
+            weeks: release_strip(&self.weeks, &self.week_change, |start| {
+                format!("wk {}", week_number(start))
+            }),
+            five_hours: release_strip(&self.five_hours, &self.five_hour_change, |start| {
+                format!("{} {}", weekday_label(day_weekday(start)), clock_label(start))
+            }),
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageLimitHistoryView {
+    pub weeks: UsageReleaseStripView,
+    pub five_hours: UsageReleaseStripView,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageReleaseStripView {
+    pub change_label: String,
+    pub change_tone: &'static str,
+    pub bars: Vec<UsageReleaseBarView>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageReleaseBarView {
+    pub label: String,
+    pub current: bool,
+    /// The weight released, in tokens at the average way of working of the measured windows.
+    pub weighed: Option<UsageReleaseValueView>,
+    /// The tokens released, at the way of working of that window.
+    pub counted: Option<UsageReleaseValueView>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageReleaseValueView {
+    pub label: String,
+    /// The height of the bar and the ends of its margin, as a percentage of the strip.
+    pub height: f64,
+    pub low: f64,
+    pub high: f64,
+}
+
+/// The bars of one limit, the weighed ones in tokens at the average way of working, so that only a change by
+/// Claude moves them.
+fn release_strip(
+    releases: &[UsageReleaseEntity],
+    change: &UsageLimitChangeDecisionObject,
+    label_of: impl Fn(Timestamp) -> String,
+) -> UsageReleaseStripView {
+    let (tokens, weight) = releases
+        .iter()
+        .filter_map(|release| release.tokens.zip(release.weight))
+        .fold((0u64, 0u64), |(tokens, weight), (release_tokens, release_weight)| {
+            (tokens + release_tokens, weight + release_weight)
+        });
+    let tokens_per_weight = tokens as f64 / weight.max(1) as f64;
+    let weighed: Vec<Option<f64>> = releases
+        .iter()
+        .map(|release| release.weight.map(|weight| weight as f64 * tokens_per_weight))
+        .collect();
+    let counted: Vec<Option<f64>> = releases
+        .iter()
+        .map(|release| release.tokens.map(|tokens| tokens as f64))
+        .collect();
+    let top = |amounts: &[Option<f64>]| {
+        releases
+            .iter()
+            .zip(amounts)
+            .filter_map(|(release, amount)| amount.map(|amount| amount * (1.0 + release.margin)))
+            .fold(1.0, f64::max)
+    };
+    let (weighed_top, counted_top) = (top(&weighed), top(&counted));
+    let value = |amount: Option<f64>, margin: f64, top: f64| {
+        amount.map(|amount| UsageReleaseValueView {
+            label: token_label(amount.round() as u64),
+            height: amount / top * 100.0,
+            low: amount * (1.0 - margin) / top * 100.0,
+            high: (amount * (1.0 + margin) / top * 100.0).min(100.0),
+        })
+    };
+    let change_label = match (
+        change.change,
+        change.compared_with.and_then(|index| releases.get(index)),
+    ) {
+        (UsageLimitChangeEnum::Raised | UsageLimitChangeEnum::Lowered, Some(earlier)) => format!(
+            "{} · ≈ {:+.0}% t.o.v. {}",
+            change.change.label(),
+            change.difference * 100.0,
+            label_of(earlier.start)
+        ),
+        _ => change.change.label().to_owned(),
+    };
+    UsageReleaseStripView {
+        change_label,
+        change_tone: change.change.tone(),
+        bars: releases
+            .iter()
+            .zip(weighed.iter().zip(&counted))
+            .map(|(release, (weighed, counted))| UsageReleaseBarView {
+                label: label_of(release.start),
+                current: release.current,
+                weighed: value(*weighed, release.margin, weighed_top),
+                counted: value(*counted, release.margin, counted_top),
+            })
+            .collect(),
+    }
 }
 
 #[derive(Serialize)]
@@ -450,6 +594,8 @@ pub struct UsageView {
     pub day_chart: Option<UsageWeekChartView>,
     pub kinds: TokenKindsView,
     pub factors: TokenFactorTableView,
+    /// What Claude released in the last weeks and five-hour windows; `None` for a finished week.
+    pub limit_history: Option<UsageLimitHistoryView>,
 }
 
 /// The two meters in the sidebar.
@@ -583,6 +729,7 @@ impl UsageOverviewEntity {
                 compare: with_average(week_lines(&self.weeks, end.duration_since(self.week().window_start))),
             }),
             day_chart: self.day_chart(total),
+            limit_history: Some(self.limit_history.to_view()),
         }
     }
 
@@ -722,6 +869,7 @@ impl UsageOverviewEntity {
             models: shares(&week.models, week_cost),
             kinds: token_kinds_view(&week.kinds),
             factors: token_factor_table(),
+            limit_history: None,
             week_chart: usage_chart(ChartFacts {
                 scale,
                 title: format!("Week {}", week_number(week.start)),
@@ -767,7 +915,9 @@ impl UsageOverviewEntity {
             left_suffix: window.to_owned(),
             used_label: match count.estimate.total {
                 Some(total) => format!(
-                    "≈ {} tokens bij je huidige manier van werken",
+                    "≈ {} tokens per {} · nog ≈ {} bij je huidige manier van werken",
+                    token_label(total),
+                    if count.name == "Week" { "week" } else { "5 uur" },
                     token_label(total.saturating_sub(count.used))
                 ),
                 None => view.used_label.clone(),

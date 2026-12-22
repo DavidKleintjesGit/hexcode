@@ -15,6 +15,9 @@ pub struct UsageCountObject {
     pub five_hour_resets_at: Timestamp,
     pub week_tokens: u64,
     pub five_hour_tokens: u64,
+    pub week_weight: u64,
+    pub five_hour_weight: u64,
+    pub step: f64,
 }
 
 #[async_trait]
