@@ -12,7 +12,7 @@ use tokio::task::JoinSet;
 
 use crate::config::services::Sources;
 use crate::disk::{files_in, folders_in};
-use crate::session::entities::SessionEntityCollection;
+use crate::session::entities::{SessionEntityCollection, SessionTokenKindsEntity};
 
 /// How many logs are read at once, leaving the disk to the rest of Hexcode.
 const READERS: usize = 4;
@@ -24,6 +24,14 @@ pub struct Tokens {
     output_tokens: u64,
     cache_creation_input_tokens: u64,
     cache_read_input_tokens: u64,
+    #[serde(skip_serializing)]
+    cache_creation: CacheCreation,
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(default)]
+struct CacheCreation {
+    ephemeral_1h_input_tokens: u64,
 }
 
 impl Tokens {
@@ -32,6 +40,17 @@ impl Tokens {
         self.output_tokens += other.output_tokens;
         self.cache_creation_input_tokens += other.cache_creation_input_tokens;
         self.cache_read_input_tokens += other.cache_read_input_tokens;
+        self.cache_creation.ephemeral_1h_input_tokens += other.cache_creation.ephemeral_1h_input_tokens;
+    }
+
+    fn kinds(self) -> SessionTokenKindsEntity {
+        SessionTokenKindsEntity {
+            input: self.input_tokens,
+            output: self.output_tokens,
+            cache_write: self.cache_creation_input_tokens,
+            cache_write_1h: self.cache_creation.ephemeral_1h_input_tokens,
+            cache_read: self.cache_read_input_tokens,
+        }
     }
 
     fn total(self) -> u64 {
@@ -45,6 +64,15 @@ pub struct SessionUsage {
     pub total: u64,
     pub week: u64,
     models: BTreeMap<String, Tokens>,
+}
+
+impl SessionUsage {
+    /// The tokens of each model the session used, by kind.
+    pub fn kinds_per_model(&self) -> impl Iterator<Item = (&str, SessionTokenKindsEntity)> {
+        self.models
+            .iter()
+            .map(|(model, tokens)| (model.as_str(), tokens.kinds()))
+    }
 }
 
 #[derive(Deserialize)]

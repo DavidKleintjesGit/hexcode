@@ -1,14 +1,16 @@
 import { Link, router } from '@inertiajs/react';
 import { useRef, useState } from 'react';
 
+import MeasureSwitch from '@/components/MeasureSwitch';
 import { shareColours } from '@/components/UsageMeter';
 import AppLayout from '@/layouts/AppLayout';
-import {
-    formatTokens,
-    type SessionPrompt,
-    type SessionShare,
-    type SessionTimeline,
-    type SessionUsageDetail,
+import type {
+    SessionContextMoment,
+    SessionPrompt,
+    SessionShare,
+    SessionTimeline,
+    SessionUsageDetail,
+    UsageMeasure,
 } from '@/types/concept';
 
 export default function Show({ usage }: { usage: SessionUsageDetail }) {
@@ -41,11 +43,14 @@ export default function Show({ usage }: { usage: SessionUsageDetail }) {
                             </span>
                         </p>
                     </div>
-                    <div className="flex flex-col items-start gap-1">
-                        <b className="font-serif text-4xl leading-none font-semibold text-gold md:text-[44px]">
-                            {formatTokens(usage.total)}
-                        </b>
-                        <span className="text-[13px] text-muted">tokens</span>
+                    <div className="flex flex-wrap items-end gap-4">
+                        <div className="flex flex-col items-start gap-1">
+                            <b className="font-serif text-4xl leading-none font-semibold text-gold md:text-[44px]">
+                                {usage.totalLabel}
+                            </b>
+                            <span className="text-[13px] text-muted">{usage.totalSuffix}</span>
+                        </div>
+                        <MeasureSwitch measure={usage.measure} />
                     </div>
                 </header>
 
@@ -61,25 +66,36 @@ export default function Show({ usage }: { usage: SessionUsageDetail }) {
                     ))}
                 </div>
 
-                <section className="flex flex-col gap-2.5 rounded-2xl bg-column p-4 md:p-5">
-                    <h2 className="text-[15px] font-semibold">Soort tokens</h2>
-                    <div className="relative flex h-4 overflow-hidden rounded-lg bg-[repeating-linear-gradient(135deg,var(--panel)_0_6px,var(--soft)_6px_12px)]">
-                        {usage.kinds.map((kind) => (
-                            <i
-                                key={kind.name}
-                                title={kind.name}
-                                className="block h-full"
-                                style={{ width: `${kind.width}%`, background: shareColours[kind.tone] }}
-                            />
-                        ))}
-                    </div>
-                    <ShareList shares={usage.kinds} />
-                </section>
+                <div className="grid gap-3.5 lg:grid-cols-2">
+                    <section className="flex flex-col gap-2.5 rounded-2xl bg-column p-4">
+                        <h2 className="text-[15px] font-semibold">Soort tokens</h2>
+                        <div className="relative flex h-4 overflow-hidden rounded-lg bg-[repeating-linear-gradient(135deg,var(--panel)_0_6px,var(--soft)_6px_12px)]">
+                            {usage.kinds.map((kind) => (
+                                <i
+                                    key={kind.name}
+                                    title={kind.name}
+                                    className="block h-full"
+                                    style={{ width: `${kind.width}%`, background: shareColours[kind.tone] }}
+                                />
+                            ))}
+                        </div>
+                        <ShareList shares={usage.kinds} />
+                    </section>
+                    <section className="flex flex-col gap-2 rounded-2xl bg-column p-4">
+                        <h2 className="text-[15px] font-semibold">Waar de tokens heen gingen</h2>
+                        {usage.fills.length > 0 ? (
+                            <ShareList shares={usage.fills} wide />
+                        ) : (
+                            <p className="py-2 text-sm text-muted">Geen hulpmiddelen gebruikt.</p>
+                        )}
+                    </section>
+                </div>
 
                 {chart && (
                     <section className="flex flex-col gap-3 rounded-2xl bg-column p-4 md:p-5">
                         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                            <h2 className="text-[15px] font-semibold">Sessiegrootte per stap</h2>
+                            <h2 className="text-[15px] font-semibold">Context</h2>
+                            <span className="text-xs text-muted">sessiegrootte per stap</span>
                             <span className={`text-sm font-medium ${chart.over ? 'text-gold' : 'text-green'}`}>
                                 {chart.overLabel}
                             </span>
@@ -184,27 +200,18 @@ export default function Show({ usage }: { usage: SessionUsageDetail }) {
                             </span>
                             <span>{chart.endLabel}</span>
                         </div>
+                        {usage.context.length > 0 && <ContextContents moments={usage.context} />}
                     </section>
                 )}
 
-                <div className="grid gap-3.5 lg:grid-cols-2">
-                    <section className="flex flex-col gap-2 rounded-2xl bg-column p-4">
-                        <h2 className="text-[15px] font-semibold">Waar de tokens heen gingen</h2>
-                        {usage.fills.length > 0 ? (
-                            <ShareList shares={usage.fills} wide />
-                        ) : (
-                            <p className="py-2 text-sm text-muted">Geen hulpmiddelen gebruikt.</p>
-                        )}
-                    </section>
-                    <section className="flex flex-col gap-2 rounded-2xl bg-column p-4">
-                        <h2 className="text-[15px] font-semibold">Duurste prompts</h2>
-                        {usage.prompts.length > 0 ? (
-                            <PromptList key={usage.rangeLabel} prompts={usage.prompts} sessionId={session.id} />
-                        ) : (
-                            <p className="py-2 text-sm text-muted">Geen prompts gevonden.</p>
-                        )}
-                    </section>
-                </div>
+                <section className="flex flex-col gap-2 rounded-2xl bg-column p-4">
+                    <h2 className="text-[15px] font-semibold">Duurste prompts</h2>
+                    {usage.prompts.length > 0 ? (
+                        <PromptList key={usage.rangeLabel} usage={usage} />
+                    ) : (
+                        <p className="py-2 text-sm text-muted">Geen prompts gevonden.</p>
+                    )}
+                </section>
 
                 {usage.task && usage.others.length > 0 && (
                     <section className="flex flex-col gap-2 rounded-2xl bg-column p-4">
@@ -226,7 +233,7 @@ export default function Show({ usage }: { usage: SessionUsageDetail }) {
                                     </Link>
                                     <span className="hidden text-muted sm:block">{other.meta}</span>
                                     <span className="w-20 text-right font-mono whitespace-nowrap text-gold">
-                                        {formatTokens(other.tokens)}
+                                        {other.tokensLabel}
                                     </span>
                                 </li>
                             ))}
@@ -264,9 +271,112 @@ const PERIODS = [
     { key: 'laatste', label: 'Laatste opdracht' },
 ] as const;
 
-/** Shows the stretch of the session with the given period or dragged-out stretch. */
-function showStretch(sessionId: string, query: Record<string, string | number>) {
-    router.get(`/sessies/${encodeURIComponent(sessionId)}`, query, { preserveScroll: true, preserveState: false });
+/** Shows the stretch of the session with the given period or dragged-out stretch, in the measure shown. */
+function showStretch(sessionId: string, measure: UsageMeasure, query: Record<string, string | number>) {
+    router.get(
+        `/sessies/${encodeURIComponent(sessionId)}`,
+        measure === 'gewicht' ? { ...query, maat: measure } : query,
+        { preserveScroll: true, preserveState: false },
+    );
+}
+
+/** What the context held at the first step, at its peak or at the last step. */
+function ContextContents({ moments }: { moments: SessionContextMoment[] }) {
+    const [chosen, setChosen] = useState(Math.min(1, moments.length - 1));
+    const moment = moments[chosen];
+
+    return (
+        <div className="mt-4 flex flex-col gap-4 border-t border-line pt-5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <h3 className="text-[15px] font-semibold">Wat zit er in de context</h3>
+                <div className="flex rounded-[10px] border border-line bg-panel p-0.5 text-xs" role="group">
+                    {moments.map((option, index) => (
+                        <button
+                            key={option.name}
+                            type="button"
+                            aria-pressed={chosen === index}
+                            onClick={() => setChosen(index)}
+                            className={`cursor-pointer rounded-lg px-3 py-1 ${chosen === index ? 'bg-card font-semibold text-ink' : 'text-muted hover:text-ink'}`}
+                        >
+                            {option.name}
+                        </button>
+                    ))}
+                </div>
+                <span className="font-mono text-xs text-muted">{moment.stepLabel}</span>
+            </div>
+            <div className="flex h-4 overflow-hidden rounded-lg bg-panel">
+                {moment.layers.map((layer) => (
+                    <i
+                        key={layer.group + layer.name}
+                        title={`${layer.name} · ${layer.sizeLabel}`}
+                        className={`block h-full ${layer.group === 'Gesprek' ? 'opacity-60' : ''}`}
+                        style={{ width: `${layer.width}%`, background: shareColours[layer.tone] }}
+                    />
+                ))}
+            </div>
+            <div className="grid gap-6 lg:grid-cols-2">
+                <div className="flex flex-col gap-4">
+                    {(['Vaste basis', 'Gesprek'] as const).map((group) => (
+                        <div key={group} className="flex flex-col gap-1">
+                            <h4 className="text-xs text-muted">{group}</h4>
+                            <ul className="flex flex-col">
+                                {moment.layers
+                                    .filter((layer) => layer.group === group)
+                                    .map((layer) => (
+                                        <li
+                                            key={layer.name}
+                                            className="grid grid-cols-[12px_minmax(0,1fr)_72px] items-center gap-2.5 border-b border-line px-1 py-1.5 text-[13px] last:border-b-0"
+                                        >
+                                            <i
+                                                className={`size-2.5 rounded-[3px] ${group === 'Gesprek' ? 'opacity-60' : ''}`}
+                                                style={{ background: shareColours[layer.tone] }}
+                                            />
+                                            <span className="truncate">
+                                                {layer.name}
+                                                {layer.estimated && (
+                                                    <span className="ml-1.5 text-xs text-muted">geschat</span>
+                                                )}
+                                            </span>
+                                            <span className="text-right font-mono whitespace-nowrap">
+                                                {layer.sizeLabel}
+                                            </span>
+                                        </li>
+                                    ))}
+                            </ul>
+                        </div>
+                    ))}
+                </div>
+                <div className="flex flex-col gap-1">
+                    <h4 className="text-xs text-muted">Grootste stukken</h4>
+                    {moment.pieces.length > 0 ? (
+                        <ul className="flex flex-col">
+                            {moment.pieces.map((piece, index) => (
+                                <li
+                                    key={index}
+                                    className="grid grid-cols-[minmax(0,1fr)_64px] gap-x-2.5 gap-y-0.5 border-b border-line px-1 py-1.5 text-[13px] last:border-b-0"
+                                >
+                                    <span className="truncate font-mono text-xs" title={piece.label}>
+                                        {piece.label}
+                                    </span>
+                                    <span className="text-right font-mono whitespace-nowrap">{piece.sizeLabel}</span>
+                                    <span className="col-span-2 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                                        {piece.stayLabel}
+                                        {piece.flags.map((flag) => (
+                                            <span key={flag} className="rounded-md bg-gold/15 px-1.5 text-gold">
+                                                {flag}
+                                            </span>
+                                        ))}
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+                    ) : (
+                        <p className="py-2 text-sm text-muted">Nog geen hulpmiddelen in de context.</p>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
 }
 
 function PeriodBar({ usage }: { usage: SessionUsageDetail }) {
@@ -279,7 +389,7 @@ function PeriodBar({ usage }: { usage: SessionUsageDetail }) {
                             key={period.key}
                             type="button"
                             aria-pressed={usage.period === period.key}
-                            onClick={() => showStretch(usage.session.id, { periode: period.key })}
+                            onClick={() => showStretch(usage.session.id, usage.measure, { periode: period.key })}
                             className={`rounded-lg px-3 py-1 ${usage.period === period.key ? 'bg-card font-semibold text-ink' : 'text-muted hover:text-ink'}`}
                         >
                             {period.label}
@@ -290,20 +400,30 @@ function PeriodBar({ usage }: { usage: SessionUsageDetail }) {
                 {usage.period === 'gekozen' && (
                     <button
                         type="button"
-                        onClick={() => showStretch(usage.session.id, { periode: 'alles' })}
+                        onClick={() => showStretch(usage.session.id, usage.measure, { periode: 'alles' })}
                         className="rounded-lg border border-line px-2.5 py-1 text-xs text-muted hover:text-ink"
                     >
                         Uitzoomen
                     </button>
                 )}
             </div>
-            {usage.timeline && <Timeline timeline={usage.timeline} sessionId={usage.session.id} />}
+            {usage.timeline && (
+                <Timeline timeline={usage.timeline} sessionId={usage.session.id} measure={usage.measure} />
+            )}
         </section>
     );
 }
 
 /** The tokens per slice of time; dragging over it zooms in on that stretch, a double click zooms out. */
-function Timeline({ timeline, sessionId }: { timeline: SessionTimeline; sessionId: string }) {
+function Timeline({
+    timeline,
+    sessionId,
+    measure,
+}: {
+    timeline: SessionTimeline;
+    sessionId: string;
+    measure: UsageMeasure;
+}) {
     const area = useRef<HTMLDivElement>(null);
     const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
     const share = (clientX: number) => {
@@ -327,14 +447,14 @@ function Timeline({ timeline, sessionId }: { timeline: SessionTimeline; sessionI
                 onPointerUp={(event) => {
                     const to = share(event.clientX);
                     if (drag && Math.abs(to - drag.from) > 0.01) {
-                        showStretch(sessionId, {
+                        showStretch(sessionId, measure, {
                             van: moment(Math.min(drag.from, to)),
                             tot: moment(Math.max(drag.from, to)),
                         });
                     }
                     setDrag(null);
                 }}
-                onDoubleClick={() => showStretch(sessionId, { periode: 'alles' })}
+                onDoubleClick={() => showStretch(sessionId, measure, { periode: 'alles' })}
             >
                 {timeline.bars.map((bar) => (
                     <i
@@ -365,7 +485,9 @@ function Timeline({ timeline, sessionId }: { timeline: SessionTimeline; sessionI
     );
 }
 
-function PromptList({ prompts, sessionId }: { prompts: SessionPrompt[]; sessionId: string }) {
+function PromptList({ usage }: { usage: SessionUsageDetail }) {
+    const prompts: SessionPrompt[] = usage.prompts;
+    const sessionId = usage.session.id;
     const [shown, setShown] = useState(PROMPTS_PER_PAGE);
     const [open, setOpen] = useState<number | null>(null);
 
@@ -387,9 +509,7 @@ function PromptList({ prompts, sessionId }: { prompts: SessionPrompt[]; sessionI
                                 )}
                             </span>
                             <span className="text-right text-xs text-muted">{prompt.stepsLabel}</span>
-                            <span className="text-right font-mono whitespace-nowrap">
-                                {formatTokens(prompt.tokens)}
-                            </span>
+                            <span className="text-right font-mono whitespace-nowrap">{prompt.tokensLabel}</span>
                         </button>
                         {open === index && (
                             <div className="flex flex-col gap-1 px-1 pb-2">
@@ -397,7 +517,10 @@ function PromptList({ prompts, sessionId }: { prompts: SessionPrompt[]; sessionI
                                     <button
                                         type="button"
                                         onClick={() =>
-                                            showStretch(sessionId, { van: prompt.from ?? 0, tot: prompt.until ?? 0 })
+                                            showStretch(sessionId, usage.measure, {
+                                                van: prompt.from ?? 0,
+                                                tot: prompt.until ?? 0,
+                                            })
                                         }
                                         className="self-start rounded-lg border border-line px-2.5 py-1 text-xs text-muted hover:text-ink"
                                     >
@@ -423,7 +546,7 @@ function PromptList({ prompts, sessionId }: { prompts: SessionPrompt[]; sessionI
                                                 )}
                                             </span>
                                             <span className="text-right font-mono whitespace-nowrap">
-                                                {formatTokens(step.tokens)}
+                                                {step.tokensLabel}
                                             </span>
                                         </li>
                                     ))}

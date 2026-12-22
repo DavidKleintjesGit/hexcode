@@ -55,6 +55,25 @@ struct LogLine {
     #[serde(default)]
     is_compact_summary: bool,
     message: Option<LogMessage>,
+    attachment: Option<LogAttachment>,
+}
+
+/// What Claude Code adds to the context besides the conversation: rules, memory, skills and server instructions.
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct LogAttachment {
+    #[serde(rename = "type")]
+    kind: String,
+    files: Vec<LogInstructionFile>,
+    content: Option<String>,
+    added_blocks: Vec<String>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct LogInstructionFile {
+    path: String,
+    content: String,
 }
 
 #[derive(Deserialize)]
@@ -184,6 +203,7 @@ fn read_session(main_logs: &[PathBuf], agent_logs: &[PathBuf]) -> laravel::Resul
     let mut session_log = SessionLogEntity::default();
     let mut step_index: HashMap<String, usize> = HashMap::new();
     let mut tool_names: HashMap<String, String> = HashMap::new();
+    let mut tool_labels: HashMap<String, String> = HashMap::new();
     for log_path in main_logs {
         read_lines(log_path, |line, length| {
             let Ok(log_line) = serde_json::from_slice::<LogLine>(line) else {
@@ -194,6 +214,32 @@ fn read_session(main_logs: &[PathBuf], agent_logs: &[PathBuf]) -> laravel::Resul
             {
                 if session_log.compactions.last() != Some(&session_log.steps.len()) {
                     session_log.compactions.push(session_log.steps.len());
+                }
+                return;
+            }
+            // What is attached before the first answer is part of the fixed base every answer reads.
+            if let Some(attachment) = log_line.attachment.filter(|_| session_log.steps.is_empty()) {
+                let parts = &mut session_log.base_parts;
+                match attachment.kind.as_str() {
+                    "instructions" => {
+                        for file in attachment.files {
+                            let size = file.content.len() as u64;
+                            if file.path.to_lowercase().contains("memory") {
+                                parts.memory += size;
+                            } else {
+                                parts.rules += size;
+                            }
+                        }
+                    }
+                    "skill_listing" => parts.skills += attachment.content.map_or(0, |content| content.len() as u64),
+                    "mcp_instructions_delta" => {
+                        parts.mcp += attachment
+                            .added_blocks
+                            .iter()
+                            .map(|block| block.len() as u64)
+                            .sum::<u64>();
+                    }
+                    _ => {}
                 }
                 return;
             }
@@ -208,7 +254,9 @@ fn read_session(main_logs: &[PathBuf], agent_logs: &[PathBuf]) -> laravel::Resul
                             if let (Some(id), Some(name)) = (&block.id, &block.name)
                                 && tool_names.insert(id.clone(), name.clone()).is_none()
                             {
-                                actions.push(action_label(name, block.input.as_ref()));
+                                let label = action_label(name, block.input.as_ref());
+                                tool_labels.insert(id.clone(), label.clone());
+                                actions.push(label);
                             }
                         }
                     }
@@ -251,6 +299,12 @@ fn read_session(main_logs: &[PathBuf], agent_logs: &[PathBuf]) -> laravel::Resul
                                 .map_or("", String::as_str);
                             session_log.fills.push(SessionFillEntity {
                                 family: tool_family(name, image),
+                                label: result
+                                    .tool_use_id
+                                    .as_ref()
+                                    .and_then(|id| tool_labels.get(id))
+                                    .cloned()
+                                    .unwrap_or_else(|| name.to_owned()),
                                 characters: share,
                                 step: session_log.steps.len(),
                             });

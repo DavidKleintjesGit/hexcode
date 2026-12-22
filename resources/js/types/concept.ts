@@ -418,7 +418,22 @@ export interface SessionSizeChart {
 export interface SessionStep {
     timeLabel: string;
     actions: string[];
-    tokens: number;
+    tokensLabel: string;
+}
+
+/** What the context held at one step; mirrors `SessionContextMomentView`. */
+export interface SessionContextMoment {
+    name: string;
+    stepLabel: string;
+    layers: {
+        group: 'Vaste basis' | 'Gesprek';
+        name: string;
+        sizeLabel: string;
+        width: number;
+        tone: number;
+        estimated: boolean;
+    }[];
+    pieces: { label: string; sizeLabel: string; stayLabel: string; flags: string[] }[];
 }
 
 export interface SessionPrompt {
@@ -426,6 +441,7 @@ export interface SessionPrompt {
     momentLabel: string;
     stepsLabel: string;
     tokens: number;
+    tokensLabel: string;
     from: number | null;
     until: number | null;
     steps: SessionStep[];
@@ -445,7 +461,7 @@ export interface SessionOther {
     name: string;
     running: boolean;
     meta: string;
-    tokens: number;
+    tokensLabel: string;
 }
 
 export interface SessionUsageDetail {
@@ -455,6 +471,10 @@ export interface SessionUsageDetail {
     rangeLabel: string;
     timeline: SessionTimeline | null;
     total: number;
+    totalLabel: string;
+    totalSuffix: string;
+    measure: UsageMeasure;
+    context: SessionContextMoment[];
     tiles: SessionTile[];
     kinds: SessionShare[];
     chart: SessionSizeChart | null;

@@ -1,9 +1,12 @@
 use crate::personal_work::{PersonalWork, apply_projects};
 use laravel::time::{Timestamp, tz};
 
-use crate::session::entities::{SessionEntityCollection, SessionId, SessionPeriodEnum, SessionUsageEntity};
+use crate::session::entities::{
+    SessionEntityCollection, SessionId, SessionPeriodEnum, SessionUsageEntity, usage_amount,
+};
 use crate::session::repositories::{SessionLogRepository, SessionRepository};
 use crate::session::usage::ClaudeUsage;
+use crate::usage::entities::UsageMeasureEnum;
 
 /// Lists the sessions that are open in Claude Desktop.
 pub struct ListSessionsAction;
@@ -24,6 +27,9 @@ pub struct ShowSessionUsageAction {
     /// The stretch dragged out on the timeline, which wins over `period`.
     pub chosen: Option<(Timestamp, Timestamp)>,
     pub now: Timestamp,
+    pub measure: UsageMeasureEnum,
+    /// The weight of a whole week's limit, from [`crate::usage::actions::EstimateWeekBudgetAction`].
+    pub week_budget: Option<u64>,
 }
 
 impl ShowSessionUsageAction {
@@ -91,11 +97,18 @@ impl ShowSessionUsageAction {
                 .0
                 .into_iter()
                 .map(|other| {
-                    let tokens = usage.get(&other.id.0).map_or(0, |usage| usage.total);
-                    (other, tokens)
+                    let amount = usage.get(&other.id.0).map_or(0, |usage| {
+                        usage
+                            .kinds_per_model()
+                            .map(|(model, kinds)| usage_amount(self.measure, model, kinds))
+                            .sum()
+                    });
+                    (other, amount)
                 })
                 .collect(),
             session,
+            measure: self.measure,
+            week_budget: self.week_budget,
         })
     }
 }
