@@ -371,6 +371,9 @@ export interface Usage {
     weekChart: UsageWeekChart;
     dayChart: UsageWeekChart | null;
     measure: UsageMeasure;
+    bases: { name: string; sizeLabel: string; sessionsLabel: string; width: number }[];
+    servers: { name: string; sizeLabel: string; useLabel: string; unused: boolean }[];
+    serversLabel: string;
 }
 
 /** What usage is written in: tokens as counted, or their weight as a share of the week. */

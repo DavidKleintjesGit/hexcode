@@ -2,8 +2,8 @@ use async_trait::async_trait;
 use laravel::time::Timestamp;
 
 use crate::usage::entities::{
-    ClaudeRateLimitEntity, TokenRecordEntityCollection, UsageMeasurementEntity, UsageMeasurementEntityCollection,
-    UsageShareEntity, UsageWeekEntity, UsageWeekEntityCollection,
+    ClaudeRateLimitEntity, SessionOpeningEntityCollection, TokenRecordEntityCollection, UsageMeasurementEntity,
+    UsageMeasurementEntityCollection, UsageShareEntity, UsageWeekEntity, UsageWeekEntityCollection,
 };
 
 /// One measurement: what Claude reported and what was counted in the logs at that moment.
@@ -52,6 +52,13 @@ pub trait TokenLogRepository: Send + Sync {
     ///
     /// Returns an error when the log folder exists but cannot be read.
     async fn since(&self, since: Timestamp) -> laravel::Result<TokenRecordEntityCollection>;
+
+    /// How every session that started from `since` on began.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the log folder exists but cannot be read.
+    async fn openings_since(&self, since: Timestamp) -> laravel::Result<SessionOpeningEntityCollection>;
 }
 
 /// The summary of one finished week, from reset to reset.

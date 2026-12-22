@@ -110,6 +110,44 @@ impl ShowUsageAction {
             .min(weighed_from)
             .min(day_bounds.last().map_or(now, |(start, _)| *start));
         let records = token_log_repository.since(earliest).await?;
+        let mut openings = token_log_repository
+            .openings_since(minus(now, SignedDuration::from_hours(24 * 14)))
+            .await?
+            .0;
+        openings.retain(|opening| opening.base > 0);
+        openings.sort_by_key(|opening| std::cmp::Reverse(opening.at));
+        let mut bases: std::collections::BTreeMap<String, (u64, usize)> = std::collections::BTreeMap::new();
+        for opening in &openings {
+            let entry = bases
+                .entry(project_of(&opening.folder, project_entities, personal_work))
+                .or_default();
+            entry.0 += opening.base;
+            entry.1 += 1;
+        }
+        let mut bases: Vec<(String, u64, usize)> = bases
+            .into_iter()
+            .map(|(project, (sum, sessions))| (project, sum / sessions as u64, sessions))
+            .collect();
+        bases.sort_by_key(|(_, base, _)| std::cmp::Reverse(*base));
+        // The servers of the most recent sessions: whether they were loaded, how much their instructions
+        // weigh and whether any of their tools was called.
+        let recent = &openings[..openings.len().min(RECENT_SESSIONS)];
+        let mut servers: std::collections::BTreeMap<String, (u64, usize, usize)> = std::collections::BTreeMap::new();
+        for opening in recent {
+            for (server, characters) in &opening.servers {
+                let name = opening.server_names.get(server).unwrap_or(server).clone();
+                let entry = servers.entry(name).or_default();
+                entry.0 = entry.0.max(characters / 4);
+                entry.1 += 1;
+                entry.2 += usize::from(opening.servers_used.contains(server));
+            }
+        }
+        let mut servers: Vec<(String, u64, usize, usize)> = servers
+            .into_iter()
+            .map(|(name, (size, loaded, used))| (name, size, loaded, used))
+            .collect();
+        servers.sort_by_key(|(_, _, loaded, used)| (*used, std::cmp::Reverse(*loaded)));
+        let recent_sessions = recent.len();
 
         // Claude opens a five-hour window on the first answer after the previous window ended, so a window whose
         // reset passed is followed by the windows the logs opened since.
@@ -319,6 +357,9 @@ impl ShowUsageAction {
             last_measured_at: latest.map(|measurement| measurement.taken_at),
             measure,
             reach,
+            bases,
+            servers,
+            recent_sessions,
             five_hour_count,
             five_hour_weight,
             week_count,
@@ -608,6 +649,9 @@ impl EstimateWeekBudgetAction {
         Ok(UsageEstimatePolicy.decide(UsageEstimateFactsObject { samples }).total)
     }
 }
+
+/// How many of the most recent sessions the MCP servers are counted over.
+const RECENT_SESSIONS: usize = 14;
 
 fn minus(moment: Timestamp, duration: SignedDuration) -> Timestamp {
     moment.checked_sub(duration).unwrap_or(moment)

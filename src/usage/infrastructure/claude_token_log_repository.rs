@@ -15,7 +15,9 @@ use tokio::task::JoinSet;
 use crate::config::services::Sources;
 use crate::disk::{files_in, folders_in};
 use crate::session::entities::SessionTokenKindsEntity;
-use crate::usage::entities::{TokenRecordEntity, TokenRecordEntityCollection};
+use crate::usage::entities::{
+    SessionOpeningEntity, SessionOpeningEntityCollection, TokenRecordEntity, TokenRecordEntityCollection,
+};
 use crate::usage::repositories::TokenLogRepository;
 
 /// Reads the session logs Claude Code writes under `~/.claude/projects`, sub-agents included.
@@ -29,6 +31,61 @@ pub struct ClaudeTokenLogRepository {
 struct ParsedLog {
     read_to: u64,
     answers: HashMap<String, TokenRecordEntity>,
+    /// How the session began; `None` for a sub-agent's log or one without answers.
+    opening: Option<SessionOpeningEntity>,
+    /// The MCP servers announced before the first answer, with the characters of their instructions.
+    servers: std::collections::BTreeMap<String, u64>,
+    server_names: std::collections::BTreeMap<String, String>,
+    /// The MCP servers called before the opening was known.
+    servers_used: std::collections::BTreeSet<String>,
+}
+
+/// The parts of a line that say which MCP servers a session had and which it called.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ServerLine {
+    attachment: Option<ServerAttachment>,
+    message: Option<ServerMessage>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct ServerAttachment {
+    #[serde(rename = "type")]
+    kind: String,
+    added_names: Vec<String>,
+    added_blocks: Vec<String>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ServerMessage {
+    content: ServerContent,
+}
+
+/// A message's content: blocks, or a plain text whose words are not read.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ServerContent {
+    Blocks(Vec<ServerBlock>),
+    Text(serde::de::IgnoredAny),
+}
+
+impl Default for ServerContent {
+    fn default() -> Self {
+        Self::Blocks(Vec::new())
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ServerBlock {
+    name: Option<String>,
+}
+
+/// The server of an MCP tool name, as `claude-in-chrome` for `mcp__claude-in-chrome__navigate`.
+fn server_of(tool: &str) -> Option<&str> {
+    tool.strip_prefix("mcp__")?.split_once("__").map(|(server, _)| server)
 }
 
 #[singleton(as = dyn TokenLogRepository)]
@@ -107,13 +164,25 @@ impl TokenLogRepository for ClaudeTokenLogRepository {
             .map_err(|error| laravel::Error::msg(error.to_string()))??;
 
         let parsed = self.parsed.lock().await;
-        let records = parsed
+        let records: Vec<TokenRecordEntity> = parsed
             .values()
             .flat_map(|parsed_log| parsed_log.answers.values())
             .filter(|record| record.at >= since)
             .cloned()
             .collect();
         Ok(TokenRecordEntityCollection(records))
+    }
+
+    async fn openings_since(&self, since: Timestamp) -> laravel::Result<SessionOpeningEntityCollection> {
+        self.since(since).await?;
+        let parsed = self.parsed.lock().await;
+        Ok(SessionOpeningEntityCollection(
+            parsed
+                .values()
+                .filter_map(|parsed_log| parsed_log.opening.clone())
+                .filter(|opening| opening.at >= since)
+                .collect(),
+        ))
     }
 }
 
@@ -158,6 +227,62 @@ async fn read_new_lines(
     Ok(())
 }
 
+/// Notes the MCP servers a line announces before the first answer, and the servers whose tools it calls.
+fn read_servers(line: &[u8], parsed_log: &mut ParsedLog) {
+    let Ok(server_line) = serde_json::from_slice::<ServerLine>(line) else {
+        return;
+    };
+    if let Some(attachment) = server_line.attachment.filter(|_| parsed_log.opening.is_none()) {
+        match attachment.kind.as_str() {
+            "mcp_instructions_delta" => {
+                for (name, block) in attachment.added_names.iter().zip(&attachment.added_blocks) {
+                    // Tool names write the server as `plugin_atlassian_atlassian` where its instructions say
+                    // `plugin:atlassian:atlassian`.
+                    let name: String = name
+                        .chars()
+                        .map(|character| {
+                            if character.is_ascii_alphanumeric() || character == '-' {
+                                character
+                            } else {
+                                '_'
+                            }
+                        })
+                        .collect();
+                    *parsed_log.servers.entry(name.clone()).or_default() += block.len() as u64;
+                    if let Some(own_name) = block
+                        .split_once("This connector is named \"")
+                        .and_then(|(_, rest)| rest.split_once('"'))
+                        .map(|(own_name, _)| own_name)
+                    {
+                        parsed_log.server_names.insert(name.clone(), own_name.to_owned());
+                    }
+                }
+            }
+            "deferred_tools_delta" => {
+                for server in attachment.added_names.iter().filter_map(|tool| server_of(tool)) {
+                    parsed_log.servers.entry(server.to_owned()).or_default();
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(ServerMessage {
+        content: ServerContent::Blocks(blocks),
+    }) = server_line.message
+    {
+        let used = match parsed_log.opening.as_mut() {
+            Some(opening) => &mut opening.servers_used,
+            None => &mut parsed_log.servers_used,
+        };
+        for server in blocks
+            .iter()
+            .filter_map(|block| block.name.as_deref().and_then(server_of))
+        {
+            used.insert(server.to_owned());
+        }
+    }
+}
+
 /// Reads the lines added to a log since `read_to`, keeping the last logged state of every answer; a streamed
 /// answer is logged more than once under one id. A line still being written is left for the next read.
 fn read_log(log_path: &Path, mut parsed_log: ParsedLog) -> laravel::Result<ParsedLog> {
@@ -172,6 +297,10 @@ fn read_log(log_path: &Path, mut parsed_log: ParsedLog) -> laravel::Result<Parse
             break;
         }
         parsed_log.read_to += length as u64;
+        let main_log = !log_path.components().any(|part| part.as_os_str() == "subagents");
+        if main_log && line.windows(5).any(|window| window == b"mcp__" || window == b"\"mcp_") {
+            read_servers(&line, &mut parsed_log);
+        }
         if !line.windows(7).any(|window| window == b"\"usage\"") {
             continue;
         }
@@ -179,6 +308,16 @@ fn read_log(log_path: &Path, mut parsed_log: ParsedLog) -> laravel::Result<Parse
             continue;
         };
         let usage = log_line.message.usage;
+        if main_log && parsed_log.opening.is_none() {
+            parsed_log.opening = Some(SessionOpeningEntity {
+                at: log_line.timestamp,
+                folder: log_line.cwd.clone().unwrap_or_default(),
+                base: usage.input_tokens + usage.cache_creation_input_tokens + usage.cache_read_input_tokens,
+                servers: std::mem::take(&mut parsed_log.servers),
+                servers_used: std::mem::take(&mut parsed_log.servers_used),
+                server_names: std::mem::take(&mut parsed_log.server_names),
+            });
+        }
         parsed_log.answers.insert(
             log_line.message.id,
             TokenRecordEntity {

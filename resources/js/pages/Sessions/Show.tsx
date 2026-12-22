@@ -251,7 +251,7 @@ function ShareList({ shares, wide = false }: { shares: SessionShare[]; wide?: bo
             {shares.map((share) => (
                 <li
                     key={share.name}
-                    className={`grid items-center gap-2.5 border-b border-line px-1 py-1.5 text-[13px] last:border-b-0 ${wide ? 'grid-cols-[12px_minmax(0,1fr)_96px_40px]' : 'grid-cols-[12px_minmax(0,1fr)_64px_40px]'}`}
+                    className={`grid items-center gap-2.5 border-b border-line px-1 py-1.5 text-[13px] last:border-b-0 ${wide ? 'grid-cols-[12px_minmax(0,1fr)_96px_56px]' : 'grid-cols-[12px_minmax(0,1fr)_72px_64px]'}`}
                 >
                     <i className="size-2.5 rounded-[3px]" style={{ background: shareColours[share.tone] }} />
                     <span className="truncate">{share.name}</span>

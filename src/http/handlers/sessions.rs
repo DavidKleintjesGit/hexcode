@@ -58,7 +58,10 @@ pub struct SessionRangeInput {
     maat: Option<String>,
 }
 
-#[allow(clippy::too_many_arguments, reason = "every argument is a store the framework injects")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "every argument is a store the framework injects"
+)]
 pub async fn show(
     Params(id): Params<String>,
     Query(input): Query<SessionRangeInput>,

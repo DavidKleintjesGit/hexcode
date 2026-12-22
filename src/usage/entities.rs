@@ -126,6 +126,23 @@ impl TokenRecordEntity {
 
 pub struct TokenRecordEntityCollection(pub Vec<TokenRecordEntity>);
 
+/// How one session started: the fixed base its first answer read and the MCP servers it had and used.
+#[derive(Clone)]
+pub struct SessionOpeningEntity {
+    pub at: Timestamp,
+    pub folder: PathBuf,
+    /// The context of the first answer.
+    pub base: u64,
+    /// Each MCP server the session had, with the characters of its instructions.
+    pub servers: std::collections::BTreeMap<String, u64>,
+    /// The MCP servers whose tools the session called.
+    pub servers_used: std::collections::BTreeSet<String>,
+    /// The names connectors give themselves, by server.
+    pub server_names: std::collections::BTreeMap<String, String>,
+}
+
+pub struct SessionOpeningEntityCollection(pub Vec<SessionOpeningEntity>);
+
 impl TokenRecordEntityCollection {
     /// The usage from `from` up to and including `until`.
     pub fn total_between(&self, from: Timestamp, until: Timestamp, measure: UsageMeasureEnum) -> u64 {
@@ -270,6 +287,13 @@ pub struct UsageOverviewEntity {
     pub week_weight: UsageLimitEntity,
     /// How many tokens the weight left this week buys with each model family.
     pub reach: Vec<(String, u64)>,
+    /// Per project: the average context of a session's first answer, and how many sessions it is taken over.
+    pub bases: Vec<(String, u64, usize)>,
+    /// Per MCP server of the most recent sessions: the tokens of its instructions, in how many it was loaded
+    /// and in how many its tools were called.
+    pub servers: Vec<(String, u64, usize, usize)>,
+    /// How many recent sessions `servers` counts.
+    pub recent_sessions: usize,
     pub measurement_count: usize,
     pub last_measured_at: Option<Timestamp>,
     /// Tokens per project in the week window, most first.
@@ -419,6 +443,31 @@ pub struct UsageView {
     pub day_chart: Option<UsageWeekChartView>,
     /// The measure the page is written in, as `aantal` or `gewicht`.
     pub measure: &'static str,
+    pub bases: Vec<UsageBaseView>,
+    pub servers: Vec<UsageServerView>,
+    /// What the servers are counted over, as `laatste 14 sessies`.
+    pub servers_label: String,
+}
+
+/// The average fixed base of one project's sessions.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageBaseView {
+    pub name: String,
+    pub size_label: String,
+    pub sessions_label: String,
+    pub width: f64,
+}
+
+/// One MCP server in the fixed base, with how often it was used.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageServerView {
+    pub name: String,
+    pub size_label: String,
+    pub use_label: String,
+    /// Loaded in sessions that never called it.
+    pub unused: bool,
 }
 
 /// The two meters in the sidebar.
@@ -549,7 +598,39 @@ impl UsageOverviewEntity {
                 compare: with_average(week_lines(&self.weeks, end.duration_since(self.week().window_start))),
             }),
             day_chart: self.day_chart(total),
+            bases: self.base_views(),
+            servers: self.server_views(),
+            servers_label: format!("laatste {} sessies", self.recent_sessions),
         }
+    }
+
+    fn base_views(&self) -> Vec<UsageBaseView> {
+        let largest = self.bases.iter().map(|(_, base, _)| *base).max().unwrap_or(0).max(1);
+        self.bases
+            .iter()
+            .map(|(name, base, sessions)| UsageBaseView {
+                name: name.clone(),
+                size_label: token_label(*base),
+                sessions_label: format!("{sessions} sessies"),
+                width: *base as f64 / largest as f64 * 100.0,
+            })
+            .collect()
+    }
+
+    fn server_views(&self) -> Vec<UsageServerView> {
+        self.servers
+            .iter()
+            .map(|(name, size, loaded, used)| UsageServerView {
+                name: name.clone(),
+                size_label: if *size == 0 {
+                    "alleen namen".to_owned()
+                } else {
+                    format!("≈ {}", token_label(*size))
+                },
+                use_label: format!("gebruikt in {used} van {loaded}"),
+                unused: *used == 0,
+            })
+            .collect()
     }
 
     /// Today from midnight against a seventh of the week's limit, with the days before it to compare with.
@@ -702,6 +783,9 @@ impl UsageOverviewEntity {
             }),
             day_chart: None,
             measure: self.measure.key(),
+            bases: self.base_views(),
+            servers: self.server_views(),
+            servers_label: format!("laatste {} sessies", self.recent_sessions),
         }
     }
 

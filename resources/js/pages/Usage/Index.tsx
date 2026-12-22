@@ -85,6 +85,59 @@ export default function Index({ usage }: { usage: Usage }) {
                         <ShareList shares={usage.models} swatches />
                     </section>
                 </div>
+
+                {(usage.bases.length > 0 || usage.servers.length > 0) && (
+                    <div className="grid gap-3.5 lg:grid-cols-2">
+                        <section className="flex flex-col gap-2 rounded-2xl bg-column p-4">
+                            <div className="flex flex-wrap items-baseline gap-x-3">
+                                <h2 className="text-[15px] font-semibold">Vaste basis per project</h2>
+                                <span className="text-xs text-muted">gemiddeld bij stap 1</span>
+                            </div>
+                            <ul className="flex flex-col">
+                                {usage.bases.map((base) => (
+                                    <li
+                                        key={base.name}
+                                        className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_56px_72px] items-center gap-2.5 border-b border-line px-1 py-1.5 text-[13px] last:border-b-0"
+                                    >
+                                        <span className="truncate">{base.name}</span>
+                                        <span className="h-1.5 rounded-full bg-panel">
+                                            <i
+                                                className="block h-full rounded-full bg-accent/70"
+                                                style={{ width: `${base.width}%` }}
+                                            />
+                                        </span>
+                                        <span className="text-right font-mono">{base.sizeLabel}</span>
+                                        <span className="text-right text-xs text-muted">{base.sessionsLabel}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        </section>
+                        <section className="flex flex-col gap-2 rounded-2xl bg-column p-4">
+                            <div className="flex flex-wrap items-baseline gap-x-3">
+                                <h2 className="text-[15px] font-semibold">Hulpmiddelen in de vaste basis</h2>
+                                <span className="text-xs text-muted">{usage.serversLabel}</span>
+                            </div>
+                            <ul className="flex flex-col">
+                                {usage.servers.map((server) => (
+                                    <li
+                                        key={server.name}
+                                        className="grid grid-cols-[minmax(0,1fr)_72px_120px] items-center gap-2.5 border-b border-line px-1 py-1.5 text-[13px] last:border-b-0"
+                                    >
+                                        <span className="truncate">{server.name}</span>
+                                        <span className="text-right font-mono text-xs text-muted">
+                                            {server.sizeLabel}
+                                        </span>
+                                        <span
+                                            className={`text-right text-xs ${server.unused ? 'text-red' : 'text-muted'}`}
+                                        >
+                                            {server.useLabel}
+                                        </span>
+                                    </li>
+                                ))}
+                            </ul>
+                        </section>
+                    </div>
+                )}
             </div>
         </AppLayout>
     );
