@@ -21,7 +21,7 @@ use crate::database::policies::{
 };
 use crate::database::repositories::DatabaseRepository;
 use crate::pull_request::entities::{
-    BuildStatusEntityCollection, PullRequestEntity, PullRequestEntityCollection, PullRequestStateEnum,
+    BuildStateEnum, BuildStatusEntityCollection, PullRequestEntity, PullRequestEntityCollection, PullRequestStateEnum,
 };
 use crate::pull_request::repositories::PullRequestRepository;
 use crate::review::entities::ReviewRoundEntityCollection;
@@ -603,6 +603,17 @@ fn card(
                 changes_requested: pull_request_entity.changes_requested,
                 has_conflicts,
                 build_states: builds.as_ref().map(BuildStatusEntityCollection::states),
+                failed_builds: builds
+                    .as_ref()
+                    .map(|build_status_entities| {
+                        build_status_entities
+                            .0
+                            .iter()
+                            .filter(|build_status_entity| build_status_entity.state == BuildStateEnum::Failed)
+                            .map(|build_status_entity| build_status_entity.name.clone())
+                            .collect()
+                    })
+                    .unwrap_or_default(),
                 open_comments,
                 review_round: review_round_entities
                     .for_branch(&pull_request_entity.repository, &pull_request_entity.source_branch)
@@ -694,6 +705,16 @@ fn card(
         priority: ticket.and_then(|ticket_entity| ticket_entity.priority),
         pull_request_url: pull_request.map(|pull_request_entity| pull_request_entity.url.clone()),
         build_url: builds.as_ref().and_then(BuildStatusEntityCollection::link),
+        build_urls: builds
+            .as_ref()
+            .map(|build_status_entities| {
+                build_status_entities
+                    .0
+                    .iter()
+                    .map(|build_status_entity| (build_status_entity.name.clone(), build_status_entity.url.clone()))
+                    .collect()
+            })
+            .unwrap_or_default(),
         pull_request_ref: pull_request
             .filter(|pull_request_entity| pull_request_entity.state == PullRequestStateEnum::Open)
             .map(|pull_request_entity| (pull_request_entity.repository.clone(), pull_request_entity.id)),

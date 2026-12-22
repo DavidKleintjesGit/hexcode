@@ -835,6 +835,40 @@ function BoardCard({
                     </Link>
                 )}
             </span>
+            {card.problems.length > 0 && (
+                <span className="-mt-0.5 flex flex-col gap-0.5 border-l-2 border-red/35 py-0.5 pl-2.5">
+                    {card.problems.slice(0, 3).map((problem) => {
+                        const content = (
+                            <>
+                                <span className="shrink-0 font-mono text-[10.5px] font-semibold text-muted">
+                                    {problem.source}
+                                </span>
+                                <span className="truncate">{problem.label}</span>
+                            </>
+                        );
+                        const classes = 'flex min-w-0 items-center gap-1.5 text-xs text-red';
+                        return problem.url ? (
+                            <a
+                                key={problem.label}
+                                href={problem.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                onClick={(event) => event.stopPropagation()}
+                                className={`${classes} hover:[&>span:last-child]:underline`}
+                            >
+                                {content}
+                            </a>
+                        ) : (
+                            <span key={problem.label} className={classes}>
+                                {content}
+                            </span>
+                        );
+                    })}
+                    {card.problems.length > 3 && (
+                        <span className="text-xs text-muted">+{card.problems.length - 3} meer</span>
+                    )}
+                </span>
+            )}
             {(card.next || card.signals.length > 0) && (
                 <span className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="max-w-full min-w-0">{card.next && <NextStep next={card.next} card={card} />}</span>

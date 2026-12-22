@@ -79,6 +79,8 @@ export interface Card {
     archive: { changed: boolean; label: string } | null;
     /** Problems besides the status, the user's own first, at most three. */
     signals: Signal[];
+    /** What blocks the pull request, when more than one thing does; mirrors `ProblemView`. */
+    problems: { source: string; label: string; url: string | null }[];
 }
 
 /** A database of no working copy and no card on the board. */

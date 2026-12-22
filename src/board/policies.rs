@@ -78,6 +78,8 @@ pub struct ReviewFactsObject {
     pub has_conflicts: Option<bool>,
     /// The states of the builds on the last commit; `None` when not looked at.
     pub build_states: Option<Vec<BuildStateEnum>>,
+    /// The names of the builds that failed on the last commit, such as `ci/circleci: composer-audit`.
+    pub failed_builds: Vec<String>,
     /// The number of comments nobody resolved yet; `None` when not looked at.
     pub open_comments: Option<u32>,
     /// The last review round of the branch; `None` when it had none.
@@ -224,18 +226,68 @@ pub enum CardStatusEnum {
     ClaudeWorking,
     Changed(u32),
     Unpushed(u32),
-    Behind { commits: u32, target: String },
-    Conflicted { target: String },
+    Behind {
+        commits: u32,
+        target: String,
+    },
+    Conflicted {
+        target: String,
+    },
     NothingCommitted,
     Pushed,
     ChangesRequested,
-    BuildFailed,
+    BuildFailed {
+        build: String,
+    },
+    /// More than one [`CardProblemEnum`] holds; `conflicted` when one of them is a conflict.
+    Problems {
+        count: u32,
+        conflicted: bool,
+    },
     OpenComments(u32),
     Draft,
     Approved,
-    Reviewing { approvals: u32, reviewers: u32 },
+    Reviewing {
+        approvals: u32,
+        reviewers: u32,
+    },
     WithoutReviewers,
-    Merged { target: String },
+    Merged {
+        target: String,
+    },
+}
+
+/// Something on an open pull request that blocks it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CardProblemEnum {
+    Conflicted { target: String },
+    ChangesRequested,
+    BuildFailed { build: String },
+}
+
+impl CardProblemEnum {
+    /// The service the problem comes from.
+    pub fn source(&self) -> &'static str {
+        match self {
+            Self::Conflicted { .. } => "Git",
+            Self::ChangesRequested => "Bitbucket",
+            Self::BuildFailed { build } if build.starts_with("ci/circleci") => "CircleCI",
+            Self::BuildFailed { .. } => "CI",
+        }
+    }
+
+    pub fn label(&self) -> String {
+        match self {
+            Self::Conflicted { target } => format!("Conflict met {target}"),
+            Self::ChangesRequested => "Wijzigingen gevraagd".to_owned(),
+            Self::BuildFailed { build } => format!("{} faalt", build_name(build)),
+        }
+    }
+}
+
+/// The part of a build's name after its service, such as `composer-audit` of `ci/circleci: composer-audit`.
+fn build_name(build: &str) -> &str {
+    build.rsplit_once(": ").map_or(build, |(_, name)| name)
 }
 
 impl CardStatusEnum {
@@ -250,7 +302,8 @@ impl CardStatusEnum {
             Self::NothingCommitted => "Nog niets gecommit".to_owned(),
             Self::Pushed => "Gepusht · nog geen PR".to_owned(),
             Self::ChangesRequested => "Wijzigingen gevraagd".to_owned(),
-            Self::BuildFailed => "Build faalt".to_owned(),
+            Self::BuildFailed { build } => format!("Build faalt · {}", build_name(build)),
+            Self::Problems { count, .. } => format!("{count} problemen"),
             Self::OpenComments(comments) => {
                 format!("{comments} open {}", plural(*comments, "opmerking", "opmerkingen"))
             }
@@ -270,12 +323,12 @@ impl CardStatusEnum {
             | Self::Unpushed(_)
             | Self::Pushed
             | Self::Behind { .. }
-            | Self::BuildFailed
+            | Self::BuildFailed { .. }
             | Self::OpenComments(_)
             | Self::Draft => "gold",
             Self::Reviewing { .. } | Self::WithoutReviewers => "waiting",
-            Self::ChangesRequested => "red",
-            Self::Conflicted { .. } => "conflict",
+            Self::ChangesRequested | Self::Problems { conflicted: false, .. } => "red",
+            Self::Conflicted { .. } | Self::Problems { conflicted: true, .. } => "conflict",
             Self::Approved => "ready",
             Self::Merged { .. } => "green",
         }
@@ -285,13 +338,13 @@ impl CardStatusEnum {
     /// blue, with settled and quiet cards last.
     pub fn urgency(&self) -> u8 {
         match self {
-            Self::Conflicted { .. } => 0,
+            Self::Conflicted { .. } | Self::Problems { .. } => 0,
             Self::ChangesRequested => 1,
             Self::Changed(_)
             | Self::Unpushed(_)
             | Self::Pushed
             | Self::Behind { .. }
-            | Self::BuildFailed
+            | Self::BuildFailed { .. }
             | Self::OpenComments(_)
             | Self::Draft => 2,
             Self::Approved => 3,
@@ -511,12 +564,15 @@ pub struct CardStateDecisionObject {
     pub status: CardStatusEnum,
     pub next: Option<CardNextStepEnum>,
     pub checks: Vec<CardCheckEnum>,
+    /// What blocks the open pull request, most pressing first.
+    pub problems: Vec<CardProblemEnum>,
 }
 
 /// Decides what a card's status line says, what has to happen next and which checks its branch shows.
 /// A merged pull request outweighs everything, an open one outweighs the working copy, and a running
 /// Claude session outweighs the working copy's status line. On an open pull request a conflict with the
-/// target outweighs its review.
+/// target outweighs its review. When more than one problem blocks the pull request, the status counts them
+/// and the next step takes on the most pressing one.
 pub struct CardStatePolicy;
 
 impl CardStatePolicy {
@@ -545,7 +601,12 @@ impl CardStatePolicy {
                     BuildOutcomeEnum::of(review.build_states.as_deref()),
                     Some(BuildOutcomeEnum::Failed { .. })
                 ) {
-                    (CardStatusEnum::BuildFailed, Some(CardNextStepEnum::FixBuild))
+                    (
+                        CardStatusEnum::BuildFailed {
+                            build: review.failed_builds.first().cloned().unwrap_or_default(),
+                        },
+                        Some(CardNextStepEnum::FixBuild),
+                    )
                 } else if let Some(comments) = review.open_comments.filter(|comments| *comments > 0) {
                     (
                         CardStatusEnum::OpenComments(comments),
@@ -599,7 +660,36 @@ impl CardStatePolicy {
                 None,
             ),
         };
-        CardStateDecisionObject { status, next, checks }
+        let problems: Vec<CardProblemEnum> = match (facts.column, &facts.review) {
+            (CardColumnEnum::PullRequest, Some(review)) => (review.has_conflicts == Some(true))
+                .then(|| CardProblemEnum::Conflicted {
+                    target: facts.target.clone(),
+                })
+                .into_iter()
+                .chain(review.changes_requested.then_some(CardProblemEnum::ChangesRequested))
+                .chain(
+                    review
+                        .failed_builds
+                        .iter()
+                        .map(|build| CardProblemEnum::BuildFailed { build: build.clone() }),
+                )
+                .collect(),
+            _ => Vec::new(),
+        };
+        let status = if problems.len() > 1 {
+            CardStatusEnum::Problems {
+                count: u32::try_from(problems.len()).unwrap_or(u32::MAX),
+                conflicted: matches!(problems.first(), Some(CardProblemEnum::Conflicted { .. })),
+            }
+        } else {
+            status
+        };
+        CardStateDecisionObject {
+            status,
+            next,
+            checks,
+            problems,
+        }
     }
 }
 

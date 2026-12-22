@@ -3,9 +3,9 @@ use serde::Serialize;
 
 use crate::archive::entities::{CardArchiveEntityCollection, CardArchiveView};
 use crate::board::policies::{
-    BuildOutcomeEnum, CardCheckEnum, CardColumnEnum, CardNextStepEnum, CardStateDecisionObject, CardStatusEnum,
-    CardTaskEnum, CleanUpItemDecisionEnum, CleanUpItemEnum, CleanUpItemFactsObject, CleanUpItemPolicy, ReviewRoundEnum,
-    SummonKindEnum, SummonOptionDecisionEnum, SummonOptionEnum,
+    BuildOutcomeEnum, CardCheckEnum, CardColumnEnum, CardNextStepEnum, CardProblemEnum, CardStateDecisionObject,
+    CardStatusEnum, CardTaskEnum, CleanUpItemDecisionEnum, CleanUpItemEnum, CleanUpItemFactsObject, CleanUpItemPolicy,
+    ReviewRoundEnum, SummonKindEnum, SummonOptionDecisionEnum, SummonOptionEnum,
 };
 use crate::database::entities::{DatabaseEntity, DatabaseKey, DatabaseServer};
 use crate::labels::age_label;
@@ -56,6 +56,8 @@ pub struct CardEntity {
     pub pull_request_url: Option<String>,
     /// The CI page of the pull request's builds, a failed one first.
     pub build_url: Option<String>,
+    /// The CI page of each build on the pull request's last commit, by the build's name.
+    pub build_urls: Vec<(String, String)>,
     /// The open pull request's repository and number.
     pub pull_request_ref: Option<(RepositorySlug, PullRequestId)>,
 }
@@ -153,6 +155,16 @@ pub struct CardView {
     pub session_age: Option<String>,
     pub archive: Option<CardArchiveView>,
     pub signals: Vec<SignalView>,
+    /// What blocks the pull request, when more than one thing does; the status counts them.
+    pub problems: Vec<ProblemView>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProblemView {
+    pub source: &'static str,
+    pub label: String,
+    pub url: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -344,18 +356,6 @@ impl CardEntity {
             .checks
             .iter()
             .filter_map(|check| match check {
-                CardCheckEnum::Build(outcome @ BuildOutcomeEnum::Failed { .. })
-                    if *status != CardStatusEnum::BuildFailed =>
-                {
-                    Some(SignalView {
-                        icon: "flame",
-                        text: "CI".to_owned(),
-                        label: outcome.label(),
-                        tone: "gold",
-                        url: self.build_url.clone(),
-                        task: Some(CardTaskEnum::FixBuild),
-                    })
-                }
                 CardCheckEnum::OpenComments(comments) if !matches!(status, CardStatusEnum::OpenComments(_)) => {
                     Some(SignalView {
                         icon: "session",
@@ -425,6 +425,27 @@ impl CardEntity {
     pub fn to_view(&self, now: Timestamp, card_archive_entities: &CardArchiveEntityCollection) -> CardView {
         CardView {
             signals: self.signals(),
+            problems: if self.state.problems.len() > 1 {
+                self.state
+                    .problems
+                    .iter()
+                    .map(|problem| ProblemView {
+                        source: problem.source(),
+                        label: problem.label(),
+                        url: match problem {
+                            CardProblemEnum::Conflicted { .. } => None,
+                            CardProblemEnum::ChangesRequested => self.pull_request_url.clone(),
+                            CardProblemEnum::BuildFailed { build } => self
+                                .build_urls
+                                .iter()
+                                .find(|(name, _)| name == build)
+                                .map(|(_, url)| url.clone()),
+                        },
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
             archive: card_archive_entities
                 .of(&self.key)
                 .map(|card_archive_entity| card_archive_entity.to_view()),
