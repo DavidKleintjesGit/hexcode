@@ -350,12 +350,23 @@ pub struct UsageLimitHistoryEntity {
 impl UsageLimitHistoryEntity {
     pub fn to_view(&self) -> UsageLimitHistoryView {
         UsageLimitHistoryView {
-            weeks: release_strip(&self.weeks, &self.week_change, |start| {
-                format!("wk {}", week_number(start))
-            }),
-            five_hours: release_strip(&self.five_hours, &self.five_hour_change, |start| {
-                format!("{} {}", weekday_label(day_weekday(start)), clock_label(start))
-            }),
+            weeks: release_strip(
+                &self.weeks,
+                &self.week_change,
+                |start| format!("wk {}", week_number(start)),
+                |_| None,
+            ),
+            five_hours: release_strip(
+                &self.five_hours,
+                &self.five_hour_change,
+                |start| {
+                    start
+                        .to_zoned_datetime(tz::TimeZone::system())
+                        .strftime("%-Hu")
+                        .to_string()
+                },
+                |start| Some(weekday_label(day_weekday(start)).to_owned()),
+            ),
         }
     }
 }
@@ -379,6 +390,8 @@ pub struct UsageReleaseStripView {
 #[serde(rename_all = "camelCase")]
 pub struct UsageReleaseBarView {
     pub label: String,
+    /// The day the window falls on, given on the first window of each day.
+    pub day: Option<String>,
     pub current: bool,
     /// The weight released, in tokens at the average way of working of the measured windows.
     pub weighed: Option<UsageReleaseValueView>,
@@ -402,6 +415,7 @@ fn release_strip(
     releases: &[UsageReleaseEntity],
     change: &UsageLimitChangeDecisionObject,
     label_of: impl Fn(Timestamp) -> String,
+    day_of: impl Fn(Timestamp) -> Option<String>,
 ) -> UsageReleaseStripView {
     let (tokens, weight) = releases
         .iter()
@@ -442,7 +456,11 @@ fn release_strip(
             "{} · ≈ {:+.0}% t.o.v. {}",
             change.change.label(),
             change.difference * 100.0,
-            label_of(earlier.start)
+            [day_of(earlier.start), Some(label_of(earlier.start))]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<String>>()
+                .join(" ")
         ),
         _ => change.change.label().to_owned(),
     };
@@ -452,8 +470,12 @@ fn release_strip(
         bars: releases
             .iter()
             .zip(weighed.iter().zip(&counted))
-            .map(|(release, (weighed, counted))| UsageReleaseBarView {
+            .enumerate()
+            .map(|(index, (release, (weighed, counted)))| UsageReleaseBarView {
                 label: label_of(release.start),
+                day: day_of(release.start).filter(|day| {
+                    index == 0 || releases.get(index - 1).and_then(|before| day_of(before.start)).as_ref() != Some(day)
+                }),
                 current: release.current,
                 weighed: value(*weighed, release.margin, weighed_top),
                 counted: value(*counted, release.margin, counted_top),

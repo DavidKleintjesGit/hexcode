@@ -410,6 +410,7 @@ export interface UsageReleaseValue {
 
 export interface UsageReleaseBar {
     label: string;
+    day: string | null;
     current: boolean;
     weighed: UsageReleaseValue | null;
     counted: UsageReleaseValue | null;

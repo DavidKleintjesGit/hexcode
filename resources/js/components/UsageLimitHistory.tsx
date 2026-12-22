@@ -128,6 +128,11 @@ function Strip({
                                 >
                                     {bar.label}
                                 </span>
+                                {strip.bars.some((other) => other.day !== null) && (
+                                    <span className="h-4 text-[11px] whitespace-nowrap text-muted">
+                                        {bar.day ?? ''}
+                                    </span>
+                                )}
                             </div>
                         );
                     })}
