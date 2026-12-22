@@ -32,3 +32,7 @@ Start-Process -FilePath $exe -ArgumentList 'queue:work' -WorkingDirectory $root 
     -RedirectStandardOutput (Join-Path $logs 'queue.log') -RedirectStandardError (Join-Path $logs 'queue-error.log')
 Start-Process -FilePath $exe -ArgumentList 'schedule:work' -WorkingDirectory $root -WindowStyle Hidden `
     -RedirectStandardOutput (Join-Path $logs 'schedule.log') -RedirectStandardError (Join-Path $logs 'schedule-error.log')
+
+# Reads the Claude Code logs once in the background, so the first page that counts tokens does not wait for it.
+Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command',
+    'Start-Sleep -Seconds 3; try { Invoke-WebRequest http://127.0.0.1:8000/verbruik -UseBasicParsing -TimeoutSec 180 | Out-Null } catch {}'
