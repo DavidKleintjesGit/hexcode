@@ -1,4 +1,4 @@
-use laravel::http::middleware::PreventRequestForgery;
+use laravel::http::middleware::{PreventRequestForgery, Timeout};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
@@ -20,10 +20,20 @@ pub fn routes(route: &mut Router) {
     route.get("/gebundelde-opruimingen/create", bundled_clean_ups::create);
     route.post("/gebundelde-opruimingen", bundled_clean_ups::store);
     route.get("/sessies", sessions::index);
-    route.get("/sessies/{id}", sessions::show);
-    route.get("/verbruik", usage::index);
-    route.get("/verbruiksoverzichten", usage_summaries::index);
-    route.get("/verbruiksperiodes", usage_ranges::index);
+    // Right after a start these read every Claude Code log of the last weeks once, which can take longer than the
+    // default limit.
+    route
+        .get("/sessies/{id}", sessions::show)
+        .middleware(Timeout::after(2.minutes()));
+    route
+        .get("/verbruik", usage::index)
+        .middleware(Timeout::after(2.minutes()));
+    route
+        .get("/verbruiksoverzichten", usage_summaries::index)
+        .middleware(Timeout::after(2.minutes()));
+    route
+        .get("/verbruiksperiodes", usage_ranges::index)
+        .middleware(Timeout::after(2.minutes()));
     route.get("/projectmapkeuzes/create", project_folder_choices::create);
     route.get("/eigen-projecten/voorvertoning", personal_projects::show);
     route.post("/eigen-projecten", personal_projects::store);

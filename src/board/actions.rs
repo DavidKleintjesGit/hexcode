@@ -57,7 +57,8 @@ pub struct BoardSourcesObject<'a> {
     pub database_repository: &'a dyn DatabaseRepository,
 }
 
-/// Shows the board as it was last built in the background, or builds it when there is none yet.
+/// Shows the board as it was last built in the background, or an empty board until the first build is done, so
+/// no page waits for the sources.
 pub struct ShowBoardAction {
     pub now: Timestamp,
 }
@@ -67,10 +68,7 @@ impl ShowBoardAction {
     ///
     /// Returns an error when the board cannot be built.
     pub async fn handle(self, sources: BoardSourcesObject<'_>) -> laravel::Result<Arc<BoardEntity>> {
-        if let Some(board_entity) = sources.snapshot_repository.latest() {
-            return Ok(board_entity);
-        }
-        RefreshBoardAction { now: self.now }.handle(sources).await
+        Ok(sources.snapshot_repository.latest().unwrap_or_default())
     }
 }
 
@@ -414,6 +412,7 @@ impl BuildBoardAction {
             .collect();
 
         Ok(BoardEntity {
+            built: true,
             cards,
             loose_copies,
             loose_databases: database_owners.tickets,

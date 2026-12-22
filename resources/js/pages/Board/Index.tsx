@@ -1,4 +1,4 @@
-import { Link } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -55,6 +55,7 @@ const nextClasses: Record<string, string> = {
 };
 
 export default function Index({
+    building,
     columns,
     looseCopies,
     looseDatabases,
@@ -65,6 +66,7 @@ export default function Index({
     sessionTasks,
     usage = {},
 }: {
+    building: boolean;
     columns: Column[];
     looseCopies: LooseCopy[];
     looseDatabases: LooseDatabase[];
@@ -101,6 +103,14 @@ export default function Index({
     const [openKey, setOpenKey] = useState<string | null>(() =>
         typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('kaart'),
     );
+
+    useEffect(() => {
+        if (!building) {
+            return;
+        }
+        const reload = window.setTimeout(() => router.reload(), 3000);
+        return () => window.clearTimeout(reload);
+    }, [building, columns]);
 
     useEffect(() => {
         const openChosen = (event: Event) => setOpenKey((event as CustomEvent<string>).detail);
@@ -230,7 +240,14 @@ export default function Index({
         <AppLayout title="Bord" width="wide">
             <div className="flex flex-col gap-5">
                 <div className="flex flex-wrap items-center gap-3">
-                    <h1 className="w-full font-serif text-3xl font-semibold sm:w-auto sm:flex-1">Bord</h1>
+                    <h1 className="w-full font-serif text-3xl font-semibold sm:w-auto sm:flex-1">
+                        Bord
+                        {building && (
+                            <span className="ml-3 align-middle font-sans text-sm font-normal text-muted">
+                                wordt opgebouwd…
+                            </span>
+                        )}
+                    </h1>
                     <button
                         type="button"
                         onClick={() => setWorkForm('project')}

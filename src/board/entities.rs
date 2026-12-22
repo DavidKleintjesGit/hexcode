@@ -77,7 +77,10 @@ pub struct LooseCopyEntity {
     pub state: CardStateDecisionObject,
 }
 
+#[derive(Default)]
 pub struct BoardEntity {
+    /// Whether the board comes from a build; before the first build after a start it is empty.
+    pub built: bool,
     pub cards: Vec<CardEntity>,
     pub loose_copies: Vec<LooseCopyEntity>,
     /// Databases named with a ticket's code whose working copy and card are gone.

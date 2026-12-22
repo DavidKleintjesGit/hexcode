@@ -33,6 +33,7 @@ Start-Process -FilePath $exe -ArgumentList 'queue:work' -WorkingDirectory $root 
 Start-Process -FilePath $exe -ArgumentList 'schedule:work' -WorkingDirectory $root -WindowStyle Hidden `
     -RedirectStandardOutput (Join-Path $logs 'schedule.log') -RedirectStandardError (Join-Path $logs 'schedule-error.log')
 
-# Reads the Claude Code logs once in the background, so the first page that counts tokens does not wait for it.
+# Reads the Claude Code logs once in the background, after the first board build, so the first page that counts
+# tokens does not wait for it and the two do not compete for the disk.
 Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command',
-    'Start-Sleep -Seconds 3; try { Invoke-WebRequest http://127.0.0.1:8000/verbruik -UseBasicParsing -TimeoutSec 180 | Out-Null } catch {}'
+    'Start-Sleep -Seconds 40; try { Invoke-WebRequest http://127.0.0.1:8000/verbruik -UseBasicParsing -TimeoutSec 180 | Out-Null } catch {}'

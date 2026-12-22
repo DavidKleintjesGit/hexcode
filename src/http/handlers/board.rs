@@ -45,6 +45,7 @@ pub async fn index(
     Ok(inertia::render(
         "Board/Index",
         props! {
+            building => !board_entity.built,
             columns => board_entity.to_view(now, &card_archive_entities),
             looseCopies => board_entity.loose_copies_view(),
             looseDatabases => board_entity.loose_databases_view(),
