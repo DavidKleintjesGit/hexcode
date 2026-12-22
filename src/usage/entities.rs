@@ -50,13 +50,13 @@ impl UsageScaleView {
     }
 }
 
-/// A weight as a share of the week's limit: `≈ 3,4%`, or `< 0,1%` for a sliver.
+/// A weight as a share of the week's limit: `3,4%`, or `< 0,1%` for a sliver.
 pub fn share_of_week_label(amount: u64, budget: u64) -> String {
     let percent = amount as f64 / budget.max(1) as f64 * 100.0;
     if percent < 0.05 {
         "< 0,1%".to_owned()
     } else {
-        format!("≈ {percent:.1}%").replace('.', ",")
+        format!("{percent:.1}%").replace('.', ",")
     }
 }
 
@@ -1064,7 +1064,10 @@ fn shares(scale: UsageScaleView, shares: &[UsageShareEntity], base: u64) -> Vec<
         .enumerate()
         .map(|(index, share)| UsageShareView {
             name: share.name.clone(),
-            tokens_label: scale.label(share.tokens),
+            tokens_label: match scale.measure {
+                UsageMeasureEnum::Count => scale.label(share.tokens),
+                UsageMeasureEnum::Weight => format!("≈ {}", scale.label(share.tokens)),
+            },
             // Weighed, the label already is a share of the week.
             share_label: match scale.measure {
                 UsageMeasureEnum::Count => format!("{}%", (share.tokens as f64 / base as f64 * 100.0).round()),
