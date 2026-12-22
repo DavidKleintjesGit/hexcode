@@ -9,11 +9,10 @@ use crate::usage::repositories::{
 };
 use crate::worktree::repositories::WorktreeRepository;
 
-/// The week the usage page shows, as how many weeks back it lies, and the measure it is written in.
+/// The week the usage page shows, as how many weeks back it lies.
 #[laravel::query]
 pub struct UsageWeekInput {
     week: Option<usize>,
-    maat: Option<String>,
 }
 
 pub async fn index(
@@ -29,7 +28,7 @@ pub async fn index(
     let usage_overview_entity = ShowUsageAction {
         now: laravel::now().timestamp(),
         weeks_back: input.week.unwrap_or(0),
-        measure: UsageMeasureEnum::from_key(input.maat.as_deref().unwrap_or_default()),
+        measure: UsageMeasureEnum::Weight,
     }
     .handle(
         &*claude_rate_limit_repository,

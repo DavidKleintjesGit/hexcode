@@ -9,7 +9,7 @@ use crate::ticket::entities::TicketKey;
 use crate::usage::entities::{
     ClaudeRateLimitEntity, TokenRecordEntity, TokenRecordEntityCollection, UsageDayEntity, UsageLimitEntity,
     UsageMeasureEnum, UsageMeasurementEntity, UsageOverviewEntity, UsageRangeEntity, UsageShareEntity, UsageWeekEntity,
-    model_family, tally,
+    kind_totals, model_family, tally,
 };
 use crate::usage::policies::{
     UsageEstimateFactsObject, UsageEstimatePolicy, UsagePaceFactsObject, UsagePacePolicy, UsageReadingEnum,
@@ -111,45 +111,6 @@ impl ShowUsageAction {
             .min(day_bounds.last().map_or(now, |(start, _)| *start));
         let mut records = token_log_repository.since(earliest).await?;
         records.0.sort_by_key(|record| record.at);
-        let mut openings = token_log_repository
-            .openings_since(minus(now, SignedDuration::from_hours(24 * 14)))
-            .await?
-            .0;
-        openings.retain(|opening| opening.base > 0);
-        openings.sort_by_key(|opening| std::cmp::Reverse(opening.at));
-        let mut bases: std::collections::BTreeMap<String, (u64, usize)> = std::collections::BTreeMap::new();
-        for opening in &openings {
-            let entry = bases
-                .entry(project_of(&opening.folder, project_entities, personal_work))
-                .or_default();
-            entry.0 += opening.base;
-            entry.1 += 1;
-        }
-        let mut bases: Vec<(String, u64, usize)> = bases
-            .into_iter()
-            .map(|(project, (sum, sessions))| (project, sum / sessions as u64, sessions))
-            .collect();
-        bases.sort_by_key(|(_, base, _)| std::cmp::Reverse(*base));
-        // The servers of the most recent sessions: whether they were loaded, how much their instructions
-        // weigh and whether any of their tools was called.
-        let recent = &openings[..openings.len().min(RECENT_SESSIONS)];
-        let mut servers: std::collections::BTreeMap<String, (u64, usize, usize)> = std::collections::BTreeMap::new();
-        for opening in recent {
-            for (server, characters) in &opening.servers {
-                let name = opening.server_names.get(server).unwrap_or(server).clone();
-                let entry = servers.entry(name).or_default();
-                entry.0 = entry.0.max(characters / 4);
-                entry.1 += 1;
-                entry.2 += usize::from(opening.servers_used.contains(server));
-            }
-        }
-        let mut servers: Vec<(String, u64, usize, usize)> = servers
-            .into_iter()
-            .map(|(name, (size, loaded, used))| (name, size, loaded, used))
-            .collect();
-        servers.sort_by_key(|(_, _, loaded, used)| (*used, std::cmp::Reverse(*loaded)));
-        let recent_sessions = recent.len();
-
         // Claude opens a five-hour window on the first answer after the previous window ended, so a window whose
         // reset passed is followed by the windows the logs opened since.
         let (five_hour_start, five_hour_end) = match five_hour_reset {
@@ -239,6 +200,7 @@ impl ShowUsageAction {
                             busiest_tokens: summary.busiest_tokens,
                             busiest_projects: summary.busiest_projects,
                             timeline: summary.timeline,
+                            kinds: kind_totals(week_records.iter().map(|record| (record.model.as_str(), record.kinds))),
                         }
                     })
                 })
@@ -347,18 +309,17 @@ impl ShowUsageAction {
             five_hour_projects: tally(five_hour_records.iter().map(|record| {
                 (
                     project_of(&record.folder, project_entities, personal_work),
-                    record.amount(measure),
+                    record.tokens(),
+                    record.cost(),
                 )
             })),
+            kinds: kind_totals(week_records.iter().map(|record| (record.model.as_str(), record.kinds))),
             timeline: current.timeline,
             days,
             measurement_count: measurements.len(),
             last_measured_at: latest.map(|measurement| measurement.taken_at),
             measure,
             reach,
-            bases,
-            servers,
-            recent_sessions,
             five_hour_count,
             five_hour_weight,
             week_count,
@@ -373,7 +334,6 @@ impl ShowUsageAction {
 pub struct ShowRangeSessionsAction {
     pub start: Timestamp,
     pub end: Timestamp,
-    pub measure: UsageMeasureEnum,
 }
 
 impl ShowRangeSessionsAction {
@@ -387,7 +347,7 @@ impl ShowRangeSessionsAction {
     ) -> laravel::Result<UsageRangeEntity> {
         let (records, sessions) =
             tokio::try_join!(token_log_repository.since(self.start), session_repository.all_open())?;
-        let mut per_session: std::collections::HashMap<String, (u64, String)> = std::collections::HashMap::new();
+        let mut per_session: std::collections::HashMap<String, (u64, u64, String)> = std::collections::HashMap::new();
         for record in records
             .0
             .iter()
@@ -400,38 +360,41 @@ impl ShowRangeSessionsAction {
                         .folder
                         .file_name()
                         .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-                    (0, folder)
+                    (0, 0, folder)
                 });
-            entry.0 += record.amount(self.measure);
+            entry.0 += record.tokens();
+            entry.1 += record.cost();
         }
         let mut open = sessions.0;
-        let mut found: Vec<(Option<SessionEntity>, String, u64)> = per_session
+        let mut found: Vec<(Option<SessionEntity>, String, u64, u64)> = per_session
             .into_iter()
-            .map(|(cli_id, (tokens, folder))| {
+            .map(|(cli_id, (tokens, cost, folder))| {
                 let session = open
                     .iter()
                     .position(|session| session.cli_session_ids.contains(&cli_id))
                     .map(|position| open.swap_remove(position));
                 let fallback = format!("{folder} · sessie {}", cli_id.chars().take(8).collect::<String>());
-                (session, fallback, tokens)
+                (session, fallback, tokens, cost)
             })
             .collect();
         // One Claude Desktop session can hold several Claude Code sessions.
-        let mut merged: Vec<(Option<SessionEntity>, String, u64)> = Vec::new();
-        for (session, fallback, tokens) in found.drain(..) {
-            match merged.iter_mut().find(|(known, _, _)| {
+        let mut merged: Vec<(Option<SessionEntity>, String, u64, u64)> = Vec::new();
+        for (session, fallback, tokens, cost) in found.drain(..) {
+            match merged.iter_mut().find(|(known, _, _, _)| {
                 known.as_ref().map(|known| &known.id) == session.as_ref().map(|session| &session.id)
                     && session.is_some()
             }) {
-                Some(known) => known.2 += tokens,
-                None => merged.push((session, fallback, tokens)),
+                Some(known) => {
+                    known.2 += tokens;
+                    known.3 += cost;
+                }
+                None => merged.push((session, fallback, tokens, cost)),
             }
         }
-        merged.sort_by_key(|(_, _, tokens)| std::cmp::Reverse(*tokens));
+        merged.sort_by_key(|(_, _, _, cost)| std::cmp::Reverse(*cost));
         Ok(UsageRangeEntity {
             start: self.start,
             end: self.end,
-            measure: self.measure,
             sessions: merged,
         })
     }
@@ -494,7 +457,8 @@ fn summarise(
         tally(records.iter().map(|record| {
             (
                 project_of(&record.folder, project_entities, personal_work),
-                record.amount(measure),
+                record.tokens(),
+                record.cost(),
             )
         }))
     };
@@ -508,13 +472,13 @@ fn summarise(
         tickets: tally(
             ordered
                 .iter()
-                .filter_map(|record| task_of(record, personal_work).map(|task| (task, record.amount(measure)))),
+                .filter_map(|record| task_of(record, personal_work).map(|task| (task, record.tokens(), record.cost()))),
         ),
         models: tally(
             ordered
                 .iter()
                 .filter(|record| !record.model.starts_with('<'))
-                .map(|record| (model_family(&record.model), record.amount(measure))),
+                .map(|record| (model_family(&record.model), record.tokens(), record.cost())),
         ),
         busiest_start: busiest.first().map(|record| record.at),
         busiest_tokens,
@@ -648,9 +612,6 @@ impl EstimateWeekBudgetAction {
         Ok(UsageEstimatePolicy.decide(UsageEstimateFactsObject { samples }).total)
     }
 }
-
-/// How many of the most recent sessions the MCP servers are counted over.
-const RECENT_SESSIONS: usize = 14;
 
 fn minus(moment: Timestamp, duration: SignedDuration) -> Timestamp {
     moment.checked_sub(duration).unwrap_or(moment)

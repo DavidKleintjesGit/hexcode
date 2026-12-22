@@ -37,7 +37,7 @@ struct ParsedLog {
     servers: std::collections::BTreeMap<String, u64>,
     server_names: std::collections::BTreeMap<String, String>,
     /// The MCP servers called before the opening was known.
-    servers_used: std::collections::BTreeSet<String>,
+    servers_used: std::collections::BTreeMap<String, usize>,
 }
 
 /// The parts of a line that say which MCP servers a session had and which it called.
@@ -285,7 +285,7 @@ fn read_servers(line: &[u8], parsed_log: &mut ParsedLog) {
             .iter()
             .filter_map(|block| block.name.as_deref().and_then(server_of))
         {
-            used.insert(server.to_owned());
+            *used.entry(server.to_owned()).or_default() += 1;
         }
     }
 }
@@ -318,6 +318,7 @@ fn read_log(log_path: &Path, mut parsed_log: ParsedLog) -> laravel::Result<Parse
         if main_log && parsed_log.opening.is_none() {
             parsed_log.opening = Some(SessionOpeningEntity {
                 at: log_line.timestamp,
+                session: log_line.session_id.clone(),
                 folder: log_line.cwd.clone().unwrap_or_default(),
                 base: usage.input_tokens + usage.cache_creation_input_tokens + usage.cache_read_input_tokens,
                 servers: std::mem::take(&mut parsed_log.servers),

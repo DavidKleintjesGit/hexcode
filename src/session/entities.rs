@@ -4,7 +4,10 @@ use laravel::time::{SignedDuration, Timestamp};
 use serde::Serialize;
 
 use crate::labels::age_label;
-use crate::usage::entities::{UsageChartPointView, UsageMeasureEnum, UsageScaleView, model_family, token_label};
+use crate::usage::entities::{
+    TokenKindsView, UsageChartPointView, UsageMeasureEnum, kind_totals, model_family, share_label, token_kinds_view,
+    token_label,
+};
 use crate::usage::policies::{TokenPriceFactsObject, TokenPricePolicy};
 
 /// Claude Desktop's id of a session, such as `local_b8356c35-…`.
@@ -263,11 +266,24 @@ pub struct SessionUsageEntity {
     pub period: SessionPeriodEnum,
     /// The stretch shown, from its first to its last moment.
     pub range: (Timestamp, Timestamp),
-    /// The other sessions of the same task with their usage in `measure`, most recent first.
-    pub others: Vec<(SessionEntity, u64)>,
-    pub measure: UsageMeasureEnum,
-    /// The weight of a whole week's limit, to write weight as a share of it.
-    pub week_budget: Option<u64>,
+    /// The other sessions of the same task with their tokens and what those cost, most recent first.
+    pub others: Vec<(SessionEntity, u64, u64)>,
+    /// The MCP servers the session had, most used first.
+    pub servers: Vec<SessionServerEntity>,
+    /// How many recent sessions besides this one the servers are counted over.
+    pub recent_sessions: usize,
+}
+
+/// One MCP server a session had: its size, how often the session called it, and how the most recent other
+/// sessions used it.
+pub struct SessionServerEntity {
+    pub name: String,
+    /// The tokens of its instructions; `0` when only its tool names were loaded.
+    pub size: u64,
+    pub calls: usize,
+    /// In how many of the recent other sessions it was loaded, and in how many it was called.
+    pub loaded_elsewhere: usize,
+    pub used_elsewhere: usize,
 }
 
 /// What one answer costs in `measure`: its tokens, or their price for the model that gave it.
@@ -289,14 +305,37 @@ pub struct SessionTileView {
     pub sub: String,
 }
 
+/// One line of a list: its tokens, and its share of what the session's tokens cost.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionShareView {
     pub name: String,
-    pub value_label: String,
-    pub share_label: String,
+    pub tokens_label: String,
+    pub cost_share_label: String,
+    /// The cost against the most costly line, from 0 to 100.
     pub width: f64,
     pub tone: usize,
+}
+
+/// The MCP servers of a session: those it or recent sessions called, and those nobody called.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionServersView {
+    pub used_label: String,
+    pub rows: Vec<SessionServerView>,
+    /// The servers called neither in this session nor in the recent other sessions.
+    pub idle: Vec<String>,
+    pub idle_label: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionServerView {
+    pub name: String,
+    pub size_label: String,
+    pub status_label: String,
+    /// Whether this session called it.
+    pub used: bool,
 }
 
 #[derive(Serialize)]
@@ -333,6 +372,7 @@ pub struct SessionPromptView {
     pub steps_label: String,
     pub tokens: u64,
     pub tokens_label: String,
+    pub cost_share_label: String,
     /// The stretch from the prompt to Claude's last answer to it, as unix seconds, to zoom in on.
     pub from: Option<i64>,
     pub until: Option<i64>,
@@ -415,6 +455,8 @@ pub struct SessionOtherView {
     pub running: bool,
     pub meta: String,
     pub tokens_label: String,
+    /// Its share of what all sessions of the task cost.
+    pub cost_share_label: String,
 }
 
 #[derive(Serialize)]
@@ -427,14 +469,11 @@ pub struct SessionUsageView {
     pub timeline: Option<SessionTimelineView>,
     pub total: u64,
     pub total_label: String,
-    /// What the total is in, as `tokens` or `van je week`.
-    pub total_suffix: &'static str,
-    /// The measure the page is written in, as `aantal` or `gewicht`.
-    pub measure: &'static str,
     /// What the context held at the first step, at its largest and at the last step.
     pub context: Vec<SessionContextMomentView>,
     pub tiles: Vec<SessionTileView>,
-    pub kinds: Vec<SessionShareView>,
+    pub kinds: TokenKindsView,
+    pub servers: SessionServersView,
     pub chart: Option<SessionSizeChartView>,
     pub fills: Vec<SessionShareView>,
     pub prompts: Vec<SessionPromptView>,
@@ -443,99 +482,187 @@ pub struct SessionUsageView {
 
 impl SessionUsageEntity {
     pub fn to_view(&self, now: Timestamp) -> SessionUsageView {
-        let measure = self.measure;
-        let scale = UsageScaleView {
-            measure,
-            week_budget: self.week_budget,
-        };
-        let weighed = measure == UsageMeasureEnum::Weight;
-        let amount_label = |amount: u64| {
-            if weighed {
-                format!("≈ {}", scale.label(amount))
-            } else {
-                token_label(amount)
-            }
-        };
         let log = &self.log;
-        let answers = log.steps.iter().map(|step| (step.model.as_str(), step.kinds)).chain(
-            log.agent_steps
-                .iter()
-                .map(|agent_step| (agent_step.model.as_str(), agent_step.kinds)),
+        let kinds = kind_totals(
+            log.steps.iter().map(|step| (step.model.as_str(), step.kinds)).chain(
+                log.agent_steps
+                    .iter()
+                    .map(|agent_step| (agent_step.model.as_str(), agent_step.kinds)),
+            ),
         );
-        let mut kinds = SessionTokenKindsEntity::default();
-        // Per kind: its amount, and its amount had the same tokens been new input.
-        let mut kind_amounts = [(0_u64, 0_u64); 4];
-        for (model, answer_kinds) in answers {
-            kinds.add(answer_kinds);
-            let only = [
-                SessionTokenKindsEntity {
-                    cache_read: answer_kinds.cache_read,
-                    ..SessionTokenKindsEntity::default()
-                },
-                SessionTokenKindsEntity {
-                    cache_write: answer_kinds.cache_write,
-                    cache_write_1h: answer_kinds.cache_write_1h,
-                    ..SessionTokenKindsEntity::default()
-                },
-                SessionTokenKindsEntity {
-                    output: answer_kinds.output,
-                    ..SessionTokenKindsEntity::default()
-                },
-                SessionTokenKindsEntity {
-                    input: answer_kinds.input,
-                    ..SessionTokenKindsEntity::default()
-                },
-            ];
-            for (slot, part) in kind_amounts.iter_mut().zip(only) {
-                slot.0 += usage_amount(measure, model, part);
-                slot.1 += usage_amount(
-                    measure,
-                    model,
-                    SessionTokenKindsEntity {
-                        input: part.total(),
-                        ..SessionTokenKindsEntity::default()
-                    },
-                );
-            }
-        }
-        let step_amount = |step: &SessionStepEntity| usage_amount(measure, &step.model, step.kinds);
-        let main_amount: u64 = log.steps.iter().map(step_amount).sum();
-        let agent_amount: u64 = log
-            .agent_steps
-            .iter()
-            .map(|agent_step| usage_amount(measure, &agent_step.model, agent_step.kinds))
-            .sum();
-        let total = main_amount + agent_amount;
+        let total: u64 = kinds.iter().map(|kind| kind.tokens).sum();
+        let total_cost: u64 = kinds.iter().map(|kind| kind.cost).sum();
+        let step_cost = |step: &SessionStepEntity| usage_amount(UsageMeasureEnum::Weight, &step.model, step.kinds);
         let steps = log.steps.len();
         let average_context = if steps == 0 {
             0
         } else {
             log.steps.iter().map(|step| step.kinds.context()).sum::<u64>() / steps as u64
         };
+        let main_tokens: u64 = log.steps.iter().map(|step| step.kinds.total()).sum();
         let mut per_model: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
         for step in log.steps.iter().filter(|step| !step.model.starts_with('<')) {
-            *per_model.entry(model_family(&step.model)).or_default() += step_amount(step);
+            *per_model.entry(model_family(&step.model)).or_default() += step.kinds.total();
         }
-        let main_model = per_model.iter().max_by_key(|(_, amount)| **amount);
+        let main_model = per_model.iter().max_by_key(|(_, tokens)| **tokens);
         let first = log.steps.iter().find_map(|step| step.at);
         let last = log.steps.iter().rev().find_map(|step| step.at);
 
-        let mut prompt_costs: Vec<(usize, u64, usize)> =
-            log.prompts.iter().enumerate().map(|(index, _)| (index, 0, 0)).collect();
+        // Per prompt: its tokens, their cost and how many answers it took.
+        let mut prompt_costs: Vec<(usize, u64, u64, usize)> = log
+            .prompts
+            .iter()
+            .enumerate()
+            .map(|(index, _)| (index, 0, 0, 0))
+            .collect();
         for step in &log.steps {
             if let Some(cost) = step.prompt.and_then(|index| prompt_costs.get_mut(index)) {
-                cost.1 += step_amount(step);
-                cost.2 += 1;
+                cost.1 += step.kinds.total();
+                cost.2 += step_cost(step);
+                cost.3 += 1;
             }
         }
-        prompt_costs.sort_by_key(|(_, amount, _)| std::cmp::Reverse(*amount));
+        prompt_costs.sort_by_key(|(_, _, cost, _)| std::cmp::Reverse(*cost));
 
-        // Estimates what each part of the conversation cost: its tokens (about four characters each) times the
-        // steps that read it again before the next summary. The context of the first step is the fixed base
-        // that every step reads; what tools and the base do not explain is the conversation itself.
+        let fill_costs = self.fills_in(UsageMeasureEnum::Weight);
+        let mut fills: Vec<(String, u64, u64)> = self
+            .fills_in(UsageMeasureEnum::Count)
+            .into_iter()
+            .map(|(name, tokens)| {
+                let cost = fill_costs
+                    .iter()
+                    .find(|(cost_name, _)| *cost_name == name)
+                    .map_or(0, |(_, cost)| *cost);
+                (name, tokens, cost)
+            })
+            .collect();
+        fills.sort_by_key(|(_, _, cost)| std::cmp::Reverse(*cost));
+        let costliest_fill = fills.iter().map(|(_, _, cost)| *cost).max().unwrap_or(0).max(1);
+        let task_cost: u64 = total_cost + self.others.iter().map(|(_, _, cost)| cost).sum::<u64>();
+
+        SessionUsageView {
+            session: self.session.to_view(now),
+            task: self.task.clone(),
+            period: self.period.key(),
+            range_label: format!("{} – {}", moment_label(self.range.0), moment_label(self.range.1)),
+            timeline: self.timeline(),
+            total,
+            total_label: token_label(total),
+            context: self.context(),
+            tiles: vec![
+                SessionTileView {
+                    label: "Stappen van Claude",
+                    value: format_count(steps as u64),
+                    sub: format!(
+                        "bij {} berichten van jou",
+                        prompt_costs.iter().filter(|(_, _, _, answers)| *answers > 0).count()
+                    ),
+                },
+                SessionTileView {
+                    label: "Gem. sessiegrootte",
+                    value: token_label(average_context),
+                    sub: "per stap opnieuw gelezen".to_owned(),
+                },
+                SessionTileView {
+                    label: "Model",
+                    value: main_model.map_or_else(|| "–".to_owned(), |(name, _)| name.clone()),
+                    sub: match (main_model, per_model.len()) {
+                        (_, 0 | 1) => "alle stappen".to_owned(),
+                        (Some((_, tokens)), _) => format!(
+                            "{}% van de tokens",
+                            (*tokens as f64 / main_tokens.max(1) as f64 * 100.0).round()
+                        ),
+                        (None, _) => String::new(),
+                    },
+                },
+                SessionTileView {
+                    label: "Duur",
+                    value: match first.zip(last) {
+                        Some((first, last)) => duration_label(last.duration_since(first).as_mins()),
+                        None => "–".to_owned(),
+                    },
+                    sub: match first.zip(last) {
+                        Some((first, last)) => format!("{} – {}", moment_label(first), moment_label(last)),
+                        None => String::new(),
+                    },
+                },
+            ],
+            kinds: token_kinds_view(&kinds),
+            servers: self.servers_view(),
+            chart: self.size_chart(),
+            fills: fills
+                .into_iter()
+                .enumerate()
+                .map(|(tone, (name, tokens, cost))| SessionShareView {
+                    name,
+                    tokens_label: format!("≈ {}", token_label(tokens)),
+                    cost_share_label: share_label(cost, total_cost),
+                    width: cost as f64 / costliest_fill as f64 * 100.0,
+                    tone: tone.min(4),
+                })
+                .collect(),
+            prompts: prompt_costs
+                .into_iter()
+                .filter(|(_, tokens, _, _)| *tokens > 0)
+                .map(|(index, tokens, cost, steps)| {
+                    let answers: Vec<&SessionStepEntity> =
+                        log.steps.iter().filter(|step| step.prompt == Some(index)).collect();
+                    SessionPromptView {
+                        text: log.prompts[index].text.clone(),
+                        moment_label: log.prompts[index].at.map(moment_label).unwrap_or_default(),
+                        steps_label: format!("{steps} stappen"),
+                        tokens,
+                        tokens_label: token_label(tokens),
+                        cost_share_label: share_label(cost, total_cost),
+                        from: log.prompts[index]
+                            .at
+                            .or_else(|| answers.first().and_then(|step| step.at))
+                            .map(Timestamp::as_second),
+                        until: answers.iter().rev().find_map(|step| step.at).map(Timestamp::as_second),
+                        steps: answers
+                            .iter()
+                            .map(|step| SessionStepView {
+                                time_label: step.at.map(clock_label).unwrap_or_default(),
+                                actions: step.actions.clone(),
+                                tokens_label: token_label(step.kinds.total()),
+                            })
+                            .collect(),
+                    }
+                })
+                .collect(),
+            others: self
+                .others
+                .iter()
+                .map(|(other, tokens, cost)| SessionOtherView {
+                    id: other.id.0.clone(),
+                    name: other.title.clone(),
+                    running: other.running,
+                    meta: format!("{} beurten · {}", other.turns, age_label(other.last_activity_at, now)),
+                    tokens_label: token_label(*tokens),
+                    cost_share_label: share_label(*cost, task_cost),
+                })
+                .collect(),
+        }
+    }
+
+    /// Estimates what each part of the conversation used in `measure`: its tokens (about four characters each)
+    /// times the steps that read it again before the next summary. The context of the first step is the fixed
+    /// base that every step reads; what tools and the base do not explain is the conversation itself.
+    fn fills_in(&self, measure: UsageMeasureEnum) -> Vec<(String, u64)> {
+        let log = &self.log;
+        let steps = log.steps.len();
+        let main_amount: u64 = log
+            .steps
+            .iter()
+            .map(|step| usage_amount(measure, &step.model, step.kinds))
+            .sum();
+        let agent_amount: u64 = log
+            .agent_steps
+            .iter()
+            .map(|agent_step| usage_amount(measure, &agent_step.model, agent_step.kinds))
+            .sum();
         let main_tokens: u64 = log.steps.iter().map(|step| step.kinds.total()).sum();
-        let base = log.base;
-        let base_cost = base.saturating_mul(steps as u64);
+        let base_cost = log.base.saturating_mul(steps as u64);
         let mut tool_costs: std::collections::BTreeMap<&'static str, u64> = std::collections::BTreeMap::new();
         for fill in &log.fills {
             let read_until = log
@@ -585,156 +712,53 @@ impl SessionUsageEntity {
         ));
         costs.push(("Werk van subagents".to_owned(), agent_amount));
         costs.retain(|(_, cost)| *cost > 0);
-        costs.sort_by_key(|(_, cost)| std::cmp::Reverse(*cost));
-        let share_label = |amount: u64| {
-            if weighed {
-                String::new()
+        costs
+    }
+
+    fn servers_view(&self) -> SessionServersView {
+        let size_label = |size: u64| {
+            if size == 0 {
+                "alleen namen".to_owned()
             } else {
-                format!("{}%", (amount as f64 / total.max(1) as f64 * 100.0).round())
+                format!("≈ {}", token_label(size))
             }
         };
-
-        SessionUsageView {
-            session: self.session.to_view(now),
-            task: self.task.clone(),
-            period: self.period.key(),
-            range_label: format!("{} – {}", moment_label(self.range.0), moment_label(self.range.1)),
-            timeline: self.timeline(scale),
-            total,
-            total_label: if weighed {
-                format!("≈ {}", scale.label(total))
-            } else {
-                token_label(total)
-            },
-            total_suffix: if weighed && self.week_budget.is_some() {
-                "van je week"
-            } else {
-                "tokens"
-            },
-            measure: measure.key(),
-            context: self.context(),
-            tiles: vec![
-                SessionTileView {
-                    label: "Stappen van Claude",
-                    value: format_count(steps as u64),
-                    sub: format!(
-                        "bij {} berichten van jou",
-                        prompt_costs.iter().filter(|(_, _, answers)| *answers > 0).count()
-                    ),
-                },
-                SessionTileView {
-                    label: "Gem. sessiegrootte",
-                    value: token_label(average_context),
-                    sub: "per stap opnieuw gelezen".to_owned(),
-                },
-                SessionTileView {
-                    label: "Model",
-                    value: main_model.map_or_else(|| "–".to_owned(), |(name, _)| name.clone()),
-                    sub: match (main_model, per_model.len()) {
-                        (_, 0 | 1) => "alle stappen".to_owned(),
-                        (Some((_, amount)), _) => {
-                            format!(
-                                "{}% van {}",
-                                (*amount as f64 / main_amount.max(1) as f64 * 100.0).round(),
-                                if weighed { "het gewicht" } else { "de tokens" }
-                            )
-                        }
-                        (None, _) => String::new(),
-                    },
-                },
-                SessionTileView {
-                    label: "Duur",
-                    value: match first.zip(last) {
-                        Some((first, last)) => duration_label(last.duration_since(first).as_mins()),
-                        None => "–".to_owned(),
-                    },
-                    sub: match first.zip(last) {
-                        Some((first, last)) => format!("{} – {}", moment_label(first), moment_label(last)),
-                        None => String::new(),
-                    },
-                },
-            ],
-            kinds: ["Uit cache gelezen", "In cache gezet", "Antwoorden", "Nieuwe invoer"]
-                .into_iter()
-                .zip(kind_amounts)
-                .enumerate()
-                .map(|(tone, (name, (amount, as_input)))| SessionShareView {
-                    name: name.to_owned(),
-                    value_label: if weighed {
-                        amount_label(amount)
-                    } else {
-                        token_label(amount)
-                    },
-                    // Weighed, the row says how heavily one token of the kind counts against new input.
-                    share_label: if weighed {
-                        format!("telt {}×", factor_label(amount as f64 / as_input.max(1) as f64))
-                    } else {
-                        share_label(amount)
-                    },
-                    width: amount as f64 / total.max(1) as f64 * 100.0,
-                    tone: if tone == 3 { 4 } else { tone },
-                })
-                .collect(),
-            chart: self.size_chart(),
-            fills: costs
-                .into_iter()
-                .enumerate()
-                .map(|(tone, (name, cost))| SessionShareView {
-                    name,
-                    value_label: if weighed {
-                        amount_label(cost)
-                    } else {
-                        format!("≈ {}", token_label(cost))
-                    },
-                    share_label: share_label(cost),
-                    width: cost as f64 / total.max(1) as f64 * 100.0,
-                    tone: tone.min(4),
-                })
-                .collect(),
-            prompts: prompt_costs
-                .into_iter()
-                .filter(|(_, amount, _)| *amount > 0)
-                .map(|(index, amount, steps)| {
-                    let answers: Vec<&SessionStepEntity> =
-                        log.steps.iter().filter(|step| step.prompt == Some(index)).collect();
-                    SessionPromptView {
-                        text: log.prompts[index].text.clone(),
-                        moment_label: log.prompts[index].at.map(moment_label).unwrap_or_default(),
-                        steps_label: format!("{steps} stappen"),
-                        tokens: amount,
-                        tokens_label: amount_label(amount),
-                        from: log.prompts[index]
-                            .at
-                            .or_else(|| answers.first().and_then(|step| step.at))
-                            .map(Timestamp::as_second),
-                        until: answers.iter().rev().find_map(|step| step.at).map(Timestamp::as_second),
-                        steps: answers
-                            .iter()
-                            .map(|step| SessionStepView {
-                                time_label: step.at.map(clock_label).unwrap_or_default(),
-                                actions: step.actions.clone(),
-                                tokens_label: amount_label(step_amount(step)),
-                            })
-                            .collect(),
-                    }
-                })
-                .collect(),
-            others: self
-                .others
+        let used = self.servers.iter().filter(|server| server.calls > 0).count();
+        SessionServersView {
+            used_label: format!("{used} van {} gebruikt", self.servers.len()),
+            rows: self
+                .servers
                 .iter()
-                .map(|(other, tokens)| SessionOtherView {
-                    id: other.id.0.clone(),
-                    name: other.title.clone(),
-                    running: other.running,
-                    meta: format!("{} beurten · {}", other.turns, age_label(other.last_activity_at, now)),
-                    tokens_label: amount_label(*tokens),
+                .filter(|server| server.calls > 0 || server.used_elsewhere > 0)
+                .map(|server| SessionServerView {
+                    name: server.name.clone(),
+                    size_label: size_label(server.size),
+                    status_label: if server.calls > 0 {
+                        format!("gebruikt · {}×", server.calls)
+                    } else {
+                        format!(
+                            "niet gebruikt · wel in {} van {}",
+                            server.used_elsewhere, server.loaded_elsewhere
+                        )
+                    },
+                    used: server.calls > 0,
                 })
                 .collect(),
+            idle: self
+                .servers
+                .iter()
+                .filter(|server| server.calls == 0 && server.used_elsewhere == 0)
+                .map(|server| server.name.clone())
+                .collect(),
+            idle_label: format!(
+                "Ook in je laatste {} andere sessies niet gebruikt",
+                self.recent_sessions
+            ),
         }
     }
 
     /// The tokens of the stretch shown, Claude's and the sub-agents', in slices of equal time.
-    fn timeline(&self, scale: UsageScaleView) -> Option<SessionTimelineView> {
+    fn timeline(&self) -> Option<SessionTimelineView> {
         const SLICES: usize = 48;
         let (start, end) = self.range;
         let span = end.duration_since(start).as_secs_f64();
@@ -746,15 +770,13 @@ impl SessionUsageEntity {
             .log
             .steps
             .iter()
-            .filter_map(|step| {
-                step.at
-                    .map(|at| (at, usage_amount(scale.measure, &step.model, step.kinds)))
-            })
-            .chain(self.log.agent_steps.iter().filter_map(|agent_step| {
-                agent_step
-                    .at
-                    .map(|at| (at, usage_amount(scale.measure, &agent_step.model, agent_step.kinds)))
-            }));
+            .filter_map(|step| step.at.map(|at| (at, step.kinds.total())))
+            .chain(
+                self.log
+                    .agent_steps
+                    .iter()
+                    .filter_map(|agent_step| agent_step.at.map(|at| (at, agent_step.kinds.total()))),
+            );
         for (at, tokens) in moments {
             let share = at.duration_since(start).as_secs_f64() / span;
             if (0.0..=1.0).contains(&share) {
@@ -780,7 +802,7 @@ impl SessionUsageEntity {
                         width: 100.0 / SLICES as f64,
                         height: *tokens as f64 / busiest as f64 * 100.0,
                         tokens: *tokens,
-                        label: format!("{} · {}", clock_label(from), scale.label(*tokens)),
+                        label: format!("{} · {}", clock_label(from), token_label(*tokens)),
                     }
                 })
                 .collect(),
@@ -1014,12 +1036,6 @@ impl SessionUsageEntity {
             end_label: at_label(steps.len() - 1),
         })
     }
-}
-
-/// A multiplier with at most two decimals and a decimal comma: `0,1`, `1,25`, `2`.
-fn factor_label(factor: f64) -> String {
-    let written = format!("{factor:.2}");
-    written.trim_end_matches('0').trim_end_matches('.').replace('.', ",")
 }
 
 /// A count with a dot per thousand: `1.834`.

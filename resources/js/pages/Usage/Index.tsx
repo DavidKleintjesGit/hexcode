@@ -1,10 +1,10 @@
 import { Link } from '@inertiajs/react';
 
-import MeasureSwitch, { withMeasure } from '@/components/MeasureSwitch';
+import { TokenFactors, TokenKindBars } from '@/components/TokenKinds';
 import UsageMeter, { shareColours } from '@/components/UsageMeter';
 import UsageWeekChart from '@/components/UsageWeekChart';
 import AppLayout from '@/layouts/AppLayout';
-import type { Usage, UsageMeasure, UsageShare } from '@/types/concept';
+import type { Usage, UsageShare } from '@/types/concept';
 
 export default function Index({ usage }: { usage: Usage }) {
     return (
@@ -26,16 +26,15 @@ export default function Index({ usage }: { usage: Usage }) {
                         </p>
                     </div>
                     <div className="ml-auto flex flex-wrap items-start gap-3">
-                        <MeasureSwitch measure={usage.measure} />
                         <nav className="flex flex-col items-stretch gap-2" aria-label="Week kiezen">
                             <div className="flex h-10 items-center rounded-[10px] border border-line bg-panel text-sm">
-                                <WeekLink weeksBack={usage.older} measure={usage.measure} label="Vorige week">
+                                <WeekLink weeksBack={usage.older} label="Vorige week">
                                     ‹
                                 </WeekLink>
                                 <span className="flex-1 px-2 text-center font-medium whitespace-nowrap">
                                     {usage.weekLabel}
                                 </span>
-                                <WeekLink weeksBack={usage.newer} measure={usage.measure} label="Volgende week">
+                                <WeekLink weeksBack={usage.newer} label="Volgende week">
                                     ›
                                 </WeekLink>
                             </div>
@@ -44,7 +43,7 @@ export default function Index({ usage }: { usage: Usage }) {
                                     {usage.strip.map((bar) => (
                                         <Link
                                             key={bar.weeksBack}
-                                            href={weekHref(bar.weeksBack, usage.measure)}
+                                            href={weekHref(bar.weeksBack)}
                                             preserveScroll
                                             title={`${bar.label} · ${bar.tokensLabel}`}
                                             className="flex h-full flex-1 items-end"
@@ -61,12 +60,33 @@ export default function Index({ usage }: { usage: Usage }) {
                     </div>
                 </header>
 
+                <SectionTitle title="Hoeveel heb je nog" sub="in procenten, zoals Claude het telt" />
                 <div className="grid gap-3.5 lg:grid-cols-2">
                     <UsageMeter meter={usage.fiveHour} />
                     <UsageMeter meter={usage.week} />
                 </div>
 
-                <UsageWeekChart week={usage.weekChart} day={usage.dayChart} measure={usage.measure} />
+                <UsageWeekChart week={usage.weekChart} day={usage.dayChart} />
+
+                <SectionTitle title="Waar ging het heen" sub="op volgorde van kosten" />
+                <section className="grid gap-6 rounded-2xl bg-column p-4 md:p-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+                    <div className="flex flex-col gap-3">
+                        <div className="flex flex-wrap items-baseline gap-x-3">
+                            <h2 className="text-[15px] font-semibold">Wat een token telt</h2>
+                            <span className="text-xs text-muted">1 = nieuwe invoer bij Sonnet</span>
+                        </div>
+                        <TokenFactors factors={usage.factors} />
+                    </div>
+                    {usage.kinds.rows.length > 0 && (
+                        <div className="flex min-w-0 flex-col gap-3">
+                            <div className="flex flex-wrap items-baseline gap-x-3">
+                                <h2 className="text-[15px] font-semibold">{usage.past ? 'Die week' : 'Deze week'}</h2>
+                                <span className="text-xs text-muted">{usage.kinds.tokensLabel} tokens</span>
+                            </div>
+                            <TokenKindBars kinds={usage.kinds} />
+                        </div>
+                    )}
+                </section>
 
                 <div className="grid gap-3.5 lg:grid-cols-2">
                     <section className="flex flex-col gap-2 rounded-2xl bg-column p-4">
@@ -85,76 +105,30 @@ export default function Index({ usage }: { usage: Usage }) {
                         <ShareList shares={usage.models} swatches />
                     </section>
                 </div>
-
-                {(usage.bases.length > 0 || usage.servers.length > 0) && (
-                    <div className="grid gap-3.5 lg:grid-cols-2">
-                        <section className="flex flex-col gap-2 rounded-2xl bg-column p-4">
-                            <div className="flex flex-wrap items-baseline gap-x-3">
-                                <h2 className="text-[15px] font-semibold">Vaste basis per project</h2>
-                                <span className="text-xs text-muted">gemiddeld bij stap 1</span>
-                            </div>
-                            <ul className="flex flex-col">
-                                {usage.bases.map((base) => (
-                                    <li
-                                        key={base.name}
-                                        className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_56px_72px] items-center gap-2.5 border-b border-line px-1 py-1.5 text-[13px] last:border-b-0"
-                                    >
-                                        <span className="truncate">{base.name}</span>
-                                        <span className="h-1.5 rounded-full bg-panel">
-                                            <i
-                                                className="block h-full rounded-full bg-accent/70"
-                                                style={{ width: `${base.width}%` }}
-                                            />
-                                        </span>
-                                        <span className="text-right font-mono">{base.sizeLabel}</span>
-                                        <span className="text-right text-xs text-muted">{base.sessionsLabel}</span>
-                                    </li>
-                                ))}
-                            </ul>
-                        </section>
-                        <section className="flex flex-col gap-2 rounded-2xl bg-column p-4">
-                            <div className="flex flex-wrap items-baseline gap-x-3">
-                                <h2 className="text-[15px] font-semibold">Hulpmiddelen in de vaste basis</h2>
-                                <span className="text-xs text-muted">{usage.serversLabel}</span>
-                            </div>
-                            <ul className="flex flex-col">
-                                {usage.servers.map((server) => (
-                                    <li
-                                        key={server.name}
-                                        className="grid grid-cols-[minmax(0,1fr)_96px_128px] items-center gap-2.5 border-b border-line px-1 py-1.5 text-[13px] last:border-b-0"
-                                    >
-                                        <span className="truncate">{server.name}</span>
-                                        <span className="text-right font-mono text-xs whitespace-nowrap text-muted">
-                                            {server.sizeLabel}
-                                        </span>
-                                        <span
-                                            className={`text-right text-xs ${server.unused ? 'text-red' : 'text-muted'}`}
-                                        >
-                                            {server.useLabel}
-                                        </span>
-                                    </li>
-                                ))}
-                            </ul>
-                        </section>
-                    </div>
-                )}
             </div>
         </AppLayout>
     );
 }
 
-function weekHref(weeksBack: number, measure: UsageMeasure) {
-    return withMeasure(weeksBack === 0 ? '/verbruik' : `/verbruik?week=${weeksBack}`, measure);
+function weekHref(weeksBack: number) {
+    return weeksBack === 0 ? '/verbruik' : `/verbruik?week=${weeksBack}`;
+}
+
+function SectionTitle({ title, sub }: { title: string; sub: string }) {
+    return (
+        <div className="mt-3 flex flex-wrap items-baseline gap-x-3">
+            <h2 className="font-serif text-2xl font-semibold">{title}</h2>
+            <span className="text-sm text-muted">{sub}</span>
+        </div>
+    );
 }
 
 function WeekLink({
     weeksBack,
-    measure,
     label,
     children,
 }: {
     weeksBack: number | null;
-    measure: UsageMeasure;
     label: string;
     children: React.ReactNode;
 }) {
@@ -167,7 +141,7 @@ function WeekLink({
     }
     return (
         <Link
-            href={weekHref(weeksBack, measure)}
+            href={weekHref(weeksBack)}
             preserveScroll
             aria-label={label}
             className="flex h-full w-9 items-center justify-center text-lg text-muted hover:text-ink"
@@ -183,10 +157,17 @@ function ShareList({ shares, swatches = false }: { shares: UsageShare[]; swatche
     }
     return (
         <ul className="flex flex-col">
+            <li className="grid grid-cols-[12px_minmax(0,1fr)_minmax(0,72px)_76px_64px] gap-2.5 px-1 pb-1 text-right text-[11px] text-muted">
+                <span />
+                <span />
+                <span />
+                <span>Tokens</span>
+                <span>Van kosten</span>
+            </li>
             {shares.map((share) => (
                 <li
                     key={share.name}
-                    className="grid grid-cols-[12px_minmax(0,1fr)_64px_40px] items-center gap-2.5 border-b border-line px-1 py-1.5 text-[13px] last:border-b-0"
+                    className="grid grid-cols-[12px_minmax(0,1fr)_minmax(0,72px)_76px_64px] items-center gap-2.5 border-b border-line px-1 py-1.5 text-[13px] last:border-b-0"
                 >
                     {swatches ? (
                         <i className="size-2.5 rounded-[3px]" style={{ background: shareColours[share.tone] }} />
@@ -194,8 +175,13 @@ function ShareList({ shares, swatches = false }: { shares: UsageShare[]; swatche
                         <span />
                     )}
                     <span className="truncate">{share.name}</span>
-                    <span className="text-right font-mono">{share.tokensLabel}</span>
-                    <span className="text-right text-xs text-muted">{share.shareLabel}</span>
+                    <span className="h-1.5 rounded-full bg-panel">
+                        <i className="block h-full rounded-full bg-gold/80" style={{ width: `${share.width}%` }} />
+                    </span>
+                    <span className="text-right font-mono text-xs whitespace-nowrap text-muted">
+                        {share.tokensLabel}
+                    </span>
+                    <span className="text-right font-mono font-semibold whitespace-nowrap">{share.costShareLabel}</span>
                 </li>
             ))}
         </ul>

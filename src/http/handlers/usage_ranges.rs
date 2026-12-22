@@ -3,7 +3,7 @@ use laravel::time::Timestamp;
 
 use crate::session::repositories::SessionRepository;
 use crate::usage::actions::{EstimateWeekBudgetAction, ShowRangeSessionsAction};
-use crate::usage::entities::{UsageMeasureEnum, UsageRangeView};
+use crate::usage::entities::UsageRangeView;
 use crate::usage::repositories::{ClaudeRateLimitRepository, TokenLogRepository, UsageMeasurementRepository};
 
 /// A stretch dragged out on the usage chart, as unix seconds.
@@ -11,7 +11,6 @@ use crate::usage::repositories::{ClaudeRateLimitRepository, TokenLogRepository, 
 pub struct UsageRangeInput {
     van: i64,
     tot: i64,
-    maat: Option<String>,
 }
 
 pub async fn index(
@@ -23,7 +22,6 @@ pub async fn index(
 ) -> laravel::Result<Json<UsageRangeView>> {
     let start = Timestamp::from_second(input.van).map_err(|_| laravel::abort(422))?;
     let end = Timestamp::from_second(input.tot).map_err(|_| laravel::abort(422))?;
-    let measure = UsageMeasureEnum::from_key(input.maat.as_deref().unwrap_or_default());
     let week_budget = EstimateWeekBudgetAction {
         now: laravel::now().timestamp(),
     }
@@ -33,7 +31,7 @@ pub async fn index(
         &*token_log_repository,
     )
     .await?;
-    let usage_range_entity = ShowRangeSessionsAction { start, end, measure }
+    let usage_range_entity = ShowRangeSessionsAction { start, end }
         .handle(&*token_log_repository, &*session_repository)
         .await?;
     Ok(Json(usage_range_entity.to_view(week_budget)))

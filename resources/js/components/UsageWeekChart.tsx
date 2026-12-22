@@ -1,13 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 
-import {
-    formatTokens,
-    type UsageChartTokens,
-    type UsageMeasure,
-    type UsageRange,
-    type UsageWeekChart as Chart,
-} from '@/types/concept';
+import { formatTokens, type UsageChartTokens, type UsageRange, type UsageWeekChart as Chart } from '@/types/concept';
 
 /** A value on the axis: tokens, or a share of the week when the chart is weighed. */
 function axisLabel(value: number, budget: number | null) {
@@ -49,15 +43,7 @@ function storedChoice(): ChartChoice {
 
 /** The week from reset to reset or today from midnight: tokens used so far, an even pace up to the limit, where
  * the pace ends, and the earlier weeks or days the person picked to compare with. */
-export default function UsageWeekChart({
-    week,
-    day,
-    measure,
-}: {
-    week: Chart;
-    day: Chart | null;
-    measure: UsageMeasure;
-}) {
+export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart | null }) {
     const [choice, setChoice] = useState<ChartChoice>(storedChoice);
     const plot = useRef<HTMLDivElement>(null);
     const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
@@ -102,7 +88,7 @@ export default function UsageWeekChart({
     const moment = (part: number) => Math.round(chart.start + (chart.end - chart.start) * part);
     const at = (seconds: number) => ((seconds - chart.start) / (chart.end - chart.start)) * 100;
     const pickStretch = (from: number, to: number) => {
-        const query = new URLSearchParams({ van: String(moment(from)), tot: String(moment(to)), maat: measure });
+        const query = new URLSearchParams({ van: String(moment(from)), tot: String(moment(to)) });
         fetch(`/verbruiksperiodes?${query}`, { headers: { Accept: 'application/json' } })
             .then((response) => (response.ok ? response.json() : null))
             .then((body: UsageRange | null) => setRange(body))
@@ -360,7 +346,10 @@ export default function UsageWeekChart({
                 <div className="flex flex-col gap-1.5 border-t border-line pt-3">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                         <b className="font-semibold">Sessies {shownRange.label}</b>
-                        <span className="font-mono text-xs text-gold">{shownRange.tokensLabel}</span>
+                        <span className="font-mono text-xs text-gold">
+                            {shownRange.tokensLabel} tokens
+                            {shownRange.weekShareLabel && ` · ${shownRange.weekShareLabel} van je week`}
+                        </span>
                         <button
                             type="button"
                             onClick={() => setRange(null)}
@@ -374,7 +363,7 @@ export default function UsageWeekChart({
                             {shownRange.sessions.map((session, index) => (
                                 <li
                                     key={`${session.id ?? session.name}-${index}`}
-                                    className="grid grid-cols-[minmax(0,1fr)_120px_64px_44px] items-center gap-2.5 border-b border-line px-1 py-1.5 text-[13px] last:border-b-0"
+                                    className="grid grid-cols-[minmax(0,1fr)_96px_72px_56px] items-center gap-2.5 border-b border-line px-1 py-1.5 text-[13px] last:border-b-0"
                                 >
                                     <span className="flex min-w-0 flex-col">
                                         {session.id ? (
@@ -397,10 +386,12 @@ export default function UsageWeekChart({
                                             style={{ width: `${session.width}%` }}
                                         />
                                     </i>
-                                    <span className="text-right font-mono whitespace-nowrap">
+                                    <span className="text-right font-mono text-xs whitespace-nowrap text-muted">
                                         {session.tokensLabel}
                                     </span>
-                                    <span className="text-right text-xs text-muted">{session.shareLabel}</span>
+                                    <span className="text-right font-mono font-semibold whitespace-nowrap">
+                                        {session.costShareLabel}
+                                    </span>
                                 </li>
                             ))}
                         </ul>

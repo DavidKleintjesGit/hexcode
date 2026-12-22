@@ -284,11 +284,37 @@ export interface UsageMeter {
     tone: UsageTone;
 }
 
+/** One line of a list: its tokens and its share of the cost; mirrors `UsageShareView`. */
 export interface UsageShare {
     name: string;
     tokensLabel: string;
-    shareLabel: string;
+    costShareLabel: string;
+    width: number;
     tone: number;
+}
+
+/** One kind of token beside its share of the cost; mirrors `TokenKindRowView`. */
+export interface TokenKindRow {
+    label: string;
+    tone: number;
+    tokensLabel: string;
+    tokenShareLabel: string;
+    factorLabel: string;
+    costShareLabel: string;
+    tokenWidth: number;
+    costWidth: number;
+}
+
+/** Mirrors `TokenKindsView`. */
+export interface TokenKinds {
+    tokensLabel: string;
+    rows: TokenKindRow[];
+}
+
+/** What one token of each kind counts as per model; mirrors `TokenFactorTableView`. */
+export interface TokenFactorTable {
+    models: string[];
+    rows: { label: string; tone: number; factors: string[] }[];
 }
 
 export interface UsageChartPoint {
@@ -334,13 +360,13 @@ export interface UsageRange {
     end: number;
     label: string;
     tokensLabel: string;
+    weekShareLabel: string;
     sessions: {
         id: string | null;
         name: string;
         project: string;
-        tokens: number;
         tokensLabel: string;
-        shareLabel: string;
+        costShareLabel: string;
         width: number;
     }[];
 }
@@ -370,14 +396,9 @@ export interface Usage {
     models: UsageShare[];
     weekChart: UsageWeekChart;
     dayChart: UsageWeekChart | null;
-    measure: UsageMeasure;
-    bases: { name: string; sizeLabel: string; sessionsLabel: string; width: number }[];
-    servers: { name: string; sizeLabel: string; useLabel: string; unused: boolean }[];
-    serversLabel: string;
+    kinds: TokenKinds;
+    factors: TokenFactorTable;
 }
-
-/** What usage is written in: tokens as counted, or their weight as a share of the week. */
-export type UsageMeasure = 'aantal' | 'gewicht';
 
 /** The two meters in the sidebar; mirrors `UsageSummaryView`. */
 export interface UsageSummary {
@@ -397,10 +418,18 @@ export interface SessionTile {
 
 export interface SessionShare {
     name: string;
-    valueLabel: string;
-    shareLabel: string;
+    tokensLabel: string;
+    costShareLabel: string;
     width: number;
     tone: number;
+}
+
+/** The MCP servers of a session; mirrors `SessionServersView`. */
+export interface SessionServers {
+    usedLabel: string;
+    rows: { name: string; sizeLabel: string; statusLabel: string; used: boolean }[];
+    idle: string[];
+    idleLabel: string;
 }
 
 export interface SessionSizeChart {
@@ -445,6 +474,7 @@ export interface SessionPrompt {
     stepsLabel: string;
     tokens: number;
     tokensLabel: string;
+    costShareLabel: string;
     from: number | null;
     until: number | null;
     steps: SessionStep[];
@@ -465,6 +495,7 @@ export interface SessionOther {
     running: boolean;
     meta: string;
     tokensLabel: string;
+    costShareLabel: string;
 }
 
 export interface SessionUsageDetail {
@@ -475,11 +506,10 @@ export interface SessionUsageDetail {
     timeline: SessionTimeline | null;
     total: number;
     totalLabel: string;
-    totalSuffix: string;
-    measure: UsageMeasure;
     context: SessionContextMoment[];
     tiles: SessionTile[];
-    kinds: SessionShare[];
+    kinds: TokenKinds;
+    servers: SessionServers;
     chart: SessionSizeChart | null;
     fills: SessionShare[];
     prompts: SessionPrompt[];

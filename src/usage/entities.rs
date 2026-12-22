@@ -19,19 +19,6 @@ pub enum UsageMeasureEnum {
     Weight,
 }
 
-impl UsageMeasureEnum {
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Count => "aantal",
-            Self::Weight => "gewicht",
-        }
-    }
-
-    pub fn from_key(key: &str) -> Self {
-        if key == "gewicht" { Self::Weight } else { Self::Count }
-    }
-}
-
 /// How an amount of usage is written: tokens, or a share of the week's limit when usage is weighed.
 #[derive(Clone, Copy)]
 pub struct UsageScaleView {
@@ -130,13 +117,15 @@ pub struct TokenRecordEntityCollection(pub Vec<TokenRecordEntity>);
 #[derive(Clone)]
 pub struct SessionOpeningEntity {
     pub at: Timestamp,
+    /// The Claude Code session it opened.
+    pub session: Option<String>,
     pub folder: PathBuf,
     /// The context of the first answer.
     pub base: u64,
     /// Each MCP server the session had, with the characters of its instructions.
     pub servers: std::collections::BTreeMap<String, u64>,
-    /// The MCP servers whose tools the session called.
-    pub servers_used: std::collections::BTreeSet<String>,
+    /// The MCP servers whose tools the session called, with how often.
+    pub servers_used: std::collections::BTreeMap<String, usize>,
     /// The names connectors give themselves, by server.
     pub server_names: std::collections::BTreeMap<String, String>,
 }
@@ -165,11 +154,22 @@ pub struct UsageLimitEntity {
     pub pace: UsagePaceDecisionObject,
 }
 
-/// A share of the week's tokens, by project, ticket or model.
+/// A share of the week's usage, by project, ticket or model.
 #[derive(Clone)]
 pub struct UsageShareEntity {
     pub name: String,
     pub tokens: u64,
+    /// What the tokens would cost on the Claude API, in millionths of a dollar.
+    pub cost: u64,
+}
+
+impl UsageShareEntity {
+    pub fn amount(&self, measure: UsageMeasureEnum) -> u64 {
+        match measure {
+            UsageMeasureEnum::Count => self.tokens,
+            UsageMeasureEnum::Weight => self.cost,
+        }
+    }
 }
 
 /// One finished week, from reset to reset, as it was stored.
@@ -187,6 +187,8 @@ pub struct UsageWeekEntity {
     pub busiest_projects: Vec<UsageShareEntity>,
     /// The tokens used since the start, counted up every hour until the end.
     pub timeline: Vec<(Timestamp, u64)>,
+    /// The tokens and cost of every kind; empty for a week read back from storage.
+    pub kinds: Vec<TokenKindTotalEntity>,
 }
 
 pub struct UsageWeekEntityCollection(pub Vec<UsageWeekEntity>);
@@ -196,10 +198,9 @@ pub struct UsageWeekEntityCollection(pub Vec<UsageWeekEntity>);
 pub struct UsageRangeEntity {
     pub start: Timestamp,
     pub end: Timestamp,
-    pub measure: UsageMeasureEnum,
-    /// Each session with its tokens in the stretch, most first; `None` for a session Claude Desktop no longer
-    /// shows.
-    pub sessions: Vec<(Option<SessionEntity>, String, u64)>,
+    /// Each session with its tokens and their cost in the stretch, most costly first; `None` for a session
+    /// Claude Desktop no longer shows.
+    pub sessions: Vec<(Option<SessionEntity>, String, u64, u64)>,
 }
 
 #[derive(Serialize)]
@@ -209,9 +210,9 @@ pub struct UsageRangeSessionView {
     pub id: Option<String>,
     pub name: String,
     pub project: String,
-    pub tokens: u64,
     pub tokens_label: String,
-    pub share_label: String,
+    pub cost_share_label: String,
+    /// The cost against the most costly session, from 0 to 100.
     pub width: f64,
 }
 
@@ -222,16 +223,22 @@ pub struct UsageRangeView {
     pub end: i64,
     pub label: String,
     pub tokens_label: String,
+    /// The cost as a share of the week's limit, as `3,4%`; empty while Claude has not reported a percentage.
+    pub week_share_label: String,
     pub sessions: Vec<UsageRangeSessionView>,
 }
 
 impl UsageRangeEntity {
     pub fn to_view(&self, week_budget: Option<u64>) -> UsageRangeView {
-        let total: u64 = self.sessions.iter().map(|(_, _, tokens)| tokens).sum();
-        let scale = UsageScaleView {
-            measure: self.measure,
-            week_budget,
-        };
+        let tokens: u64 = self.sessions.iter().map(|(_, _, tokens, _)| tokens).sum();
+        let cost: u64 = self.sessions.iter().map(|(_, _, _, cost)| cost).sum();
+        let highest = self
+            .sessions
+            .iter()
+            .map(|(_, _, _, cost)| *cost)
+            .max()
+            .unwrap_or(0)
+            .max(1);
         UsageRangeView {
             start: self.start.as_second(),
             end: self.end.as_second(),
@@ -248,24 +255,26 @@ impl UsageRangeEntity {
                 };
                 format!("{} – {}", day(self.start), day(self.end))
             },
-            tokens_label: scale.label(total),
+            tokens_label: token_label(tokens),
+            week_share_label: week_budget.map_or_else(String::new, |budget| share_of_week_label(cost, budget)),
             sessions: self
                 .sessions
                 .iter()
-                .map(|(session, fallback, tokens)| UsageRangeSessionView {
-                    id: session.as_ref().map(|session| session.id.0.clone()),
-                    name: session
-                        .as_ref()
-                        .map_or_else(|| fallback.clone(), |session| session.title.clone()),
-                    project: session
-                        .as_ref()
-                        .and_then(|session| session.project.clone())
-                        .unwrap_or_default(),
-                    tokens: *tokens,
-                    tokens_label: scale.label(*tokens),
-                    share_label: format!("{}%", (*tokens as f64 / total.max(1) as f64 * 100.0).round()),
-                    width: *tokens as f64 / total.max(1) as f64 * 100.0,
-                })
+                .map(
+                    |(session, fallback, session_tokens, session_cost)| UsageRangeSessionView {
+                        id: session.as_ref().map(|session| session.id.0.clone()),
+                        name: session
+                            .as_ref()
+                            .map_or_else(|| fallback.clone(), |session| session.title.clone()),
+                        project: session
+                            .as_ref()
+                            .and_then(|session| session.project.clone())
+                            .unwrap_or_default(),
+                        tokens_label: token_label(*session_tokens),
+                        cost_share_label: share_label(*session_cost, cost),
+                        width: *session_cost as f64 / highest as f64 * 100.0,
+                    },
+                )
                 .collect(),
         }
     }
@@ -287,13 +296,8 @@ pub struct UsageOverviewEntity {
     pub week_weight: UsageLimitEntity,
     /// How many tokens the weight left this week buys with each model family.
     pub reach: Vec<(String, u64)>,
-    /// Per project: the average context of a session's first answer, and how many sessions it is taken over.
-    pub bases: Vec<(String, u64, usize)>,
-    /// Per MCP server of the most recent sessions: the tokens of its instructions, in how many it was loaded
-    /// and in how many its tools were called.
-    pub servers: Vec<(String, u64, usize, usize)>,
-    /// How many recent sessions `servers` counts.
-    pub recent_sessions: usize,
+    /// The tokens and cost of every kind in the week window.
+    pub kinds: Vec<TokenKindTotalEntity>,
     pub measurement_count: usize,
     pub last_measured_at: Option<Timestamp>,
     /// Tokens per project in the week window, most first.
@@ -341,12 +345,15 @@ pub struct UsageMeterView {
     pub tone: &'static str,
 }
 
+/// One line of a list: its tokens, and its share of what the list's tokens cost.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageShareView {
     pub name: String,
     pub tokens_label: String,
-    pub share_label: String,
+    pub cost_share_label: String,
+    /// The cost against the most costly line, from 0 to 100.
+    pub width: f64,
     pub tone: usize,
 }
 
@@ -441,33 +448,8 @@ pub struct UsageView {
     pub week_chart: UsageWeekChartView,
     /// Today from midnight; `None` for a finished week.
     pub day_chart: Option<UsageWeekChartView>,
-    /// The measure the page is written in, as `aantal` or `gewicht`.
-    pub measure: &'static str,
-    pub bases: Vec<UsageBaseView>,
-    pub servers: Vec<UsageServerView>,
-    /// What the servers are counted over, as `laatste 14 sessies`.
-    pub servers_label: String,
-}
-
-/// The average fixed base of one project's sessions.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UsageBaseView {
-    pub name: String,
-    pub size_label: String,
-    pub sessions_label: String,
-    pub width: f64,
-}
-
-/// One MCP server in the fixed base, with how often it was used.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UsageServerView {
-    pub name: String,
-    pub size_label: String,
-    pub use_label: String,
-    /// Loaded in sessions that never called it.
-    pub unused: bool,
+    pub kinds: TokenKindsView,
+    pub factors: TokenFactorTableView,
 }
 
 /// The two meters in the sidebar.
@@ -551,7 +533,6 @@ impl UsageOverviewEntity {
         }
 
         let week_total = self.week().estimate.total;
-        let share_base = week_total.unwrap_or(self.week().used).max(1);
         let end = self.week().window_end.unwrap_or_else(|| {
             self.week()
                 .window_start
@@ -576,10 +557,14 @@ impl UsageOverviewEntity {
                 reach_label: self.reach_label(),
                 ..self.meter(&self.week_count, &self.week_weight, &self.projects)
             },
-            measure: self.measure.key(),
-            projects: shares(scale, &self.projects, share_base),
-            tickets: shares(scale, &self.tickets, share_base).into_iter().take(5).collect(),
-            models: shares(scale, &self.models, self.week().used.max(1)),
+            projects: shares(&self.projects, self.week_weight.used),
+            tickets: shares(&self.tickets, self.week_weight.used)
+                .into_iter()
+                .take(5)
+                .collect(),
+            models: shares(&self.models, self.week_weight.used),
+            kinds: token_kinds_view(&self.kinds),
+            factors: token_factor_table(),
             week_chart: usage_chart(ChartFacts {
                 scale,
                 title: "Deze week".to_owned(),
@@ -598,39 +583,7 @@ impl UsageOverviewEntity {
                 compare: with_average(week_lines(&self.weeks, end.duration_since(self.week().window_start))),
             }),
             day_chart: self.day_chart(total),
-            bases: self.base_views(),
-            servers: self.server_views(),
-            servers_label: format!("laatste {} sessies", self.recent_sessions),
         }
-    }
-
-    fn base_views(&self) -> Vec<UsageBaseView> {
-        let largest = self.bases.iter().map(|(_, base, _)| *base).max().unwrap_or(0).max(1);
-        self.bases
-            .iter()
-            .map(|(name, base, sessions)| UsageBaseView {
-                name: name.clone(),
-                size_label: token_label(*base),
-                sessions_label: format!("{sessions} sessies"),
-                width: *base as f64 / largest as f64 * 100.0,
-            })
-            .collect()
-    }
-
-    fn server_views(&self) -> Vec<UsageServerView> {
-        self.servers
-            .iter()
-            .map(|(name, size, loaded, used)| UsageServerView {
-                name: name.clone(),
-                size_label: if *size == 0 {
-                    "alleen namen".to_owned()
-                } else {
-                    format!("≈ {}", token_label(*size))
-                },
-                use_label: format!("gebruikt in {used} van {loaded}"),
-                unused: *used == 0,
-            })
-            .collect()
     }
 
     /// Today from midnight against a seventh of the week's limit, with the days before it to compare with.
@@ -673,6 +626,7 @@ impl UsageOverviewEntity {
             .filter(|percent| *percent > 0.0)
             .map(|percent| (week.tokens as f64 / (percent / 100.0)) as u64);
         let share_base = total.unwrap_or(week.tokens).max(1);
+        let week_cost: u64 = week.projects.iter().map(|project| project.cost).sum();
         let delta_label = previous
             .filter(|previous| previous.tokens > 0)
             .map_or_else(String::new, |previous| {
@@ -689,8 +643,8 @@ impl UsageOverviewEntity {
                 .iter()
                 .enumerate()
                 .map(|(index, project)| UsageSegmentView {
-                    name: format!("{} {}", project.name, scale.label(project.tokens)),
-                    width: project.tokens as f64 / base.max(1) as f64 * 100.0,
+                    name: format!("{} {}", project.name, scale.label(project.amount(scale.measure))),
+                    width: project.amount(scale.measure) as f64 / base.max(1) as f64 * 100.0,
                     tone: index.min(4),
                 })
                 .collect()
@@ -763,9 +717,11 @@ impl UsageOverviewEntity {
                     None => "quiet",
                 },
             },
-            projects: shares(scale, &week.projects, share_base),
-            tickets: shares(scale, &week.tickets, share_base).into_iter().take(5).collect(),
-            models: shares(scale, &week.models, week.tokens.max(1)),
+            projects: shares(&week.projects, week_cost),
+            tickets: shares(&week.tickets, week_cost).into_iter().take(5).collect(),
+            models: shares(&week.models, week_cost),
+            kinds: token_kinds_view(&week.kinds),
+            factors: token_factor_table(),
             week_chart: usage_chart(ChartFacts {
                 scale,
                 title: format!("Week {}", week_number(week.start)),
@@ -782,10 +738,6 @@ impl UsageOverviewEntity {
                 compare: with_average(week_lines(earlier, week.end.duration_since(week.start))),
             }),
             day_chart: None,
-            measure: self.measure.key(),
-            bases: self.base_views(),
-            servers: self.server_views(),
-            servers_label: format!("laatste {} sessies", self.recent_sessions),
         }
     }
 
@@ -929,8 +881,8 @@ impl UsageLimitEntity {
                 .iter()
                 .enumerate()
                 .map(|(index, project)| UsageSegmentView {
-                    name: format!("{} {}", project.name, scale.label(project.tokens)),
-                    width: project.tokens as f64 / base as f64 * 100.0,
+                    name: format!("{} {}", project.name, scale.label(project.amount(scale.measure))),
+                    width: project.amount(scale.measure) as f64 / base as f64 * 100.0,
                     tone: index.min(4),
                 })
                 .collect(),
@@ -1142,24 +1094,251 @@ fn week_label(start: Timestamp, end: Timestamp) -> String {
     format!("Week {} · {range}", week_number(start))
 }
 
-fn shares(scale: UsageScaleView, shares: &[UsageShareEntity], base: u64) -> Vec<UsageShareView> {
+/// The lines of a list, each with its share of `cost_total`.
+fn shares(shares: &[UsageShareEntity], cost_total: u64) -> Vec<UsageShareView> {
+    let highest = shares.iter().map(|share| share.cost).max().unwrap_or(0).max(1);
     shares
         .iter()
         .enumerate()
         .map(|(index, share)| UsageShareView {
             name: share.name.clone(),
-            tokens_label: match scale.measure {
-                UsageMeasureEnum::Count => scale.label(share.tokens),
-                UsageMeasureEnum::Weight => format!("≈ {}", scale.label(share.tokens)),
-            },
-            // Weighed, the label already is a share of the week.
-            share_label: match scale.measure {
-                UsageMeasureEnum::Count => format!("{}%", (share.tokens as f64 / base as f64 * 100.0).round()),
-                UsageMeasureEnum::Weight => String::new(),
-            },
+            tokens_label: token_label(share.tokens),
+            cost_share_label: share_label(share.cost, cost_total),
+            width: share.cost as f64 / highest as f64 * 100.0,
             tone: index.min(4),
         })
         .collect()
+}
+
+/// A part of a whole as people read it: `< 1%`, `4,5%`, `34%`.
+pub fn share_label(part: u64, whole: u64) -> String {
+    let percent = part as f64 / whole.max(1) as f64 * 100.0;
+    if percent > 0.0 && percent < 1.0 {
+        "< 1%".to_owned()
+    } else if percent < 10.0 {
+        format!("{percent:.1}%").replace('.', ",")
+    } else {
+        format!("{}%", percent.round())
+    }
+}
+
+/// A kind of token Claude Code logs, in the order the pages show them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TokenKindEnum {
+    CacheRead,
+    Input,
+    CacheWrite5m,
+    CacheWrite1h,
+    Output,
+}
+
+impl TokenKindEnum {
+    pub const ALL: [Self; 5] = [
+        Self::CacheRead,
+        Self::Input,
+        Self::CacheWrite5m,
+        Self::CacheWrite1h,
+        Self::Output,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::CacheRead => "Uit cache gelezen",
+            Self::Input => "Nieuwe invoer",
+            Self::CacheWrite5m => "In cache gezet · 5 min",
+            Self::CacheWrite1h => "In cache gezet · 1 uur",
+            Self::Output => "Antwoorden",
+        }
+    }
+
+    /// The tokens of this kind in `kinds`, as an answer of only this kind.
+    pub fn only(self, kinds: SessionTokenKindsEntity) -> SessionTokenKindsEntity {
+        let none = SessionTokenKindsEntity::default();
+        match self {
+            Self::CacheRead => SessionTokenKindsEntity {
+                cache_read: kinds.cache_read,
+                ..none
+            },
+            Self::Input => SessionTokenKindsEntity {
+                input: kinds.input,
+                ..none
+            },
+            Self::CacheWrite5m => SessionTokenKindsEntity {
+                cache_write: kinds.cache_write.saturating_sub(kinds.cache_write_1h),
+                ..none
+            },
+            Self::CacheWrite1h => SessionTokenKindsEntity {
+                cache_write: kinds.cache_write_1h,
+                cache_write_1h: kinds.cache_write_1h,
+                ..none
+            },
+            Self::Output => SessionTokenKindsEntity {
+                output: kinds.output,
+                ..none
+            },
+        }
+    }
+}
+
+/// The tokens of one kind over a set of answers, and what they would cost on the Claude API.
+#[derive(Clone, Copy)]
+pub struct TokenKindTotalEntity {
+    pub kind: TokenKindEnum,
+    pub tokens: u64,
+    /// In millionths of a dollar.
+    pub cost: u64,
+}
+
+/// Adds up the tokens and cost of every kind over answers, each given by its model.
+pub fn kind_totals<'a>(answers: impl Iterator<Item = (&'a str, SessionTokenKindsEntity)>) -> Vec<TokenKindTotalEntity> {
+    let mut per_model: BTreeMap<&str, SessionTokenKindsEntity> = BTreeMap::new();
+    for (model, kinds) in answers {
+        per_model.entry(model).or_default().add(kinds);
+    }
+    TokenKindEnum::ALL
+        .into_iter()
+        .map(|kind| {
+            let (tokens, cost) = per_model.iter().fold((0, 0), |(tokens, cost), (model, kinds)| {
+                let part = kind.only(*kinds);
+                (
+                    tokens + part.total(),
+                    cost + TokenPricePolicy
+                        .decide(TokenPriceFactsObject { model, kinds: part })
+                        .cost,
+                )
+            });
+            TokenKindTotalEntity { kind, tokens, cost }
+        })
+        .filter(|total| total.tokens > 0)
+        .collect()
+}
+
+/// What one token of `kind` costs when `model` gives it, in millionths of a dollar.
+fn cost_per_token(model: &str, kind: TokenKindEnum) -> f64 {
+    // A million of every kind: of the two million cache writes, one million is kept for an hour.
+    let million = SessionTokenKindsEntity {
+        input: 1_000_000,
+        output: 1_000_000,
+        cache_write: 2_000_000,
+        cache_write_1h: 1_000_000,
+        cache_read: 1_000_000,
+    };
+    TokenPricePolicy
+        .decide(TokenPriceFactsObject {
+            model,
+            kinds: kind.only(million),
+        })
+        .cost as f64
+        / 1_000_000.0
+}
+
+/// One new input token of Sonnet, the unit every factor on the pages is written in, in millionths of a dollar.
+fn unit_cost() -> f64 {
+    cost_per_token("claude-sonnet-5-5", TokenKindEnum::Input)
+}
+
+/// A factor as people read it: `× 0,05`, `× 1,52`, `× 10`.
+fn factor_label(factor: f64) -> String {
+    let digits = if factor < 0.01 { 3 } else { 2 };
+    let written = format!("{factor:.digits$}");
+    let written = if written.contains('.') {
+        written.trim_end_matches('0').trim_end_matches('.').to_owned()
+    } else {
+        written
+    };
+    format!("× {}", written.replace('.', ","))
+}
+
+/// One kind of token: its share of the tokens beside its share of the cost, and what one token counts as.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenKindRowView {
+    pub label: &'static str,
+    pub tone: usize,
+    pub tokens_label: String,
+    pub token_share_label: String,
+    pub factor_label: String,
+    pub cost_share_label: String,
+    /// The share of the tokens and of the cost, from 0 to 100.
+    pub token_width: f64,
+    pub cost_width: f64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenKindsView {
+    pub tokens_label: String,
+    pub rows: Vec<TokenKindRowView>,
+}
+
+/// The kinds of token over a set of answers, as two bars of shares and a row per kind.
+pub fn token_kinds_view(totals: &[TokenKindTotalEntity]) -> TokenKindsView {
+    let tokens: u64 = totals.iter().map(|total| total.tokens).sum();
+    let cost: u64 = totals.iter().map(|total| total.cost).sum();
+    let unit = unit_cost();
+    TokenKindsView {
+        tokens_label: token_label(tokens),
+        rows: totals
+            .iter()
+            .map(|total| {
+                let per_token = total.cost as f64 / total.tokens.max(1) as f64;
+                TokenKindRowView {
+                    label: total.kind.label(),
+                    tone: TokenKindEnum::ALL
+                        .iter()
+                        .position(|kind| *kind == total.kind)
+                        .unwrap_or(0),
+                    tokens_label: token_label(total.tokens),
+                    token_share_label: share_label(total.tokens, tokens),
+                    factor_label: factor_label(per_token / unit.max(f64::MIN_POSITIVE)),
+                    cost_share_label: share_label(total.cost, cost),
+                    token_width: total.tokens as f64 / tokens.max(1) as f64 * 100.0,
+                    cost_width: total.cost as f64 / cost.max(1) as f64 * 100.0,
+                }
+            })
+            .collect(),
+    }
+}
+
+/// What one token of each kind counts as per model, against one new input token of Sonnet.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenFactorTableView {
+    pub models: Vec<&'static str>,
+    pub rows: Vec<TokenFactorRowView>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenFactorRowView {
+    pub label: &'static str,
+    pub tone: usize,
+    pub factors: Vec<String>,
+}
+
+pub fn token_factor_table() -> TokenFactorTableView {
+    let unit = unit_cost().max(f64::MIN_POSITIVE);
+    let models = [
+        ("Opus", "claude-opus-5-5"),
+        ("Sonnet", "claude-sonnet-5-5"),
+        ("Haiku", "claude-haiku-5-5"),
+        ("Fable", "claude-fable-5-2"),
+    ];
+    TokenFactorTableView {
+        models: models.iter().map(|(family, _)| *family).collect(),
+        rows: TokenKindEnum::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(tone, kind)| TokenFactorRowView {
+                label: kind.label(),
+                tone,
+                factors: models
+                    .iter()
+                    .map(|(_, model)| factor_label(cost_per_token(model, kind) / unit))
+                    .collect(),
+            })
+            .collect(),
+    }
 }
 
 /// Tokens as people read them: `640 k`, `5,2 M`.
@@ -1224,17 +1403,20 @@ fn span_label(duration: SignedDuration) -> String {
 }
 
 /// The share of tokens per name, most first.
-pub fn tally(entries: impl Iterator<Item = (String, u64)>) -> Vec<UsageShareEntity> {
-    let mut totals: BTreeMap<String, u64> = BTreeMap::new();
-    for (name, tokens) in entries {
-        *totals.entry(name).or_default() += tokens;
+/// Adds up the tokens and cost per name, most costly first.
+pub fn tally(entries: impl Iterator<Item = (String, u64, u64)>) -> Vec<UsageShareEntity> {
+    let mut totals: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    for (name, tokens, cost) in entries {
+        let entry = totals.entry(name).or_default();
+        entry.0 += tokens;
+        entry.1 += cost;
     }
     let mut shares: Vec<_> = totals
         .into_iter()
-        .filter(|(_, tokens)| *tokens > 0)
-        .map(|(name, tokens)| UsageShareEntity { name, tokens })
+        .filter(|(_, (tokens, _))| *tokens > 0)
+        .map(|(name, (tokens, cost))| UsageShareEntity { name, tokens, cost })
         .collect();
-    shares.sort_by_key(|share| std::cmp::Reverse(share.tokens));
+    shares.sort_by_key(|share| (std::cmp::Reverse(share.cost), std::cmp::Reverse(share.tokens)));
     shares
 }
 

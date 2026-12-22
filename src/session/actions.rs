@@ -1,12 +1,18 @@
+use std::collections::BTreeMap;
+
 use crate::personal_work::{PersonalWork, apply_projects};
-use laravel::time::{Timestamp, tz};
+use laravel::time::{SignedDuration, Timestamp, tz};
 
 use crate::session::entities::{
-    SessionEntityCollection, SessionId, SessionPeriodEnum, SessionUsageEntity, usage_amount,
+    SessionEntityCollection, SessionId, SessionPeriodEnum, SessionServerEntity, SessionUsageEntity, usage_amount,
 };
 use crate::session::repositories::{SessionLogRepository, SessionRepository};
 use crate::session::usage::ClaudeUsage;
 use crate::usage::entities::UsageMeasureEnum;
+use crate::usage::repositories::TokenLogRepository;
+
+/// How many of the most recent other sessions the MCP servers of a session are compared with.
+const RECENT_SESSIONS: usize = 13;
 
 /// Lists the sessions that are open in Claude Desktop.
 pub struct ListSessionsAction;
@@ -27,9 +33,6 @@ pub struct ShowSessionUsageAction {
     /// The stretch dragged out on the timeline, which wins over `period`.
     pub chosen: Option<(Timestamp, Timestamp)>,
     pub now: Timestamp,
-    pub measure: UsageMeasureEnum,
-    /// The weight of a whole week's limit, from [`crate::usage::actions::EstimateWeekBudgetAction`].
-    pub week_budget: Option<u64>,
 }
 
 impl ShowSessionUsageAction {
@@ -42,6 +45,7 @@ impl ShowSessionUsageAction {
         session_log_repository: &dyn SessionLogRepository,
         claude_usage: &ClaudeUsage,
         personal_work: &PersonalWork,
+        token_log_repository: &dyn TokenLogRepository,
     ) -> laravel::Result<SessionUsageEntity> {
         let mut sessions = session_repository.all_open().await?;
         apply_projects(personal_work, &mut sessions);
@@ -59,11 +63,63 @@ impl ShowSessionUsageAction {
                 .filter(|other| task.is_some() && personal_work.task_for(other) == task)
                 .collect(),
         );
-        let (log, usage) = tokio::join!(
+        let since = self
+            .now
+            .checked_sub(SignedDuration::from_hours(24 * 14))
+            .unwrap_or(self.now);
+        let (log, usage, openings) = tokio::join!(
             session_log_repository.get_by_session(&session),
-            claude_usage.for_sessions(&others)
+            claude_usage.for_sessions(&others),
+            token_log_repository.openings_since(since)
         );
         let log = log?;
+        let mut openings = openings?.0;
+        openings.sort_by_key(|opening| std::cmp::Reverse(opening.at));
+        let (own, other_openings): (Vec<_>, Vec<_>) = openings.into_iter().partition(|opening| {
+            opening
+                .session
+                .as_ref()
+                .is_some_and(|cli_id| session.cli_session_ids.contains(cli_id))
+        });
+        let recent: Vec<_> = other_openings
+            .into_iter()
+            .filter(|opening| opening.base > 0)
+            .take(RECENT_SESSIONS)
+            .collect();
+        // Per server name: its size and calls in this session, and in how many recent sessions it was loaded
+        // and called.
+        let mut servers: BTreeMap<String, SessionServerEntity> = BTreeMap::new();
+        for opening in &own {
+            for (server, characters) in &opening.servers {
+                let name = opening.server_names.get(server).unwrap_or(server).clone();
+                let entry = servers.entry(name.clone()).or_insert_with(|| SessionServerEntity {
+                    name,
+                    size: 0,
+                    calls: 0,
+                    loaded_elsewhere: 0,
+                    used_elsewhere: 0,
+                });
+                entry.size = entry.size.max(characters / 4);
+                entry.calls += opening.servers_used.get(server).copied().unwrap_or(0);
+            }
+        }
+        for opening in &recent {
+            for server in opening.servers.keys() {
+                let name = opening.server_names.get(server).unwrap_or(server);
+                if let Some(entry) = servers.get_mut(name) {
+                    entry.loaded_elsewhere += 1;
+                    entry.used_elsewhere += usize::from(opening.servers_used.contains_key(server));
+                }
+            }
+        }
+        let mut servers: Vec<SessionServerEntity> = servers.into_values().collect();
+        servers.sort_by_key(|server| {
+            (
+                std::cmp::Reverse(server.calls),
+                std::cmp::Reverse(server.used_elsewhere),
+                server.name.to_lowercase(),
+            )
+        });
         let first = log.steps.iter().find_map(|step| step.at).unwrap_or(self.now);
         let last = log.steps.iter().rev().find_map(|step| step.at).unwrap_or(self.now);
         let (period, range) = match (self.chosen, self.period) {
@@ -97,18 +153,20 @@ impl ShowSessionUsageAction {
                 .0
                 .into_iter()
                 .map(|other| {
-                    let amount = usage.get(&other.id.0).map_or(0, |usage| {
-                        usage
-                            .kinds_per_model()
-                            .map(|(model, kinds)| usage_amount(self.measure, model, kinds))
-                            .sum()
+                    let (tokens, cost) = usage.get(&other.id.0).map_or((0, 0), |usage| {
+                        usage.kinds_per_model().fold((0, 0), |(tokens, cost), (model, kinds)| {
+                            (
+                                tokens + kinds.total(),
+                                cost + usage_amount(UsageMeasureEnum::Weight, model, kinds),
+                            )
+                        })
                     });
-                    (other, amount)
+                    (other, tokens, cost)
                 })
                 .collect(),
             session,
-            measure: self.measure,
-            week_budget: self.week_budget,
+            servers,
+            recent_sessions: recent.len(),
         })
     }
 }

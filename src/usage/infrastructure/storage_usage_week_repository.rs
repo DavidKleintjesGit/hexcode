@@ -41,7 +41,7 @@ struct UsageWeekRecord {
 fn to_shares(pairs: Vec<(String, u64)>) -> Vec<UsageShareEntity> {
     pairs
         .into_iter()
-        .map(|(name, tokens)| UsageShareEntity { name, tokens })
+        .map(|(name, tokens)| UsageShareEntity { name, tokens, cost: 0 })
         .collect()
 }
 
@@ -62,6 +62,7 @@ fn to_entity(record: UsageWeekRecord) -> UsageWeekEntity {
         busiest_tokens: record.busiest_tokens,
         busiest_projects: to_shares(record.busiest_projects),
         timeline: record.timeline,
+        kinds: Vec::new(),
     }
 }
 
