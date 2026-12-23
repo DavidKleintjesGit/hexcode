@@ -156,7 +156,7 @@ export default function Index({
         cards: column.cards
             .filter(
                 (card) =>
-                    (showArchived || card.archive === null) &&
+                    (showArchived ? card.archive !== null : card.archive === null) &&
                     (project === '' || card.project === project) &&
                     (needle === '' ||
                         [card.key, card.title, card.branch, card.project].some((text) =>
@@ -333,7 +333,7 @@ export default function Index({
                             title={
                                 changedArchived > 0
                                     ? `${changedArchived} gearchiveerd ${changedArchived === 1 ? 'ticket is' : 'tickets zijn'} gewijzigd`
-                                    : `${archivedCards.length} gearchiveerd`
+                                    : `${archivedCards.length} gearchiveerd op het bord`
                             }
                             className={`relative flex h-10 flex-1 items-center justify-center gap-2 rounded-[10px] border px-3.5 text-sm font-medium sm:flex-none ${showArchived ? 'border-accent bg-soft text-accent-ink' : 'border-line bg-panel text-ink'}`}
                         >
@@ -342,7 +342,7 @@ export default function Index({
                             <span
                                 className={`absolute -top-2 -right-2 grid h-5 min-w-5 place-items-center rounded-full px-1 font-mono text-[11px] font-bold ${changedArchived > 0 ? 'bg-red text-on-accent shadow-[0_0_8px_var(--red)]' : 'bg-column text-muted'}`}
                             >
-                                {changedArchived > 0 ? changedArchived : archivedCards.length}
+                                {archivedCards.length}
                             </span>
                         </button>
                     )}
