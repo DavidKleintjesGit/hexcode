@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 use crate::usage::entities::{UsageMeasurementEntity, UsageMeasurementEntityCollection};
-use crate::usage::repositories::{UsageCountObject, UsageMeasurementRepository};
+use crate::usage::repositories::{UsageCountObject, UsageMeasurementRepository, UsageModelTokensObject};
 
 /// The file on the default disk that holds every measurement.
 const USAGE_MEASUREMENT_FILE: &str = "usage-measurements.json";
@@ -38,6 +38,35 @@ struct UsageMeasurementRecord {
     five_hour_weight: Option<u64>,
     #[serde(default = "whole_percent")]
     step: f64,
+    #[serde(default)]
+    week_models: Vec<ModelTokensRecord>,
+    #[serde(default)]
+    five_hour_models: Vec<ModelTokensRecord>,
+}
+
+/// The tokens one model gave in a window up to a measurement, by kind.
+#[derive(Clone, Serialize, Deserialize)]
+struct ModelTokensRecord {
+    model: String,
+    input: u64,
+    output: u64,
+    cache_write: u64,
+    cache_write_1h: u64,
+    cache_read: u64,
+}
+
+fn model_records(model_tokens_objects: Vec<UsageModelTokensObject>) -> Vec<ModelTokensRecord> {
+    model_tokens_objects
+        .into_iter()
+        .map(|model_tokens_object| ModelTokensRecord {
+            model: model_tokens_object.model,
+            input: model_tokens_object.kinds.input,
+            output: model_tokens_object.kinds.output,
+            cache_write: model_tokens_object.kinds.cache_write,
+            cache_write_1h: model_tokens_object.kinds.cache_write_1h,
+            cache_read: model_tokens_object.kinds.cache_read,
+        })
+        .collect()
 }
 
 fn whole_percent() -> f64 {
@@ -95,6 +124,8 @@ impl UsageMeasurementRepository for StorageUsageMeasurementRepository {
             week_weight: Some(usage_count_object.week_weight),
             five_hour_weight: Some(usage_count_object.five_hour_weight),
             step: usage_count_object.step,
+            week_models: model_records(usage_count_object.week_models),
+            five_hour_models: model_records(usage_count_object.five_hour_models),
         };
         records.push(record.clone());
         storage::put(USAGE_MEASUREMENT_FILE, serde_json::to_vec_pretty(&records)?).await?;

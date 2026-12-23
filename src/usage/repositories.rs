@@ -1,6 +1,8 @@
 use async_trait::async_trait;
 use laravel::time::Timestamp;
 
+use crate::session::entities::SessionTokenKindsEntity;
+
 use crate::usage::entities::{
     ClaudeRateLimitEntity, SessionOpeningEntityCollection, TokenRecordEntityCollection, UsageMeasurementEntity,
     UsageMeasurementEntityCollection, UsageShareEntity, UsageWeekEntity, UsageWeekEntityCollection,
@@ -18,6 +20,16 @@ pub struct UsageCountObject {
     pub week_weight: u64,
     pub five_hour_weight: u64,
     pub step: f64,
+    /// The tokens of the week up to the measurement, per model and kind, to test any weighing against later.
+    pub week_models: Vec<UsageModelTokensObject>,
+    /// The tokens of the five-hour window up to the measurement, per model and kind.
+    pub five_hour_models: Vec<UsageModelTokensObject>,
+}
+
+/// The tokens one model gave in a window, by kind.
+pub struct UsageModelTokensObject {
+    pub model: String,
+    pub kinds: SessionTokenKindsEntity,
 }
 
 #[async_trait]

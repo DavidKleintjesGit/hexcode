@@ -336,14 +336,13 @@ pub struct UsageOverviewEntity {
     pub limit_history: UsageLimitHistoryEntity,
 }
 
-/// What Claude released for one window of a limit: the tokens and the weight counted up to the last
-/// measurement of that window, divided by the share Claude reported then.
+/// What Claude released for one window of a limit: the tokens counted up to the last measurement of that window,
+/// divided by the share Claude reported then.
 pub struct UsageReleaseEntity {
     pub start: Timestamp,
     pub current: bool,
     /// `None` when no measurement of this window was high enough to count.
     pub tokens: Option<u64>,
-    pub weight: Option<u64>,
     /// How far the release may be off, as a share of it, from the step Claude rounds its percentage to.
     pub margin: f64,
 }
@@ -402,10 +401,8 @@ pub struct UsageReleaseBarView {
     /// The day the window falls on, given on the first window of each day.
     pub day: Option<String>,
     pub current: bool,
-    /// The weight released, in tokens at the average way of working of the measured windows.
-    pub weighed: Option<UsageReleaseValueView>,
-    /// The tokens released, at the way of working of that window.
-    pub counted: Option<UsageReleaseValueView>,
+    /// The tokens released; `None` when the window was not measured.
+    pub released: Option<UsageReleaseValueView>,
 }
 
 #[derive(Serialize)]
@@ -418,38 +415,18 @@ pub struct UsageReleaseValueView {
     pub high: f64,
 }
 
-/// The bars of one limit, the weighed ones in tokens at the average way of working, so that only a change by
-/// Claude moves them.
+/// The bars of one limit, each as high as the tokens released in its window.
 fn release_strip(
     releases: &[UsageReleaseEntity],
     change: &UsageLimitChangeDecisionObject,
     label_of: impl Fn(Timestamp) -> String,
     day_of: impl Fn(Timestamp) -> Option<String>,
 ) -> UsageReleaseStripView {
-    let (tokens, weight) = releases
+    let top = releases
         .iter()
-        .filter_map(|release| release.tokens.zip(release.weight))
-        .fold((0u64, 0u64), |(tokens, weight), (release_tokens, release_weight)| {
-            (tokens + release_tokens, weight + release_weight)
-        });
-    let tokens_per_weight = tokens as f64 / weight.max(1) as f64;
-    let weighed: Vec<Option<f64>> = releases
-        .iter()
-        .map(|release| release.weight.map(|weight| weight as f64 * tokens_per_weight))
-        .collect();
-    let counted: Vec<Option<f64>> = releases
-        .iter()
-        .map(|release| release.tokens.map(|tokens| tokens as f64))
-        .collect();
-    let top = |amounts: &[Option<f64>]| {
-        releases
-            .iter()
-            .zip(amounts)
-            .filter_map(|(release, amount)| amount.map(|amount| amount * (1.0 + release.margin)))
-            .fold(1.0, f64::max)
-    };
-    let (weighed_top, counted_top) = (top(&weighed), top(&counted));
-    let value = |amount: Option<f64>, margin: f64, top: f64| {
+        .filter_map(|release| release.tokens.map(|tokens| tokens as f64 * (1.0 + release.margin)))
+        .fold(1.0, f64::max);
+    let value = |amount: Option<f64>, margin: f64| {
         amount.map(|amount| UsageReleaseValueView {
             label: token_label(amount.round() as u64),
             height: amount / top * 100.0,
@@ -478,16 +455,14 @@ fn release_strip(
         change_tone: change.change.tone(),
         bars: releases
             .iter()
-            .zip(weighed.iter().zip(&counted))
             .enumerate()
-            .map(|(index, (release, (weighed, counted)))| UsageReleaseBarView {
+            .map(|(index, release)| UsageReleaseBarView {
                 label: label_of(release.start),
                 day: day_of(release.start).filter(|day| {
                     index == 0 || releases.get(index - 1).and_then(|before| day_of(before.start)).as_ref() != Some(day)
                 }),
                 current: release.current,
-                weighed: value(*weighed, release.margin, weighed_top),
-                counted: value(*counted, release.margin, counted_top),
+                released: value(release.tokens.map(|tokens| tokens as f64), release.margin),
             })
             .collect(),
     }

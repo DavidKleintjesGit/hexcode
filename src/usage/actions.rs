@@ -19,8 +19,8 @@ use crate::usage::policies::{
     UsageReadingPolicy, UsageReleaseObject, UsageSampleObject,
 };
 use crate::usage::repositories::{
-    ClaudeRateLimitRepository, TokenLogRepository, UsageCountObject, UsageMeasurementRepository, UsageWeekObject,
-    UsageWeekRepository,
+    ClaudeRateLimitRepository, TokenLogRepository, UsageCountObject, UsageMeasurementRepository,
+    UsageModelTokensObject, UsageWeekObject, UsageWeekRepository,
 };
 use crate::worktree::entities::ProjectEntityCollection;
 
@@ -305,7 +305,7 @@ impl ShowUsageAction {
             })
             .collect();
 
-        let limit_history = limit_history(&measurements, &records, earliest, week_end, now);
+        let limit_history = limit_history(&measurements, &records, week_end, now);
 
         Ok(UsageOverviewEntity {
             now,
@@ -558,10 +558,38 @@ impl TakeClaudeRateLimitAction {
                 week_weight: records.total_between(week_start, taken_at, UsageMeasureEnum::Weight),
                 five_hour_weight: records.total_between(five_hour_start, taken_at, UsageMeasureEnum::Weight),
                 step,
+                week_models: model_tokens(&records, week_start, taken_at),
+                five_hour_models: model_tokens(&records, five_hour_start, taken_at),
             })
             .await?;
         Ok(())
     }
+}
+
+/// The tokens each model gave from `from` up to `until`, by kind.
+fn model_tokens(
+    records: &TokenRecordEntityCollection,
+    from: Timestamp,
+    until: Timestamp,
+) -> Vec<UsageModelTokensObject> {
+    let mut model_tokens_objects: Vec<UsageModelTokensObject> = Vec::new();
+    for record in records
+        .0
+        .iter()
+        .filter(|record| record.at >= from && record.at <= until)
+    {
+        match model_tokens_objects
+            .iter_mut()
+            .find(|model_tokens_object| model_tokens_object.model == record.model)
+        {
+            Some(model_tokens_object) => model_tokens_object.kinds.add(record.kinds),
+            None => model_tokens_objects.push(UsageModelTokensObject {
+                model: record.model.clone(),
+                kinds: record.kinds,
+            }),
+        }
+    }
+    model_tokens_objects
 }
 
 /// The weight used in each measured window up to the moment of its measurement, beside the percentage Claude
@@ -625,8 +653,8 @@ impl EstimateWeekBudgetAction {
     }
 }
 
-/// What a measurement says about one window: when it resets, the share used, and the tokens and weight counted.
-type WindowReading = (Timestamp, f64, u64, Option<u64>);
+/// What a measurement says about one window: when it resets, the share used and the tokens counted.
+type WindowReading = (Timestamp, f64, u64);
 
 /// How many weeks and five-hour windows the history of a limit shows.
 const RELEASES_SHOWN: usize = 8;
@@ -637,31 +665,21 @@ const FIVE_HOURS_SHOWN: usize = 12;
 fn limit_history(
     measurements: &[UsageMeasurementEntity],
     records: &TokenRecordEntityCollection,
-    loaded_from: Timestamp,
     week_end: Option<Timestamp>,
     now: Timestamp,
 ) -> UsageLimitHistoryEntity {
     let release = |start: Timestamp, end: Timestamp, reading: &dyn Fn(&UsageMeasurementEntity) -> WindowReading| {
         let measured = measurements.iter().rev().find_map(|measurement| {
-            let (resets_at, percent, tokens, weight) = reading(measurement);
+            let (resets_at, percent, tokens) = reading(measurement);
             (resets_at.duration_since(end).abs() < SignedDuration::from_hours(1)
                 && percent >= UsageEstimatePolicy::LOWEST_PERCENT)
-                .then_some((measurement, percent, tokens, weight))
+                .then_some((measurement, percent, tokens))
         });
-        let share = |amount: u64, percent: f64| (amount as f64 / (percent / 100.0)).round() as u64;
         UsageReleaseEntity {
             start,
             current: end > now,
-            tokens: measured.map(|(_, percent, tokens, _)| share(tokens, percent)),
-            weight: measured.and_then(|(measurement, percent, _, weight)| {
-                weight
-                    .or_else(|| {
-                        (start >= loaded_from)
-                            .then(|| records.total_between(start, measurement.taken_at, UsageMeasureEnum::Weight))
-                    })
-                    .map(|weight| share(weight, percent))
-            }),
-            margin: measured.map_or(0.0, |(measurement, percent, _, _)| measurement.step / 2.0 / percent),
+            tokens: measured.map(|(_, percent, tokens)| (tokens as f64 / (percent / 100.0)).round() as u64),
+            margin: measured.map_or(0.0, |(measurement, percent, _)| measurement.step / 2.0 / percent),
         }
     };
     let week_reading = |measurement: &UsageMeasurementEntity| {
@@ -669,7 +687,6 @@ fn limit_history(
             measurement.week_resets_at,
             measurement.week_percent,
             measurement.week_tokens,
-            measurement.week_weight,
         )
     };
     let five_hour_reading = |measurement: &UsageMeasurementEntity| {
@@ -677,7 +694,6 @@ fn limit_history(
             measurement.five_hour_resets_at,
             measurement.five_hour_percent,
             measurement.five_hour_tokens,
-            measurement.five_hour_weight,
         )
     };
     let weeks: Vec<UsageReleaseEntity> = week_end.map_or_else(Vec::new, |week_end| {
@@ -722,8 +738,8 @@ fn limit_history(
             releases: releases
                 .iter()
                 .map(|release| {
-                    release.weight.map(|weight| UsageReleaseObject {
-                        weight,
+                    release.tokens.map(|tokens| UsageReleaseObject {
+                        tokens,
                         margin: release.margin,
                     })
                 })

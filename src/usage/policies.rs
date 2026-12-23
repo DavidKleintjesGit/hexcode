@@ -247,10 +247,10 @@ impl UsageLimitChangeEnum {
     }
 }
 
-/// The weight Claude released for one window, with how far it may be off as a share of it.
+/// The tokens Claude released for one window, with how far it may be off as a share of it.
 #[derive(Clone, Copy)]
 pub struct UsageReleaseObject {
-    pub weight: u64,
+    pub tokens: u64,
     pub margin: f64,
 }
 
@@ -269,13 +269,13 @@ pub struct UsageLimitChangeDecisionObject {
 }
 
 /// Calls a limit changed when the last two measured windows differ by more than both their margins together,
-/// with room for the weighing of tokens, which is itself an estimate; with fewer than three measured windows one
+/// with room for a mix of token kinds that differs between windows; with fewer than three measured windows one
 /// odd measurement would decide it.
 pub struct UsageLimitChangePolicy;
 
 impl UsageLimitChangePolicy {
-    /// The share two windows may differ by on top of their margins.
-    const WEIGHING_ROOM: f64 = 0.05;
+    /// The share two windows may differ by on top of their margins, as the same limit buys more cached tokens.
+    const MIX_ROOM: f64 = 0.1;
     const FEWEST_MEASURED: usize = 3;
 
     pub fn decide(&self, facts: UsageLimitChangeFactsObject) -> UsageLimitChangeDecisionObject {
@@ -297,8 +297,8 @@ impl UsageLimitChangePolicy {
                 compared_with: None,
             };
         };
-        let difference = last.weight as f64 / earlier.weight.max(1) as f64 - 1.0;
-        let room = last.margin + earlier.margin + Self::WEIGHING_ROOM;
+        let difference = last.tokens as f64 / earlier.tokens.max(1) as f64 - 1.0;
+        let room = last.margin + earlier.margin + Self::MIX_ROOM;
         let change = if difference > room {
             UsageLimitChangeEnum::Raised
         } else if difference < -room {
@@ -318,8 +318,8 @@ impl UsageLimitChangePolicy {
 mod tests {
     use super::*;
 
-    fn release(weight: u64) -> Option<UsageReleaseObject> {
-        Some(UsageReleaseObject { weight, margin: 0.01 })
+    fn release(tokens: u64) -> Option<UsageReleaseObject> {
+        Some(UsageReleaseObject { tokens, margin: 0.01 })
     }
 
     #[test]
