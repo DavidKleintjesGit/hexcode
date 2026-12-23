@@ -499,6 +499,17 @@ pub struct TokenPriceFactsObject<'a> {
     pub kinds: SessionTokenKindsEntity,
 }
 
+/// The version in a model id such as `claude-opus-5-6`, read after the family name: `(5, 6)`, or `(5, 0)` when
+/// only the major version is given.
+fn model_version(model: &str, family: &str) -> Option<(u32, u32)> {
+    let after = model.split(&format!("{family}-")).nth(1)?;
+    let mut numbers = after
+        .split('-')
+        .map_while(|part| part.parse::<u32>().ok().filter(|number| *number < 100));
+    let major = numbers.next()?;
+    Some((major, numbers.next().unwrap_or(0)))
+}
+
 /// What an answer would cost on the Claude API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TokenPriceDecisionObject {
@@ -513,22 +524,25 @@ pub struct TokenPricePolicy;
 impl TokenPricePolicy {
     pub fn decide(&self, facts: TokenPriceFactsObject<'_>) -> TokenPriceDecisionObject {
         let model = facts.model;
+        // A version later than the price list knows costs what the latest version on it costs.
+        let at_least =
+            |family: &str, version: (u32, u32)| model_version(model, family).is_some_and(|found| found >= version);
         // Dollars per million tokens: input, output, cache read.
-        let (input, output, cache_read) = if model.contains("fable-5-2") || model.contains("mythos-5-2") {
+        let (input, output, cache_read) = if at_least("fable", (5, 2)) || at_least("mythos", (5, 2)) {
             (8.0, 40.0, 0.2)
         } else if model.contains("fable") || model.contains("mythos") {
             (10.0, 50.0, 1.0)
-        } else if model.contains("opus-5-5") {
+        } else if at_least("opus", (5, 5)) {
             (4.0, 20.0, 0.2)
         } else if model.contains("opus") {
             (5.0, 25.0, 0.5)
-        } else if model.contains("sonnet-5-5") {
+        } else if at_least("sonnet", (5, 5)) {
             (2.0, 10.0, 0.1)
-        } else if model.contains("sonnet-5") {
+        } else if at_least("sonnet", (5, 0)) {
             (2.0, 10.0, 0.2)
         } else if model.contains("sonnet") {
             (3.0, 15.0, 0.3)
-        } else if model.contains("haiku-5-5") {
+        } else if at_least("haiku", (5, 5)) {
             (0.1, 0.5, 0.01)
         } else if model.contains("haiku") {
             (1.0, 5.0, 0.1)

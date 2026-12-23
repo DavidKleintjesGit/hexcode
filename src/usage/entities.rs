@@ -715,7 +715,15 @@ impl UsageOverviewEntity {
             strip,
             past: false,
             measured_label: match self.last_measured_at {
-                Some(last) => format!("{} metingen · laatst {}", self.measurement_count, clock_label(last)),
+                Some(last) if local_date(last) == local_date(self.now) => {
+                    format!("{} metingen · laatst {}", self.measurement_count, clock_label(last))
+                }
+                Some(last) => format!(
+                    "{} metingen · laatst {} {} · daarna geschat uit tokens",
+                    self.measurement_count,
+                    weekday_label(day_weekday(last)),
+                    clock_label(last)
+                ),
                 None => "Nog geen meting".to_owned(),
             },
             confidence_label: self.week().estimate.confidence.label(),
