@@ -1295,10 +1295,10 @@ impl TokenKindEnum {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::CacheRead => "Uit cache gelezen",
+            Self::CacheRead => "Cache gelezen",
             Self::Input => "Nieuwe invoer",
-            Self::CacheWrite5m => "In cache gezet · 5 min",
-            Self::CacheWrite1h => "In cache gezet · 1 uur",
+            Self::CacheWrite5m => "Cache · 5 min",
+            Self::CacheWrite1h => "Cache · 1 uur",
             Self::Output => "Antwoorden",
         }
     }
