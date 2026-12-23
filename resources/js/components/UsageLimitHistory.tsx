@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 import type { UsageLimitHistory as History, UsageReleaseStrip } from '@/types/concept';
 
-const STORAGE_KEY = 'hexcode:limit-history-weighed';
+const STORAGE_KEY = 'hexcode:limit-history-weighing';
 
 const changeTones = {
     muted: 'bg-panel text-muted',
@@ -12,7 +12,7 @@ const changeTones = {
 
 /** What Claude released per week and per five-hour window, weighed or as counted tokens. */
 export default function UsageLimitHistory({ history }: { history: History }) {
-    const [weighed, setWeighed] = useState(() => localStorage.getItem(STORAGE_KEY) !== 'false');
+    const [weighed, setWeighed] = useState(() => localStorage.getItem(STORAGE_KEY) === 'true');
     useEffect(() => localStorage.setItem(STORAGE_KEY, String(weighed)), [weighed]);
 
     return (

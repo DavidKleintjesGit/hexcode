@@ -19,25 +19,34 @@ pub enum UsageMeasureEnum {
     Weight,
 }
 
-/// How an amount of usage is written: tokens, or a share of the week's limit when usage is weighed.
+/// How an amount of usage is written: a share of the week's limit once Claude reported a percentage, else tokens
+/// or dollars.
 #[derive(Clone, Copy)]
 pub struct UsageScaleView {
     pub measure: UsageMeasureEnum,
-    /// The weight of a whole week's limit; `None` while Claude has not reported a percentage.
+    /// A whole week's limit in the measure; `None` while Claude has not reported a percentage.
     pub week_budget: Option<u64>,
 }
 
 impl UsageScaleView {
     pub fn label(self, amount: u64) -> String {
         match (self.measure, self.week_budget) {
-            (UsageMeasureEnum::Count, _) => token_label(amount),
-            (UsageMeasureEnum::Weight, Some(budget)) => share_of_week_label(amount, budget),
+            (_, Some(budget)) => share_of_week_label(amount, budget),
+            (UsageMeasureEnum::Count, None) => token_label(amount),
             (UsageMeasureEnum::Weight, None) => format!("$ {:.2}", amount as f64 / 1_000_000.0).replace('.', ","),
+        }
+    }
+
+    /// What follows a label: the window it is a share of, or its unit.
+    fn suffix(self) -> String {
+        match self.week_budget {
+            Some(_) => "van je week".to_owned(),
+            None => "tokens".to_owned(),
         }
     }
 }
 
-/// A weight as a share of the week's limit: `3,4%`, or `< 0,1%` for a sliver.
+/// An amount as a share of the week's limit: `3,4%`, or `< 0,1%` for a sliver.
 pub fn share_of_week_label(amount: u64, budget: u64) -> String {
     let percent = amount as f64 / budget.max(1) as f64 * 100.0;
     if percent < 0.05 {
@@ -652,7 +661,7 @@ impl UsageOverviewEntity {
     pub fn scale(&self) -> UsageScaleView {
         UsageScaleView {
             measure: self.measure,
-            week_budget: self.week_weight.estimate.total,
+            week_budget: self.week().estimate.total,
         }
     }
 
@@ -857,10 +866,7 @@ impl UsageOverviewEntity {
                 reset_label: String::new(),
                 percent: None,
                 segments: segments(&week.busiest_projects, week.busiest_tokens),
-                left_suffix: match scale.measure {
-                    UsageMeasureEnum::Count => "tokens".to_owned(),
-                    UsageMeasureEnum::Weight => "van je week".to_owned(),
-                },
+                left_suffix: scale.suffix(),
                 reach_label: None,
                 pace_label: format!(
                     "{}% van deze week",
@@ -877,10 +883,7 @@ impl UsageOverviewEntity {
                 },
                 reset_label: week_label(week.start, week.end),
                 percent: week.final_percent.map(|percent| percent.min(100.0)),
-                left_suffix: match scale.measure {
-                    UsageMeasureEnum::Count => "tokens".to_owned(),
-                    UsageMeasureEnum::Weight => "van je week".to_owned(),
-                },
+                left_suffix: scale.suffix(),
                 reach_label: None,
                 segments: segments(&week.projects, share_base),
                 pace_label: match week.final_percent {
@@ -919,8 +922,8 @@ impl UsageOverviewEntity {
         }
     }
 
-    /// One meter: the share left of the limit, read off the weighed estimate, which holds when the mix of models
-    /// changes, with the tokens it buys at this week's way of working.
+    /// One meter: the share left of the limit, read off the estimate in counted tokens, which follows Claude's
+    /// percentage more closely than the weight by API prices, with the tokens left at this week's way of working.
     fn meter(
         &self,
         count: &UsageLimitEntity,
@@ -932,7 +935,7 @@ impl UsageOverviewEntity {
             UsageMeasureEnum::Weight => weight,
         };
         let view = chosen.to_view(projects, self.now, self.scale());
-        let Some(percent) = weight.percent().or_else(|| count.percent()) else {
+        let Some(percent) = count.percent().or_else(|| weight.percent()) else {
             return view;
         };
         let window = if count.name == "Week" {
@@ -1066,10 +1069,7 @@ impl UsageLimitEntity {
                     tone: index.min(4),
                 })
                 .collect(),
-            left_suffix: match scale.measure {
-                UsageMeasureEnum::Count => "tokens".to_owned(),
-                UsageMeasureEnum::Weight => "van je week".to_owned(),
-            },
+            left_suffix: scale.suffix(),
             reach_label: None,
             pace_label,
             tone: self.pace.pace.tone(),
@@ -1132,10 +1132,7 @@ fn usage_chart(facts: ChartFacts<'_>) -> UsageWeekChartView {
         ahead: even_at.is_some_and(|even| facts.used > even),
         ticks: facts.ticks,
         compare: facts.compare,
-        axis_budget: match facts.scale.measure {
-            UsageMeasureEnum::Weight => facts.scale.week_budget,
-            UsageMeasureEnum::Count => None,
-        },
+        axis_budget: facts.scale.week_budget,
     }
 }
 

@@ -28,7 +28,7 @@ pub async fn index(
     let usage_overview_entity = ShowUsageAction {
         now: laravel::now().timestamp(),
         weeks_back: input.week.unwrap_or(0),
-        measure: UsageMeasureEnum::Weight,
+        measure: UsageMeasureEnum::Count,
     }
     .handle(
         &*claude_rate_limit_repository,
