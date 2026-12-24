@@ -83,13 +83,15 @@ function Strip({
                                                 className={`w-full rounded-t ${bar.current ? 'bg-gold' : 'bg-accent/75'}`}
                                                 style={{ height: `${value.height}%` }}
                                             />
-                                            <i
-                                                className="absolute left-1/2 w-0.5 -translate-x-1/2 bg-ink/70"
-                                                style={{
-                                                    bottom: `${value.low}%`,
-                                                    height: `${value.high - value.low}%`,
-                                                }}
-                                            />
+                                            {value.high - value.low >= 4 && (
+                                                <i
+                                                    className="absolute left-1/2 w-0.5 -translate-x-1/2 bg-ink/70"
+                                                    style={{
+                                                        bottom: `${value.low}%`,
+                                                        height: `${value.high - value.low}%`,
+                                                    }}
+                                                />
+                                            )}
                                         </>
                                     ) : (
                                         <div className="h-[22%] w-full rounded-t border border-dashed border-line" />

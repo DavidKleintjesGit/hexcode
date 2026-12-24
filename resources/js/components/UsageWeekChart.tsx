@@ -278,8 +278,8 @@ export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart 
                 ))}
                 {chart.resetX !== null && (
                     <span
-                        className="absolute top-0 -translate-x-1/2 rounded bg-gold-soft px-1.5 text-[11px] font-semibold text-gold"
-                        style={{ left: `${chart.resetX}%` }}
+                        className={`absolute mt-1 rounded bg-gold-soft px-1.5 text-[11px] font-semibold text-gold ${chart.resetX > 85 ? '-translate-x-[calc(100%+4px)]' : 'translate-x-1'}`}
+                        style={{ left: `${chart.resetX}%`, top: `${y(chart.limit ?? 0)}%` }}
                     >
                         reset
                     </span>
@@ -315,8 +315,8 @@ export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart 
                     style={{ left: `${chart.now.x}%`, top: `${nowY}%` }}
                 />
                 <span
-                    className="absolute -translate-x-1/2 -translate-y-[calc(100%+10px)] rounded-md bg-panel px-1.5 py-0.5 font-mono text-xs font-semibold whitespace-nowrap text-accent-ink"
-                    style={{ left: `${Math.min(Math.max(chart.now.x, 6), 94)}%`, top: `${nowY}%` }}
+                    className={`absolute -translate-y-[calc(100%+10px)] rounded-md bg-panel px-1.5 py-0.5 font-mono text-xs font-semibold whitespace-nowrap text-accent-ink ${chart.now.x > 80 ? '-translate-x-[calc(100%-6px)]' : chart.now.x < 6 ? '-translate-x-[6px]' : '-translate-x-1/2'}`}
+                    style={{ left: `${chart.now.x}%`, top: `${nowY}%` }}
                 >
                     {chart.nowLabel}
                 </span>
