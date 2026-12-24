@@ -6,7 +6,7 @@ use laravel::config::Section;
 use laravel::container::singleton;
 use laravel::http::client;
 use laravel::time::Timestamp;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 use crate::config::services::Sources;
@@ -19,8 +19,18 @@ const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
 /// How long one answer is reused, so pages that open together ask Claude once.
 const REUSE_FOR: Duration = Duration::from_secs(60);
 
+/// The address Claude Code renews its sign-in at.
+const TOKEN_URL: &str = "https://platform.claude.com/v1/oauth/token";
+
+/// The OAuth client Claude Code signs in as.
+const CLIENT_ID: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
+
+/// How long before it expires a sign-in is renewed.
+const RENEW_BEFORE_MS: i64 = 5 * 60 * 1000;
+
 /// Reads the share of each limit from Claude with the sign-in of Claude Code on this computer, which keeps it in
-/// `.credentials.json` in the Claude home folder. The sign-in is only read: Claude Code renews it itself.
+/// `.credentials.json` in the Claude home folder. A sign-in about to expire is renewed the way Claude Code renews
+/// it, and written back to that file, so Claude Code goes on with the renewed one.
 pub struct ClaudeUsageApiRepository {
     credentials: PathBuf,
     last: Mutex<Option<(Instant, ClaudeRateLimitEntity)>>,
@@ -52,8 +62,24 @@ struct Credentials {
 #[serde(rename_all = "camelCase")]
 struct SignIn {
     access_token: String,
+    refresh_token: Option<String>,
     /// Milliseconds since the epoch.
     expires_at: i64,
+}
+
+#[derive(Serialize)]
+struct RenewRequest<'a> {
+    grant_type: &'a str,
+    refresh_token: &'a str,
+    client_id: &'a str,
+}
+
+#[derive(Deserialize)]
+struct RenewAnswer {
+    access_token: String,
+    refresh_token: Option<String>,
+    /// Seconds from now.
+    expires_in: i64,
 }
 
 #[derive(Deserialize)]
@@ -77,6 +103,61 @@ impl Window {
     }
 }
 
+impl ClaudeUsageApiRepository {
+    /// The sign-in Claude Code keeps on this computer, or `None` when it has none.
+    async fn sign_in(&self) -> laravel::Result<Option<SignIn>> {
+        let Ok(bytes) = tokio::fs::read(&self.credentials).await else {
+            return Ok(None);
+        };
+        Ok(serde_json::from_slice::<Credentials>(&bytes)?.claude_ai_oauth)
+    }
+
+    /// Renews `sign_in` and writes the renewed one into the credentials file, keeping every other field. When
+    /// Claude Code renewed it in the meantime, its sign-in is used and the file is left as it is. `None` when
+    /// there is no refresh token or Claude refuses it.
+    async fn renew(&self, sign_in: &SignIn) -> laravel::Result<Option<SignIn>> {
+        let Some(refresh_token) = &sign_in.refresh_token else {
+            return Ok(None);
+        };
+        let response = client::post(TOKEN_URL)
+            .json(RenewRequest {
+                grant_type: "refresh_token",
+                refresh_token,
+                client_id: CLIENT_ID,
+            })
+            .accept_json()
+            .await?;
+        if !response.successful() {
+            return Ok(None);
+        }
+        let answer: RenewAnswer = response.json()?;
+        let renewed = SignIn {
+            access_token: answer.access_token,
+            refresh_token: answer.refresh_token.or_else(|| Some(refresh_token.clone())),
+            expires_at: laravel::now().timestamp().as_millisecond() + answer.expires_in * 1000,
+        };
+
+        let bytes = tokio::fs::read(&self.credentials).await?;
+        let mut credentials: serde_json::Value = serde_json::from_slice(&bytes)?;
+        let Some(stored) = credentials
+            .get_mut("claudeAiOauth")
+            .and_then(serde_json::Value::as_object_mut)
+        else {
+            return Ok(Some(renewed));
+        };
+        if stored.get("refreshToken").and_then(serde_json::Value::as_str) != Some(refresh_token.as_str()) {
+            return self.sign_in().await;
+        }
+        stored.insert("accessToken".into(), renewed.access_token.clone().into());
+        stored.insert("refreshToken".into(), renewed.refresh_token.clone().into());
+        stored.insert("expiresAt".into(), renewed.expires_at.into());
+        let written = self.credentials.with_extension("json.hexcode");
+        tokio::fs::write(&written, serde_json::to_vec(&credentials)?).await?;
+        tokio::fs::rename(&written, &self.credentials).await?;
+        Ok(Some(renewed))
+    }
+}
+
 #[async_trait]
 impl ClaudeRateLimitRepository for ClaudeUsageApiRepository {
     async fn latest(&self) -> laravel::Result<Option<ClaudeRateLimitEntity>> {
@@ -86,16 +167,18 @@ impl ClaudeRateLimitRepository for ClaudeUsageApiRepository {
         {
             return Ok(Some(entity.clone()));
         }
-        let Ok(bytes) = tokio::fs::read(&self.credentials).await else {
-            return Ok(None);
-        };
-        let Some(sign_in) = serde_json::from_slice::<Credentials>(&bytes)?.claude_ai_oauth else {
-            return Ok(None);
-        };
         let reported_at = laravel::now().timestamp();
-        if sign_in.expires_at <= reported_at.as_millisecond() {
+        let Some(sign_in) = self.sign_in().await? else {
             return Ok(None);
-        }
+        };
+        let sign_in = if sign_in.expires_at - RENEW_BEFORE_MS <= reported_at.as_millisecond() {
+            match self.renew(&sign_in).await? {
+                Some(renewed) => renewed,
+                None => return Ok(None),
+            }
+        } else {
+            sign_in
+        };
         let response = client::get(USAGE_URL)
             .token(&sign_in.access_token)
             .header("anthropic-beta", "oauth-2025-04-20")
