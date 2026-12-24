@@ -31,7 +31,7 @@ pub struct UsageSampleObject {
     pub step: f64,
 }
 
-/// The measurements of one limit, oldest first.
+/// The latest measurement of each limit Claude gave, a window or the part of it after a reset, oldest first.
 pub struct UsageEstimateFactsObject {
     pub samples: Vec<UsageSampleObject>,
 }
@@ -40,11 +40,13 @@ pub struct UsageEstimateFactsObject {
 #[derive(Clone, Debug, PartialEq)]
 pub struct UsageEstimateDecisionObject {
     pub total: Option<u64>,
-    /// Half the spread of the latest estimates, as a share of the total.
+    /// How far the total may be off from the rounding of the percentages it adds up, as a share of it.
     pub margin: f64,
     pub confidence: UsageConfidenceEnum,
-    /// Every estimate a measurement gave, oldest first.
-    pub history: Vec<u64>,
+    /// The percentage points the total adds up.
+    pub points: f64,
+    /// How many limits the total adds up.
+    pub limits: usize,
 }
 
 /// Estimates the total of a limit from tokens counted against the percentage Claude showed.
@@ -59,36 +61,58 @@ impl UsageEstimatePolicy {
         sample.percent > 0.0 && sample.step / 2.0 / sample.percent <= Self::MOST_MARGIN
     }
 
+    /// How far an earlier limit may differ from the total before it counts as a limit Claude changed.
+    const CHANGED_BY: f64 = 0.25;
+
+    /// The points both a limit and the total need before a difference between them counts as a change.
+    const CHANGE_POINTS: f64 = 10.0;
+
+    /// Adds up the limits from the latest back, as long as Claude kept the limit the same: all tokens over all
+    /// percentage points, so every limit counts for as much as it was used.
     pub fn decide(&self, facts: UsageEstimateFactsObject) -> UsageEstimateDecisionObject {
-        let history: Vec<u64> = facts
+        let mut tokens = 0.0;
+        let mut points = 0.0;
+        let mut steps = 0.0;
+        let mut limits = 0;
+        for sample in facts
             .samples
             .iter()
+            .rev()
             .filter(|sample| Self::counts(sample) && sample.tokens > 0)
-            .map(|sample| (sample.tokens as f64 / (sample.percent / 100.0)).round() as u64)
-            .collect();
-        let mut latest: Vec<u64> = history.iter().rev().take(5).copied().collect();
-        if latest.is_empty() {
+        {
+            let own = sample.tokens as f64 / sample.percent;
+            if points >= Self::CHANGE_POINTS
+                && sample.percent >= Self::CHANGE_POINTS
+                && ((own - tokens / points) / (tokens / points)).abs() > Self::CHANGED_BY
+            {
+                break;
+            }
+            tokens += sample.tokens as f64;
+            points += sample.percent;
+            steps += sample.step;
+            limits += 1;
+        }
+        if limits == 0 {
             return UsageEstimateDecisionObject {
                 total: None,
                 margin: 0.0,
                 confidence: UsageConfidenceEnum::Unmeasured,
-                history,
+                points,
+                limits,
             };
         }
-        latest.sort_unstable();
-        let total = latest[latest.len() / 2];
-        let spread = latest[latest.len() - 1] - latest[0];
-        let margin = spread as f64 / 2.0 / total as f64;
-        let confidence = match latest.len() {
-            1 => UsageConfidenceEnum::Rough,
-            count if count >= 3 && margin <= 0.1 => UsageConfidenceEnum::Reliable,
+        let margin = steps / points;
+        let confidence = match points {
+            points if points < 20.0 => UsageConfidenceEnum::Rough,
+            points if points >= 50.0 && margin <= 0.1 => UsageConfidenceEnum::Reliable,
             _ => UsageConfidenceEnum::Fair,
         };
         UsageEstimateDecisionObject {
-            total: Some(total),
+            total: Some((tokens / points * 100.0).round() as u64),
             margin,
             confidence,
-            history,
+            points,
+            limits,
         }
     }
 }

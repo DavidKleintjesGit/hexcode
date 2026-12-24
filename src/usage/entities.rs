@@ -943,10 +943,17 @@ impl UsageOverviewEntity {
             left_suffix: window.to_owned(),
             used_label: match count.estimate.total {
                 Some(total) => format!(
-                    "≈ {} tokens per {} · nog ≈ {} bij je huidige manier van werken",
+                    "≈ {} tokens per {} · nog ≈ {} bij je huidige manier van werken · uit {} punten in {} {}",
                     token_label(total),
                     if count.name == "Week" { "week" } else { "5 uur" },
-                    token_label(total.saturating_sub(count.used))
+                    token_label(total.saturating_sub(count.used)),
+                    count.estimate.points.round(),
+                    count.estimate.limits,
+                    if count.estimate.limits == 1 {
+                        "limiet"
+                    } else {
+                        "limieten"
+                    }
                 ),
                 None => view.used_label.clone(),
             },

@@ -679,11 +679,22 @@ fn counted_five_hour_samples(measurements: &[UsageMeasurementEntity]) -> Vec<Win
     )
 }
 
+/// The latest sample of each limit: a window, or the part of it after a reset.
 fn samples_of(window_samples: &[WindowSample]) -> Vec<UsageSampleObject> {
-    window_samples
-        .iter()
-        .map(|window_sample| window_sample.sample)
-        .collect()
+    let mut latest: Vec<&WindowSample> = Vec::new();
+    for window_sample in window_samples {
+        let opened_at = |sample: &WindowSample| sample.baseline.map(|(baseline, _)| baseline.taken_at);
+        match latest.last_mut() {
+            Some(last)
+                if same_reset(last.resets_at, window_sample.resets_at)
+                    && opened_at(last) == opened_at(window_sample) =>
+            {
+                *last = window_sample;
+            }
+            _ => latest.push(window_sample),
+        }
+    }
+    latest.iter().map(|window_sample| window_sample.sample).collect()
 }
 
 /// Whether a reset reported for a window is the reset `end` of the window looked at.
