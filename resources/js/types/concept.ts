@@ -412,6 +412,7 @@ export interface UsageReleaseValue {
 export interface UsageReleaseBar {
     label: string;
     day: string | null;
+    resetLabel: string | null;
     current: boolean;
     released: UsageReleaseValue | null;
 }

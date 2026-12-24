@@ -341,6 +341,8 @@ pub struct UsageOverviewEntity {
 pub struct UsageReleaseEntity {
     pub start: Timestamp,
     pub current: bool,
+    /// How many resets inside the window came before this limit: 0 for the limit the window opened with.
+    pub after_reset: usize,
     /// `None` when no measurement of this window was high enough to count.
     pub tokens: Option<u64>,
     /// How far the release may be off, as a share of it, from the step Claude rounds its percentage to.
@@ -400,6 +402,8 @@ pub struct UsageReleaseBarView {
     pub label: String,
     /// The day the window falls on, given on the first window of each day.
     pub day: Option<String>,
+    /// `na reset` for a limit a reset gave inside the window, numbered from the second one.
+    pub reset_label: Option<String>,
     pub current: bool,
     /// The tokens released; `None` when the window was not measured.
     pub released: Option<UsageReleaseValueView>,
@@ -461,6 +465,11 @@ fn release_strip(
                 day: day_of(release.start).filter(|day| {
                     index == 0 || releases.get(index - 1).and_then(|before| day_of(before.start)).as_ref() != Some(day)
                 }),
+                reset_label: match release.after_reset {
+                    0 => None,
+                    1 => Some("na reset".to_owned()),
+                    count => Some(format!("na reset {count}")),
+                },
                 current: release.current,
                 released: value(release.tokens.map(|tokens| tokens as f64), release.margin),
             })

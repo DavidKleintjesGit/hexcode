@@ -802,31 +802,52 @@ fn limit_history(
 ) -> UsageLimitHistoryEntity {
     let week_counted = counted_week_samples(measurements);
     let five_hour_counted = counted_five_hour_samples(measurements);
-    let release = |start: Timestamp, end: Timestamp, window_samples: &[WindowSample]| {
-        let measured = window_samples.iter().rev().find(|window_sample| {
-            same_reset(window_sample.resets_at, end)
-                && window_sample.sample.percent >= UsageEstimatePolicy::LOWEST_PERCENT
-        });
-        UsageReleaseEntity {
-            start,
-            current: end > now,
-            tokens: measured.map(|window_sample| {
-                (window_sample.sample.tokens as f64 / (window_sample.sample.percent / 100.0)).round() as u64
-            }),
-            margin: measured.map_or(0.0, |window_sample| {
-                window_sample.measurement.step / 2.0 / window_sample.sample.percent
-            }),
+    // A window gives one release per limit it held: the one it opened with and one for each reset taken inside it.
+    let releases = |start: Timestamp, end: Timestamp, window_samples: &[WindowSample]| {
+        let in_window: Vec<&WindowSample> = window_samples
+            .iter()
+            .filter(|window_sample| same_reset(window_sample.resets_at, end))
+            .collect();
+        let mut limits: Vec<Option<Timestamp>> = vec![None];
+        for window_sample in &in_window {
+            let opened_at = window_sample.baseline.map(|(baseline, _)| baseline.taken_at);
+            if !limits.contains(&opened_at) {
+                limits.push(opened_at);
+            }
         }
+        let last = limits.len() - 1;
+        limits
+            .iter()
+            .enumerate()
+            .map(|(index, opened_at)| {
+                let measured = in_window.iter().rev().find(|window_sample| {
+                    window_sample.baseline.map(|(baseline, _)| baseline.taken_at) == *opened_at
+                        && window_sample.sample.percent >= UsageEstimatePolicy::LOWEST_PERCENT
+                });
+                UsageReleaseEntity {
+                    start,
+                    current: end > now && index == last,
+                    after_reset: index,
+                    tokens: measured.map(|window_sample| {
+                        (window_sample.sample.tokens as f64 / (window_sample.sample.percent / 100.0)).round() as u64
+                    }),
+                    margin: measured.map_or(0.0, |window_sample| {
+                        window_sample.measurement.step / 2.0 / window_sample.sample.percent
+                    }),
+                }
+            })
+            .collect::<Vec<UsageReleaseEntity>>()
     };
-    let weeks: Vec<UsageReleaseEntity> = week_end.map_or_else(Vec::new, |week_end| {
+    let mut weeks: Vec<UsageReleaseEntity> = week_end.map_or_else(Vec::new, |week_end| {
         (0..RELEASES_SHOWN)
             .rev()
-            .map(|back| {
+            .flat_map(|back| {
                 let end = minus(week_end, WEEK * back as i32);
-                release(minus(end, WEEK), end, &week_counted)
+                releases(minus(end, WEEK), end, &week_counted)
             })
             .collect()
     });
+    weeks.drain(..weeks.len().saturating_sub(RELEASES_SHOWN));
     // Claude opens a five-hour window on the first answer after the previous one closed; a measured window takes
     // the reset Claude reported, which falls on the hour.
     let mut windows: Vec<(Timestamp, Timestamp)> = Vec::new();
@@ -836,25 +857,24 @@ fn limit_history(
         }
     }
     windows.drain(..windows.len().saturating_sub(FIVE_HOURS_SHOWN));
-    let five_hours: Vec<UsageReleaseEntity> = windows
+    let mut five_hours: Vec<UsageReleaseEntity> = windows
         .iter()
-        .map(|(start, end)| {
+        .flat_map(|(start, end)| {
             let reported_end = measurements
                 .iter()
                 .map(|measurement| measurement.five_hour_resets_at)
                 .find(|resets_at| resets_at.duration_since(*end).abs() < SignedDuration::from_hours(1))
                 .unwrap_or(*end);
-            let measured = release(minus(reported_end, FIVE_HOURS), reported_end, &five_hour_counted);
-            if measured.tokens.is_some() {
-                measured
-            } else {
-                UsageReleaseEntity {
-                    start: *start,
-                    ..measured
+            let mut window_releases = releases(minus(reported_end, FIVE_HOURS), reported_end, &five_hour_counted);
+            if window_releases.iter().all(|release| release.tokens.is_none()) {
+                for release in &mut window_releases {
+                    release.start = *start;
                 }
             }
+            window_releases
         })
         .collect();
+    five_hours.drain(..five_hours.len().saturating_sub(FIVE_HOURS_SHOWN));
     let changes = |releases: &[UsageReleaseEntity]| {
         UsageLimitChangePolicy.decide(UsageLimitChangeFactsObject {
             releases: releases

@@ -62,13 +62,14 @@ function Strip({
                     {Array.from({ length: Math.max(slots - strip.bars.length, 0) }, (_, index) => (
                         <div key={`empty-${index}`} className="min-w-0 flex-1" />
                     ))}
-                    {strip.bars.map((bar) => {
+                    {strip.bars.map((bar, index) => {
                         const value = bar.released;
+                        const name = bar.resetLabel ? `${bar.label} · ${bar.resetLabel}` : bar.label;
                         return (
                             <div
-                                key={bar.label}
+                                key={`${name}-${index}`}
                                 className="flex min-w-0 flex-1 flex-col items-center gap-1"
-                                title={`${bar.label}: ${value ? value.label : 'niet gemeten'}`}
+                                title={`${name}: ${value ? value.label : 'niet gemeten'}`}
                             >
                                 <span
                                     className={`font-mono text-[11px] whitespace-nowrap ${bar.current ? 'font-semibold text-gold' : 'text-muted'}`}
@@ -99,6 +100,11 @@ function Strip({
                                 >
                                     {bar.label}
                                 </span>
+                                {strip.bars.some((other) => other.resetLabel !== null) && (
+                                    <span className="h-4 text-[11px] whitespace-nowrap text-gold">
+                                        {bar.resetLabel ?? ''}
+                                    </span>
+                                )}
                                 {strip.bars.some((other) => other.day !== null) && (
                                     <span className="h-4 text-[11px] whitespace-nowrap text-muted">
                                         {bar.day ?? ''}
