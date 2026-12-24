@@ -219,6 +219,56 @@ impl UsageReadingPolicy {
     }
 }
 
+/// What a measurement says about the count of its window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UsageResetEnum {
+    /// The measurement belongs to another window than the one before.
+    NewWindow,
+    /// The count went on from the measurement before.
+    Continued,
+    /// The count started over inside the window: a reset the user took.
+    Reset,
+}
+
+impl UsageResetEnum {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::NewWindow => "Nieuw venster",
+            Self::Continued => "Doorgeteld",
+            Self::Reset => "Gereset",
+        }
+    }
+}
+
+/// Two measurements one after the other, each with the reset of its window and the share it gave.
+pub struct UsageResetFactsObject {
+    pub previous_resets_at: Timestamp,
+    pub previous_percent: f64,
+    pub resets_at: Timestamp,
+    pub percent: f64,
+}
+
+/// Tells a new window by its reset, and a count reset by a share that drops while the window keeps its reset:
+/// within one window Claude's share only rises.
+pub struct UsageResetPolicy;
+
+impl UsageResetPolicy {
+    /// The drop, in points, that rounding never explains.
+    const LEAST_DROP: f64 = 2.0;
+
+    pub fn decide(&self, facts: UsageResetFactsObject) -> UsageResetEnum {
+        let same_window =
+            facts.resets_at.duration_since(facts.previous_resets_at).abs() < SignedDuration::from_hours(1);
+        if !same_window {
+            UsageResetEnum::NewWindow
+        } else if facts.percent < facts.previous_percent - Self::LEAST_DROP {
+            UsageResetEnum::Reset
+        } else {
+            UsageResetEnum::Continued
+        }
+    }
+}
+
 /// Whether Claude changed a limit between two measured windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UsageLimitChangeEnum {

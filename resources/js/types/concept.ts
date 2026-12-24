@@ -352,6 +352,7 @@ export interface UsageWeekChart {
     ticks: { x: number; label: string }[];
     compare: UsageCompareLine[];
     axisBudget: number | null;
+    resetX: number | null;
 }
 
 /** A stretch dragged out on the usage chart with its sessions; mirrors `UsageRangeView`. */

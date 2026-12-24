@@ -565,6 +565,8 @@ pub struct UsageWeekChartView {
     pub compare: Vec<UsageCompareLineView>,
     /// The weight of a whole week, to write the axis as shares of it; `None` when the axis counts tokens.
     pub axis_budget: Option<u64>,
+    /// Where a reset taken inside the span lies, from 0 to 100; the use is counted again from there.
+    pub reset_x: Option<f64>,
 }
 
 /// One week in the strip of weeks above the usage page.
@@ -650,7 +652,14 @@ impl UsageOverviewEntity {
             .take(7)
             .map(|(index, week)| (index + 1, week.start, week.tokens))
             .rev()
-            .chain(std::iter::once((0, self.week().window_start, self.week().used)))
+            .chain(std::iter::once((
+                0,
+                self.week()
+                    .window_end
+                    .and_then(|end| end.checked_sub(SignedDuration::from_hours(24 * 7)).ok())
+                    .unwrap_or(self.week().window_start),
+                self.timeline.last().map_or(self.week().used, |(_, tokens)| *tokens),
+            )))
             .collect();
         let highest = strip_weeks
             .iter()
@@ -692,8 +701,10 @@ impl UsageOverviewEntity {
                 .unwrap_or(self.now)
         });
         let total = week_total.filter(|_| self.week().window_end.is_some());
+        let week_start = end.checked_sub(SignedDuration::from_hours(24 * 7)).unwrap_or(end);
+        let week_cost: u64 = self.models.iter().map(|model| model.cost).sum();
         UsageView {
-            week_label: week_label(self.week().window_start, end),
+            week_label: week_label(week_start, end),
             older,
             newer,
             strip,
@@ -717,19 +728,17 @@ impl UsageOverviewEntity {
                 reach_label: self.reach_label(),
                 ..self.meter(&self.week_count, &self.week_weight, &self.projects)
             },
-            projects: shares(&self.projects, self.week_weight.used),
-            tickets: shares(&self.tickets, self.week_weight.used)
-                .into_iter()
-                .take(5)
-                .collect(),
-            models: shares(&self.models, self.week_weight.used),
+            projects: shares(&self.projects, week_cost),
+            tickets: shares(&self.tickets, week_cost).into_iter().take(5).collect(),
+            models: shares(&self.models, week_cost),
             kinds: token_kinds_view(&self.kinds),
             factors: token_factor_table(),
             week_chart: usage_chart(ChartFacts {
                 scale,
                 title: "Deze week".to_owned(),
-                start: self.week().window_start,
+                start: week_start,
                 end,
+                counted_from: self.week().window_start,
                 timeline: &self.timeline,
                 used: self.week().used,
                 at: self.now,
@@ -739,8 +748,8 @@ impl UsageOverviewEntity {
                     .zip(self.week().pace.projected_share)
                     .map(|(total, share)| (share * total as f64) as u64),
                 end_label: "bij de reset",
-                ticks: day_ticks(self.week().window_start, end),
-                compare: with_average(week_lines(&self.weeks, end.duration_since(self.week().window_start))),
+                ticks: day_ticks(week_start, end),
+                compare: with_average(week_lines(&self.weeks, end.duration_since(week_start))),
             }),
             day_chart: self.day_chart(total),
             limit_history: Some(self.limit_history.to_view()),
@@ -762,6 +771,7 @@ impl UsageOverviewEntity {
             title: "Vandaag".to_owned(),
             start: today.start,
             end: today.end,
+            counted_from: today.start,
             timeline: &today.timeline,
             used,
             at: self.now,
@@ -883,6 +893,7 @@ impl UsageOverviewEntity {
                 title: format!("Week {}", week_number(week.start)),
                 start: week.start,
                 end: week.end,
+                counted_from: week.start,
                 timeline: &week.timeline,
                 used: week.tokens,
                 at: week.end,
@@ -1058,6 +1069,8 @@ struct ChartFacts<'a> {
     title: String,
     start: Timestamp,
     end: Timestamp,
+    /// The moment the use counts from: `start`, or a reset taken inside the span.
+    counted_from: Timestamp,
     timeline: &'a [(Timestamp, u64)],
     used: u64,
     /// The moment the use is shown at: now in a running span, its end in a finished one.
@@ -1074,12 +1087,33 @@ struct ChartFacts<'a> {
 fn usage_chart(facts: ChartFacts<'_>) -> UsageWeekChartView {
     let span = facts.end.duration_since(facts.start);
     let now_x = line_x(facts.start, span, facts.at);
-    let even_at = facts.total.map(|total| (total as f64 * now_x / 100.0) as u64);
+    let reset_x = (facts.counted_from > facts.start).then(|| line_x(facts.start, span, facts.counted_from));
+    let counted_x = reset_x.unwrap_or(0.0);
+    let even_at = facts
+        .total
+        .map(|total| (total as f64 * (now_x - counted_x) / (100.0 - counted_x).max(f64::EPSILON)) as u64);
+    let before_reset = facts
+        .timeline
+        .iter()
+        .take_while(|(moment, _)| *moment < facts.counted_from)
+        .last()
+        .map_or(0, |(_, tokens)| *tokens);
+    let counted: Vec<(Timestamp, u64)> = std::iter::once((facts.counted_from, before_reset))
+        .filter(|_| reset_x.is_some())
+        .chain(
+            facts
+                .timeline
+                .iter()
+                .filter(|(moment, _)| *moment >= facts.counted_from)
+                .copied(),
+        )
+        .map(|(moment, tokens)| (moment, tokens.saturating_sub(before_reset)))
+        .collect();
     UsageWeekChartView {
         title: facts.title,
         start: facts.start.as_second(),
         end: facts.end.as_second(),
-        used: line_points(facts.start, span, facts.timeline),
+        used: line_points(facts.start, span, &counted),
         now: UsageChartTokensView {
             x: now_x,
             tokens: facts.used,
@@ -1108,6 +1142,7 @@ fn usage_chart(facts: ChartFacts<'_>) -> UsageWeekChartView {
         ticks: facts.ticks,
         compare: facts.compare,
         axis_budget: facts.scale.week_budget,
+        reset_x,
     }
 }
 

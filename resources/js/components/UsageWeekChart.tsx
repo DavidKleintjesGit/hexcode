@@ -78,7 +78,8 @@ export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart 
     const axis = Array.from({ length: Math.floor(top / step) }, (_, index) => (index + 1) * step);
     const points = (line: UsageChartTokens[]) => line.map((point) => `${point.x},${y(point.tokens)}`).join(' ');
     const used = points(chart.used);
-    const area = `0,100 ${used} ${chart.now.x},100`;
+    const countedX = chart.resetX ?? 0;
+    const area = `${countedX},100 ${used} ${chart.now.x},100`;
     const overTone = chart.projectionOver ? 'var(--red)' : 'var(--gold)';
     const nowY = y(chart.now.tokens);
     const share = (clientX: number) => {
@@ -206,7 +207,7 @@ export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart 
                                 vectorEffect="non-scaling-stroke"
                             />
                             <line
-                                x1="0"
+                                x1={countedX}
                                 y1="100"
                                 x2="100"
                                 y2={y(chart.limit)}
@@ -243,6 +244,18 @@ export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart 
                             vectorEffect="non-scaling-stroke"
                         />
                     ))}
+                    {chart.resetX !== null && (
+                        <line
+                            x1={chart.resetX}
+                            x2={chart.resetX}
+                            y1="0"
+                            y2="100"
+                            stroke="var(--gold)"
+                            strokeWidth="1.5"
+                            strokeDasharray="3 3"
+                            vectorEffect="non-scaling-stroke"
+                        />
+                    )}
                     <polygon points={area} fill="url(#usage-week-fill)" />
                     <polyline
                         points={used}
@@ -263,6 +276,14 @@ export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart 
                         {tokens === 0 ? '0' : axisLabel(tokens, chart.axisBudget)}
                     </span>
                 ))}
+                {chart.resetX !== null && (
+                    <span
+                        className="absolute top-0 -translate-x-1/2 rounded bg-gold-soft px-1.5 text-[11px] font-semibold text-gold"
+                        style={{ left: `${chart.resetX}%` }}
+                    >
+                        reset
+                    </span>
+                )}
                 {chart.limit !== null && (
                     <span
                         className="absolute right-0 -translate-y-full pb-0.5 text-xs text-muted"

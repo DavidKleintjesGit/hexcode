@@ -16,7 +16,7 @@ use crate::usage::entities::{
 use crate::usage::policies::{
     UsageEstimateFactsObject, UsageEstimatePolicy, UsageLimitChangeFactsObject, UsageLimitChangePolicy,
     UsagePaceFactsObject, UsagePacePolicy, UsageReadingEnum, UsageReadingFactsObject, UsageReadingObject,
-    UsageReadingPolicy, UsageReleaseObject, UsageSampleObject,
+    UsageReadingPolicy, UsageReleaseObject, UsageResetEnum, UsageResetFactsObject, UsageResetPolicy, UsageSampleObject,
 };
 use crate::usage::repositories::{
     ClaudeRateLimitRepository, TokenLogRepository, UsageCountObject, UsageMeasurementRepository,
@@ -222,51 +222,58 @@ impl ShowUsageAction {
             .filter(|record| record.at >= five_hour_start && record.at <= now)
             .collect();
 
-        let week_samples = weighed_samples(&measurements, &records, earliest, WEEK, |measurement| {
+        let week_counted = counted_week_samples(&measurements);
+        let five_hour_counted = counted_five_hour_samples(&measurements);
+        let weighed = |window: SignedDuration, reading: fn(&UsageMeasurementEntity) -> (Timestamp, f64)| {
+            window_samples(&measurements, reading, |baseline, measurement| {
+                let start = minus(reading(measurement).0, window);
+                (start >= earliest).then(|| {
+                    records.total_between(
+                        baseline.map_or(start, |(baseline, _)| baseline.taken_at),
+                        measurement.taken_at,
+                        UsageMeasureEnum::Weight,
+                    )
+                })
+            })
+        };
+        let week_weighed = weighed(WEEK, |measurement| {
             (measurement.week_resets_at, measurement.week_percent)
         });
-        let five_hour_samples = weighed_samples(&measurements, &records, earliest, FIVE_HOURS, |measurement| {
+        let five_hour_weighed = weighed(FIVE_HOURS, |measurement| {
             (measurement.five_hour_resets_at, measurement.five_hour_percent)
         });
-        let counted_samples = |sample: fn(&UsageMeasurementEntity) -> (u64, f64)| -> Vec<UsageSampleObject> {
-            measurements
-                .iter()
-                .map(|measurement| {
-                    let (tokens, percent) = sample(measurement);
-                    UsageSampleObject { tokens, percent }
-                })
-                .collect()
-        };
+        let week_from = counted_from(week_start, week_end, &week_counted, &records);
+        let five_hour_from = counted_from(five_hour_start, five_hour_end, &five_hour_counted, &records);
         let week_count = limit(
             "Week",
-            week_start,
+            week_from,
             week_end,
-            records.total_between(week_start, now, UsageMeasureEnum::Count),
-            counted_samples(|measurement| (measurement.week_tokens, measurement.week_percent)),
+            records.total_between(week_from, now, UsageMeasureEnum::Count),
+            samples_of(&week_counted),
             now,
         );
         let week_weight = limit(
             "Week",
-            week_start,
+            week_from,
             week_end,
-            records.total_between(week_start, now, UsageMeasureEnum::Weight),
-            week_samples,
+            records.total_between(week_from, now, UsageMeasureEnum::Weight),
+            samples_of(&week_weighed),
             now,
         );
         let five_hour_count = limit(
             "5 uur",
-            five_hour_start,
+            five_hour_from,
             five_hour_end,
-            records.total_between(five_hour_start, now, UsageMeasureEnum::Count),
-            counted_samples(|measurement| (measurement.five_hour_tokens, measurement.five_hour_percent)),
+            records.total_between(five_hour_from, now, UsageMeasureEnum::Count),
+            samples_of(&five_hour_counted),
             now,
         );
         let five_hour_weight = limit(
             "5 uur",
-            five_hour_start,
+            five_hour_from,
             five_hour_end,
-            records.total_between(five_hour_start, now, UsageMeasureEnum::Weight),
-            five_hour_samples,
+            records.total_between(five_hour_from, now, UsageMeasureEnum::Weight),
+            samples_of(&five_hour_weighed),
             now,
         );
         // How many tokens the weight left this week buys, were every answer of this week given by one model.
@@ -592,26 +599,140 @@ fn model_tokens(
     model_tokens_objects
 }
 
-/// The weight used in each measured window up to the moment of its measurement, beside the percentage Claude
-/// reported; a window that starts before `loaded_from` is left out, its logs not being read.
-fn weighed_samples(
-    measurements: &[UsageMeasurementEntity],
-    records: &TokenRecordEntityCollection,
-    loaded_from: Timestamp,
-    window: SignedDuration,
+/// One measurement read as a sample of the limit of its window.
+struct WindowSample<'a> {
+    measurement: &'a UsageMeasurementEntity,
+    resets_at: Timestamp,
+    /// The first measurement after a reset taken in this window, with its share; the sample counts from it.
+    baseline: Option<(&'a UsageMeasurementEntity, f64)>,
+    sample: UsageSampleObject,
+}
+
+/// Every measurement as a sample of its window: the share and the amount from the start of the window, or, after
+/// a reset taken inside the window, from the first measurement after it, as Claude counts from the reset. A
+/// measurement whose amount is unknown is left out.
+fn window_samples<'a>(
+    measurements: &'a [UsageMeasurementEntity],
     reading: impl Fn(&UsageMeasurementEntity) -> (Timestamp, f64),
-) -> Vec<UsageSampleObject> {
-    measurements
-        .iter()
-        .filter_map(|measurement| {
-            let (resets_at, percent) = reading(measurement);
-            let start = minus(resets_at, window);
-            (start >= loaded_from).then(|| UsageSampleObject {
-                tokens: records.total_between(start, measurement.taken_at, UsageMeasureEnum::Weight),
+    amount: impl Fn(Option<(&UsageMeasurementEntity, f64)>, &UsageMeasurementEntity) -> Option<u64>,
+) -> Vec<WindowSample<'a>> {
+    let mut window_samples = Vec::new();
+    let mut previous: Option<(Timestamp, f64)> = None;
+    let mut baseline: Option<(&UsageMeasurementEntity, f64)> = None;
+    for measurement in measurements {
+        let (resets_at, percent) = reading(measurement);
+        let reset = previous.map(|(previous_resets_at, previous_percent)| {
+            UsageResetPolicy.decide(UsageResetFactsObject {
+                previous_resets_at,
+                previous_percent,
+                resets_at,
                 percent,
             })
-        })
+        });
+        match reset {
+            Some(UsageResetEnum::Reset) => baseline = Some((measurement, percent)),
+            Some(UsageResetEnum::NewWindow) => baseline = None,
+            Some(UsageResetEnum::Continued) | None => {}
+        }
+        previous = Some((resets_at, percent));
+        if let Some(tokens) = amount(baseline, measurement) {
+            window_samples.push(WindowSample {
+                measurement,
+                resets_at,
+                baseline,
+                sample: UsageSampleObject {
+                    tokens,
+                    percent: percent - baseline.map_or(0.0, |(_, baseline_percent)| baseline_percent),
+                },
+            });
+        }
+    }
+    window_samples
+}
+
+fn counted_week_samples(measurements: &[UsageMeasurementEntity]) -> Vec<WindowSample<'_>> {
+    window_samples(
+        measurements,
+        |measurement| (measurement.week_resets_at, measurement.week_percent),
+        |baseline, measurement| {
+            Some(
+                measurement
+                    .week_tokens
+                    .saturating_sub(baseline.map_or(0, |(baseline, _)| baseline.week_tokens)),
+            )
+        },
+    )
+}
+
+fn counted_five_hour_samples(measurements: &[UsageMeasurementEntity]) -> Vec<WindowSample<'_>> {
+    window_samples(
+        measurements,
+        |measurement| (measurement.five_hour_resets_at, measurement.five_hour_percent),
+        |baseline, measurement| {
+            Some(
+                measurement
+                    .five_hour_tokens
+                    .saturating_sub(baseline.map_or(0, |(baseline, _)| baseline.five_hour_tokens)),
+            )
+        },
+    )
+}
+
+fn samples_of(window_samples: &[WindowSample]) -> Vec<UsageSampleObject> {
+    window_samples
+        .iter()
+        .map(|window_sample| window_sample.sample)
         .collect()
+}
+
+/// Whether a reset reported for a window is the reset `end` of the window looked at.
+fn same_reset(resets_at: Timestamp, end: Timestamp) -> bool {
+    resets_at.duration_since(end).abs() < SignedDuration::from_hours(1)
+}
+
+/// The moment the current window counts from: its start, or the reset taken inside it. That reset lies before the
+/// first measurement after it, by as many tokens as the share of that measurement stands for.
+fn counted_from(
+    window_start: Timestamp,
+    window_end: Option<Timestamp>,
+    window_samples: &[WindowSample],
+    records: &TokenRecordEntityCollection,
+) -> Timestamp {
+    let Some(window_end) = window_end else {
+        return window_start;
+    };
+    let Some((baseline, baseline_percent)) = window_samples
+        .iter()
+        .rev()
+        .find(|window_sample| same_reset(window_sample.resets_at, window_end))
+        .and_then(|window_sample| window_sample.baseline)
+    else {
+        return window_start;
+    };
+    let Some(total) = UsageEstimatePolicy
+        .decide(UsageEstimateFactsObject {
+            samples: samples_of(window_samples),
+        })
+        .total
+    else {
+        return baseline.taken_at;
+    };
+    let before_reset = (total as f64 * baseline_percent / 100.0) as u64;
+    let mut counted = 0;
+    let mut moment = baseline.taken_at;
+    for record in records
+        .0
+        .iter()
+        .rev()
+        .filter(|record| record.at <= baseline.taken_at && record.at >= window_start)
+    {
+        if counted >= before_reset {
+            break;
+        }
+        counted += record.tokens();
+        moment = record.at;
+    }
+    moment
 }
 
 /// Estimates the weight of a whole week's limit from what Claude reported, for pages that write weight as a
@@ -646,15 +767,26 @@ impl EstimateWeekBudgetAction {
             return Ok(None);
         };
         let records = token_log_repository.since(loaded_from).await?;
-        let samples = weighed_samples(&measurements, &records, loaded_from, WEEK, |measurement| {
-            (measurement.week_resets_at, measurement.week_percent)
-        });
-        Ok(UsageEstimatePolicy.decide(UsageEstimateFactsObject { samples }).total)
+        let week_weighed = window_samples(
+            &measurements,
+            |measurement| (measurement.week_resets_at, measurement.week_percent),
+            |baseline, measurement| {
+                Some(records.total_between(
+                    baseline.map_or(minus(measurement.week_resets_at, WEEK), |(baseline, _)| {
+                        baseline.taken_at
+                    }),
+                    measurement.taken_at,
+                    UsageMeasureEnum::Weight,
+                ))
+            },
+        );
+        Ok(UsageEstimatePolicy
+            .decide(UsageEstimateFactsObject {
+                samples: samples_of(&week_weighed),
+            })
+            .total)
     }
 }
-
-/// What a measurement says about one window: when it resets, the share used and the tokens counted.
-type WindowReading = (Timestamp, f64, u64);
 
 /// How many weeks and five-hour windows the history of a limit shows.
 const RELEASES_SHOWN: usize = 8;
@@ -668,40 +800,30 @@ fn limit_history(
     week_end: Option<Timestamp>,
     now: Timestamp,
 ) -> UsageLimitHistoryEntity {
-    let release = |start: Timestamp, end: Timestamp, reading: &dyn Fn(&UsageMeasurementEntity) -> WindowReading| {
-        let measured = measurements.iter().rev().find_map(|measurement| {
-            let (resets_at, percent, tokens) = reading(measurement);
-            (resets_at.duration_since(end).abs() < SignedDuration::from_hours(1)
-                && percent >= UsageEstimatePolicy::LOWEST_PERCENT)
-                .then_some((measurement, percent, tokens))
+    let week_counted = counted_week_samples(measurements);
+    let five_hour_counted = counted_five_hour_samples(measurements);
+    let release = |start: Timestamp, end: Timestamp, window_samples: &[WindowSample]| {
+        let measured = window_samples.iter().rev().find(|window_sample| {
+            same_reset(window_sample.resets_at, end)
+                && window_sample.sample.percent >= UsageEstimatePolicy::LOWEST_PERCENT
         });
         UsageReleaseEntity {
             start,
             current: end > now,
-            tokens: measured.map(|(_, percent, tokens)| (tokens as f64 / (percent / 100.0)).round() as u64),
-            margin: measured.map_or(0.0, |(measurement, percent, _)| measurement.step / 2.0 / percent),
+            tokens: measured.map(|window_sample| {
+                (window_sample.sample.tokens as f64 / (window_sample.sample.percent / 100.0)).round() as u64
+            }),
+            margin: measured.map_or(0.0, |window_sample| {
+                window_sample.measurement.step / 2.0 / window_sample.sample.percent
+            }),
         }
-    };
-    let week_reading = |measurement: &UsageMeasurementEntity| {
-        (
-            measurement.week_resets_at,
-            measurement.week_percent,
-            measurement.week_tokens,
-        )
-    };
-    let five_hour_reading = |measurement: &UsageMeasurementEntity| {
-        (
-            measurement.five_hour_resets_at,
-            measurement.five_hour_percent,
-            measurement.five_hour_tokens,
-        )
     };
     let weeks: Vec<UsageReleaseEntity> = week_end.map_or_else(Vec::new, |week_end| {
         (0..RELEASES_SHOWN)
             .rev()
             .map(|back| {
                 let end = minus(week_end, WEEK * back as i32);
-                release(minus(end, WEEK), end, &week_reading)
+                release(minus(end, WEEK), end, &week_counted)
             })
             .collect()
     });
@@ -722,7 +844,7 @@ fn limit_history(
                 .map(|measurement| measurement.five_hour_resets_at)
                 .find(|resets_at| resets_at.duration_since(*end).abs() < SignedDuration::from_hours(1))
                 .unwrap_or(*end);
-            let measured = release(minus(reported_end, FIVE_HOURS), reported_end, &five_hour_reading);
+            let measured = release(minus(reported_end, FIVE_HOURS), reported_end, &five_hour_counted);
             if measured.tokens.is_some() {
                 measured
             } else {
