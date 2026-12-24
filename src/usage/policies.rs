@@ -27,6 +27,8 @@ impl UsageConfidenceEnum {
 pub struct UsageSampleObject {
     pub tokens: u64,
     pub percent: f64,
+    /// The step Claude gave the percentage in: 0.1 or 1.
+    pub step: f64,
 }
 
 /// The measurements of one limit, oldest first.
@@ -49,14 +51,19 @@ pub struct UsageEstimateDecisionObject {
 pub struct UsageEstimatePolicy;
 
 impl UsageEstimatePolicy {
-    /// Percentages this low give too coarse an estimate to count.
-    pub const LOWEST_PERCENT: f64 = 3.0;
+    /// The largest share an estimate may be off, from the step Claude rounds its percentage to, and still count.
+    const MOST_MARGIN: f64 = 0.05;
+
+    /// Whether a share is high enough, against the step it was rounded to, to estimate the limit from.
+    pub fn counts(sample: &UsageSampleObject) -> bool {
+        sample.percent > 0.0 && sample.step / 2.0 / sample.percent <= Self::MOST_MARGIN
+    }
 
     pub fn decide(&self, facts: UsageEstimateFactsObject) -> UsageEstimateDecisionObject {
         let history: Vec<u64> = facts
             .samples
             .iter()
-            .filter(|sample| sample.percent >= Self::LOWEST_PERCENT && sample.tokens > 0)
+            .filter(|sample| Self::counts(sample) && sample.tokens > 0)
             .map(|sample| (sample.tokens as f64 / (sample.percent / 100.0)).round() as u64)
             .collect();
         let mut latest: Vec<u64> = history.iter().rev().take(5).copied().collect();
@@ -410,7 +417,11 @@ mod tests {
     }
 
     fn sample(tokens: u64, percent: f64) -> UsageSampleObject {
-        UsageSampleObject { tokens, percent }
+        UsageSampleObject {
+            tokens,
+            percent,
+            step: 1.0,
+        }
     }
 
     #[test]

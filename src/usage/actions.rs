@@ -643,6 +643,7 @@ fn window_samples<'a>(
                 sample: UsageSampleObject {
                     tokens,
                     percent: percent - baseline.map_or(0.0, |(_, baseline_percent)| baseline_percent),
+                    step: measurement.step,
                 },
             });
         }
@@ -822,7 +823,7 @@ fn limit_history(
             .map(|(index, opened_at)| {
                 let measured = in_window.iter().rev().find(|window_sample| {
                     window_sample.baseline.map(|(baseline, _)| baseline.taken_at) == *opened_at
-                        && window_sample.sample.percent >= UsageEstimatePolicy::LOWEST_PERCENT
+                        && UsageEstimatePolicy::counts(&window_sample.sample)
                 });
                 UsageReleaseEntity {
                     start,
