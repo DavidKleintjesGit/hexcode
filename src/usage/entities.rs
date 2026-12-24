@@ -1098,16 +1098,29 @@ fn usage_chart(facts: ChartFacts<'_>) -> UsageWeekChartView {
         .take_while(|(moment, _)| *moment < facts.counted_from)
         .last()
         .map_or(0, |(_, tokens)| *tokens);
-    let counted: Vec<(Timestamp, u64)> = std::iter::once((facts.counted_from, before_reset))
-        .filter(|_| reset_x.is_some())
+    // The line keeps the use before a reset and drops to zero at it, as Claude starts counting again there.
+    let before: Vec<(Timestamp, u64)> = facts
+        .timeline
+        .iter()
+        .filter(|(moment, _)| *moment < facts.counted_from)
+        .copied()
+        .chain(
+            reset_x
+                .is_some()
+                .then_some([(facts.counted_from, before_reset), (facts.counted_from, 0)])
+                .into_iter()
+                .flatten(),
+        )
+        .collect();
+    let counted: Vec<(Timestamp, u64)> = before
+        .into_iter()
         .chain(
             facts
                 .timeline
                 .iter()
                 .filter(|(moment, _)| *moment >= facts.counted_from)
-                .copied(),
+                .map(|(moment, tokens)| (*moment, tokens.saturating_sub(before_reset))),
         )
-        .map(|(moment, tokens)| (moment, tokens.saturating_sub(before_reset)))
         .collect();
     UsageWeekChartView {
         title: facts.title,

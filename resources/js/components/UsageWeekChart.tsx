@@ -79,7 +79,7 @@ export default function UsageWeekChart({ week, day }: { week: Chart; day: Chart 
     const points = (line: UsageChartTokens[]) => line.map((point) => `${point.x},${y(point.tokens)}`).join(' ');
     const used = points(chart.used);
     const countedX = chart.resetX ?? 0;
-    const area = `${countedX},100 ${used} ${chart.now.x},100`;
+    const area = `0,100 ${used} ${chart.now.x},100`;
     const overTone = chart.projectionOver ? 'var(--red)' : 'var(--gold)';
     const nowY = y(chart.now.tokens);
     const share = (clientX: number) => {
