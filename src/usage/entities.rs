@@ -393,7 +393,17 @@ pub struct UsageLimitHistoryView {
 pub struct UsageReleaseStripView {
     pub change_label: String,
     pub change_tone: &'static str,
+    /// The token levels of the scale beside the bars, from the bottom up.
+    pub axis: Vec<UsageAxisTickView>,
     pub bars: Vec<UsageReleaseBarView>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageAxisTickView {
+    pub label: String,
+    /// The height of the level, as a percentage of the bars' height.
+    pub height: f64,
 }
 
 #[derive(Serialize)]
@@ -454,9 +464,30 @@ fn release_strip(
         ),
         _ => change.change.label().to_owned(),
     };
+    // A round step of 1, 2 or 5 at a power of ten gives three to five levels up to the tallest bar.
+    let rough_step = top / 4.0;
+    let magnitude = 10f64.powf(rough_step.log10().floor());
+    let step = [1.0, 2.0, 5.0, 10.0]
+        .into_iter()
+        .map(|factor| factor * magnitude)
+        .find(|candidate| *candidate >= rough_step)
+        .unwrap_or(magnitude * 10.0);
+    let axis = if top > 1.0 {
+        (1..)
+            .map(|index| step * index as f64)
+            .take_while(|level| *level <= top)
+            .map(|level| UsageAxisTickView {
+                label: token_label(level.round() as u64).replace(",0 ", " "),
+                height: level / top * 100.0,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     UsageReleaseStripView {
         change_label,
         change_tone: change.change.tone(),
+        axis,
         bars: releases
             .iter()
             .enumerate()

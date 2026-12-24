@@ -58,7 +58,30 @@ function Strip({
             {strip.bars.length === 0 ? (
                 <p className="text-xs text-muted">Nog geen meting</p>
             ) : (
-                <div className="flex items-end gap-1.5">
+                <div className="relative flex items-start gap-1.5">
+                    <div className="pointer-events-none absolute top-5 right-0 left-12 h-28">
+                        {strip.axis.map((tick) => (
+                            <i
+                                key={tick.label}
+                                className="absolute inset-x-0 block border-t border-dashed border-line/60"
+                                style={{ bottom: `${tick.height}%` }}
+                            />
+                        ))}
+                    </div>
+                    <div className="flex w-10.5 shrink-0 flex-col gap-1">
+                        <span className="h-4" />
+                        <div className="relative h-28">
+                            {strip.axis.map((tick) => (
+                                <span
+                                    key={tick.label}
+                                    className="absolute right-0 translate-y-1/2 font-mono text-[10px] whitespace-nowrap text-muted"
+                                    style={{ bottom: `${tick.height}%` }}
+                                >
+                                    {tick.label}
+                                </span>
+                            ))}
+                        </div>
+                    </div>
                     {Array.from({ length: Math.max(slots - strip.bars.length, 0) }, (_, index) => (
                         <div key={`empty-${index}`} className="min-w-0 flex-1" />
                     ))}
@@ -72,7 +95,7 @@ function Strip({
                                 title={`${name}: ${value ? value.label : 'niet gemeten'}`}
                             >
                                 <span
-                                    className={`font-mono text-[11px] whitespace-nowrap ${bar.current ? 'font-semibold text-gold' : 'text-muted'}`}
+                                    className={`h-4 font-mono text-[11px] leading-4 whitespace-nowrap ${bar.current ? 'font-semibold text-gold' : 'text-muted'}`}
                                 >
                                     {value && (!onlyCurrentValue || bar.current) ? value.label : '\u00a0'}
                                 </span>

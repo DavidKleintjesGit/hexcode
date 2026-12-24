@@ -417,9 +417,15 @@ export interface UsageReleaseBar {
     released: UsageReleaseValue | null;
 }
 
+export interface UsageAxisTick {
+    label: string;
+    height: number;
+}
+
 export interface UsageReleaseStrip {
     changeLabel: string;
     changeTone: 'muted' | 'green' | 'red';
+    axis: UsageAxisTick[];
     bars: UsageReleaseBar[];
 }
 
