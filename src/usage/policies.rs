@@ -125,8 +125,12 @@ impl UsageEstimatePolicy {
     /// The points both a limit and the total need before a difference between them counts as a change.
     const CHANGE_POINTS: f64 = 10.0;
 
-    /// Adds up the limits from the latest back, as long as Claude kept the limit the same: all tokens over all
-    /// percentage points, so every limit counts for as much as it was used.
+    /// The points the latest limit needs to stand on its own, so its total agrees with the share Claude shows.
+    const OWN_POINTS: f64 = 10.0;
+
+    /// Takes the latest limit on its own once it has [`Self::OWN_POINTS`]; before that, adds up the limits from
+    /// the latest back, as long as Claude kept the limit the same: all tokens over all percentage points, so every
+    /// limit counts for as much as it was used.
     pub fn decide(&self, facts: UsageEstimateFactsObject) -> UsageEstimateDecisionObject {
         let mut tokens = 0.0;
         let mut points = 0.0;
@@ -149,6 +153,9 @@ impl UsageEstimatePolicy {
             points += sample.percent;
             steps += sample.step;
             limits += 1;
+            if limits == 1 && points >= Self::OWN_POINTS {
+                break;
+            }
         }
         if limits == 0 {
             return UsageEstimateDecisionObject {
@@ -525,8 +532,8 @@ mod tests {
     }
 
     #[test]
-    fn usage_estimate_policy_is_reliable_when_three_samples_agree() {
-        let samples = vec![sample(1_000, 10.0), sample(2_050, 20.0), sample(2_950, 30.0)];
+    fn usage_estimate_policy_is_reliable_from_fifty_points() {
+        let samples = vec![sample(1_000, 10.0), sample(2_050, 20.0), sample(6_000, 60.0)];
 
         let decision = UsageEstimatePolicy.decide(UsageEstimateFactsObject { samples });
 

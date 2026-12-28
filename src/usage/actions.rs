@@ -257,11 +257,33 @@ impl ShowUsageAction {
         });
         let week_from = counted_from(week_start, week_end, &week_counted, &records);
         let five_hour_from = counted_from(five_hour_start, five_hour_end, &five_hour_counted, &records);
+        // The share Claude last showed for the running window, with the tokens counted in it up to that moment.
+        let measured = |window_end: Option<Timestamp>,
+                        from: Timestamp,
+                        reading: fn(&UsageMeasurementEntity) -> (Timestamp, f64),
+                        measure: UsageMeasureEnum| {
+            let window_end = window_end?;
+            measurements
+                .iter()
+                .rev()
+                .find(|measurement| same_reset(reading(measurement).0, window_end))
+                .map(|measurement| {
+                    (
+                        reading(measurement).1,
+                        records.total_between(from, measurement.taken_at, measure),
+                    )
+                })
+        };
+        let week_reading: fn(&UsageMeasurementEntity) -> (Timestamp, f64) =
+            |measurement| (measurement.week_resets_at, measurement.week_percent);
+        let five_hour_reading: fn(&UsageMeasurementEntity) -> (Timestamp, f64) =
+            |measurement| (measurement.five_hour_resets_at, measurement.five_hour_percent);
         let week_count = limit(
             "Week",
             week_from,
             week_end,
             records.total_between(week_from, now, UsageMeasureEnum::Count),
+            measured(week_end, week_from, week_reading, UsageMeasureEnum::Count),
             samples_of(&week_counted),
             now,
         );
@@ -270,6 +292,7 @@ impl ShowUsageAction {
             week_from,
             week_end,
             records.total_between(week_from, now, UsageMeasureEnum::Weight),
+            measured(week_end, week_from, week_reading, UsageMeasureEnum::Weight),
             samples_of(&week_weighed),
             now,
         );
@@ -278,6 +301,12 @@ impl ShowUsageAction {
             five_hour_from,
             five_hour_end,
             records.total_between(five_hour_from, now, UsageMeasureEnum::Count),
+            measured(
+                five_hour_end,
+                five_hour_from,
+                five_hour_reading,
+                UsageMeasureEnum::Count,
+            ),
             samples_of(&five_hour_counted),
             now,
         );
@@ -286,6 +315,12 @@ impl ShowUsageAction {
             five_hour_from,
             five_hour_end,
             records.total_between(five_hour_from, now, UsageMeasureEnum::Weight),
+            measured(
+                five_hour_end,
+                five_hour_from,
+                five_hour_reading,
+                UsageMeasureEnum::Weight,
+            ),
             samples_of(&five_hour_weighed),
             now,
         );
@@ -294,7 +329,13 @@ impl ShowUsageAction {
             .estimate
             .total
             .filter(|_| week_end.is_some())
-            .map(|total| total.saturating_sub(week_weight.used))
+            .map(|total| {
+                total.saturating_sub(UsageLimitEntity::used_by_share(
+                    week_weight.used,
+                    week_weight.measured,
+                    Some(total),
+                ))
+            })
             .map_or_else(Vec::new, |weight_left| {
                 [("Sonnet", "claude-sonnet-5-5"), ("Opus", "claude-opus-5-5")]
                     .into_iter()
@@ -937,12 +978,13 @@ fn limit(
     window_start: Timestamp,
     window_end: Option<Timestamp>,
     used: u64,
+    measured: Option<(f64, u64)>,
     samples: Vec<UsageSampleObject>,
     now: Timestamp,
 ) -> UsageLimitEntity {
     let estimate = UsageEstimatePolicy.decide(UsageEstimateFactsObject { samples });
     let pace = UsagePacePolicy.decide(UsagePaceFactsObject {
-        used,
+        used: UsageLimitEntity::used_by_share(used, measured, estimate.total),
         total: estimate.total,
         window_start,
         window_end,
@@ -953,6 +995,7 @@ fn limit(
         window_start,
         window_end,
         used,
+        measured,
         estimate,
         pace,
     }

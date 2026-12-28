@@ -173,6 +173,8 @@ pub struct UsageLimitEntity {
     /// When the window resets; `None` when no measurement covers this window.
     pub window_end: Option<Timestamp>,
     pub used: u64,
+    /// The share Claude last showed for this window, with the amount counted in it up to that moment.
+    pub measured: Option<(f64, u64)>,
     pub estimate: UsageEstimateDecisionObject,
     pub pace: UsagePaceDecisionObject,
 }
@@ -988,7 +990,7 @@ impl UsageOverviewEntity {
                     "≈ {} tokens per {} · nog ≈ {} bij je huidige manier van werken · uit {} punten in {} {}",
                     token_label(total),
                     if count.name == "Week" { "week" } else { "5 uur" },
-                    token_label(total.saturating_sub(count.used)),
+                    token_label(total.saturating_sub(count.share_used())),
                     count.estimate.points.round(),
                     count.estimate.limits,
                     if count.estimate.limits == 1 {
@@ -1028,16 +1030,31 @@ impl UsageOverviewEntity {
 }
 
 impl UsageLimitEntity {
+    /// How much of the total is in use: the share Claude last showed, plus what was counted since, else all that
+    /// was counted.
+    pub fn used_by_share(used: u64, measured: Option<(f64, u64)>, total: Option<u64>) -> u64 {
+        match (measured, total) {
+            (Some((percent, used_then)), Some(total)) => {
+                (percent / 100.0 * total as f64).round() as u64 + used.saturating_sub(used_then)
+            }
+            _ => used,
+        }
+    }
+
+    fn share_used(&self) -> u64 {
+        Self::used_by_share(self.used, self.measured, self.estimate.total)
+    }
+
     fn percent(&self) -> Option<f64> {
         self.estimate
             .total
             .filter(|_| self.window_end.is_some())
-            .map(|total| (self.used as f64 / total.max(1) as f64 * 100.0).min(100.0))
+            .map(|total| (self.share_used() as f64 / total.max(1) as f64 * 100.0).min(100.0))
     }
 
     fn left_label(&self) -> String {
         match (self.estimate.total, self.window_end) {
-            (Some(total), Some(_)) => format!("nog {}", token_label(total.saturating_sub(self.used))),
+            (Some(total), Some(_)) => format!("nog {}", token_label(total.saturating_sub(self.share_used()))),
             _ => format!("{} gebruikt", token_label(self.used)),
         }
     }
