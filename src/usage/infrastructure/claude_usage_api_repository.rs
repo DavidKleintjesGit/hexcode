@@ -204,9 +204,14 @@ impl ClaudeRateLimitRepository for ClaudeUsageApiRepository {
             )));
         }
         let answer: UsageAnswer = response.json()?;
-        let (Some(week), Some(five_hour)) = (answer.seven_day, answer.five_hour) else {
-            return Ok(None);
+        // Claude leaves out a window that has not started, which is a window with nothing used yet.
+        let unused = || Window {
+            utilization: 0.0,
+            utilization_precise: Some(0.0),
+            resets_at: None,
         };
+        let week = answer.seven_day.unwrap_or_else(unused);
+        let five_hour = answer.five_hour.unwrap_or_else(unused);
         let (week_percent, week_step) = week.share();
         let (five_hour_percent, five_hour_step) = five_hour.share();
         // A window that has not started resets a whole window after the first answer, which can be now at the earliest.
