@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -25,6 +25,8 @@ use crate::usage::repositories::TokenLogRepository;
 pub struct ClaudeTokenLogRepository {
     projects: PathBuf,
     parsed: Arc<Mutex<HashMap<PathBuf, ParsedLog>>>,
+    /// The logs a read is busy with, so a second read leaves them to it.
+    in_flight: Arc<std::sync::Mutex<HashSet<PathBuf>>>,
     /// Set once every log of the last [`FIRST_READ_DAYS`] days has been read.
     read_once: Arc<AtomicBool>,
     /// Set when that first read has started.
@@ -35,7 +37,7 @@ pub struct ClaudeTokenLogRepository {
 const FIRST_READ_DAYS: i64 = 60;
 
 /// What is known of one log: logs only grow, so a later read continues at `read_to`.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct ParsedLog {
     read_to: u64,
     answers: HashMap<String, TokenRecordEntity>,
@@ -109,10 +111,14 @@ async fn claude_token_log_repository(sources: Section<Sources>) -> laravel::Resu
     Ok(ClaudeTokenLogRepository {
         projects: home.join("projects"),
         parsed: Arc::new(Mutex::new(HashMap::new())),
+        in_flight: Arc::new(std::sync::Mutex::new(HashSet::new())),
         read_once: Arc::new(AtomicBool::new(false)),
         reading: Arc::new(AtomicBool::new(false)),
     })
 }
+
+/// How long a page waits for the logs; a longer read goes on in the background and a later page gets its result.
+const WAIT_FOR_READ: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// How many logs are read at once, leaving the disk to the rest of Hexcode.
 const READERS: usize = 4;
@@ -160,6 +166,7 @@ impl TokenLogRepository for ClaudeTokenLogRepository {
         if !self.reading.swap(true, Ordering::AcqRel) {
             let projects = self.projects.clone();
             let parsed = self.parsed.clone();
+            let in_flight = self.in_flight.clone();
             let read_once = self.read_once.clone();
             let reading = self.reading.clone();
             let since = laravel::now()
@@ -167,7 +174,7 @@ impl TokenLogRepository for ClaudeTokenLogRepository {
                 .checked_sub(laravel::time::SignedDuration::from_hours(24 * FIRST_READ_DAYS))
                 .unwrap_or_else(|_| laravel::now().timestamp());
             tokio::spawn(async move {
-                match read_changed_logs(&projects, parsed, since).await {
+                match read_changed_logs(&projects, parsed, in_flight, since, None).await {
                     Ok(()) => read_once.store(true, Ordering::Release),
                     Err(error) => {
                         tracing::warn!(error = %error, "reading the Claude Code logs failed");
@@ -180,7 +187,14 @@ impl TokenLogRepository for ClaudeTokenLogRepository {
     }
 
     async fn since(&self, since: Timestamp) -> laravel::Result<TokenRecordEntityCollection> {
-        read_changed_logs(&self.projects, self.parsed.clone(), since).await?;
+        read_changed_logs(
+            &self.projects,
+            self.parsed.clone(),
+            self.in_flight.clone(),
+            since,
+            Some(WAIT_FOR_READ),
+        )
+        .await?;
         let parsed = self.parsed.lock().await;
         let records: Vec<TokenRecordEntity> = parsed
             .values()
@@ -192,7 +206,14 @@ impl TokenLogRepository for ClaudeTokenLogRepository {
     }
 
     async fn openings_since(&self, since: Timestamp) -> laravel::Result<SessionOpeningEntityCollection> {
-        read_changed_logs(&self.projects, self.parsed.clone(), since).await?;
+        read_changed_logs(
+            &self.projects,
+            self.parsed.clone(),
+            self.in_flight.clone(),
+            since,
+            Some(WAIT_FOR_READ),
+        )
+        .await?;
         let parsed = self.parsed.lock().await;
         Ok(SessionOpeningEntityCollection(
             parsed
@@ -204,11 +225,13 @@ impl TokenLogRepository for ClaudeTokenLogRepository {
     }
 }
 
-/// Reads what was added to every log under `projects` changed since `since`.
+/// Reads what was added to every log under `projects` changed since `since`, waiting at most `wait` for it.
 async fn read_changed_logs(
     projects: &Path,
     parsed: Arc<Mutex<HashMap<PathBuf, ParsedLog>>>,
+    in_flight: Arc<std::sync::Mutex<HashSet<PathBuf>>>,
     since: Timestamp,
+    wait: Option<std::time::Duration>,
 ) -> laravel::Result<()> {
     let since_time =
         SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(since.as_second()).unwrap_or(0));
@@ -224,35 +247,55 @@ async fn read_changed_logs(
         );
     }
 
-    // A request that times out drops its future; the reading runs on its own task, so what it read is kept.
-    tokio::spawn(read_new_lines(parsed, log_paths, since_time))
-        .await
-        .map_err(|error| laravel::Error::msg(error.to_string()))??;
-    Ok(())
+    // The reading runs on its own task, so it goes on and keeps what it read after the page stops waiting.
+    let reading = tokio::spawn(read_new_lines(parsed, in_flight, log_paths, since_time));
+    let read = match wait {
+        Some(wait) => match tokio::time::timeout(wait, reading).await {
+            Ok(read) => read,
+            Err(_) => return Ok(()),
+        },
+        None => reading.await,
+    };
+    read.map_err(|error| laravel::Error::msg(error.to_string()))?
 }
 
 /// Reads what was added to every log changed since `since_time`, at most [`READERS`] logs at once.
+///
+/// Each log is read from a copy of what is known of it, so pages keep the known part while the read runs.
 async fn read_new_lines(
     parsed: Arc<Mutex<HashMap<PathBuf, ParsedLog>>>,
+    in_flight: Arc<std::sync::Mutex<HashSet<PathBuf>>>,
     log_paths: Vec<PathBuf>,
     since_time: SystemTime,
 ) -> laravel::Result<()> {
-    let mut parsed = parsed.lock().await;
-    let mut reads = JoinSet::new();
-    let readers = Arc::new(Semaphore::new(READERS));
+    let mut to_read = Vec::new();
     for log_path in log_paths {
         let metadata = tokio::fs::metadata(&log_path).await?;
         if metadata.modified()? < since_time {
             continue;
         }
-        let mut parsed_log = parsed.remove(&log_path).unwrap_or_default();
+        let known_to = parsed
+            .lock()
+            .await
+            .get(&log_path)
+            .map_or(0, |parsed_log| parsed_log.read_to);
+        if metadata.len() == known_to {
+            continue;
+        }
+        let claimed = in_flight.lock().is_ok_and(|mut busy| busy.insert(log_path.clone()));
+        if !claimed {
+            continue;
+        }
+        let mut parsed_log = parsed.lock().await.get(&log_path).cloned().unwrap_or_default();
         if metadata.len() < parsed_log.read_to {
             parsed_log = ParsedLog::default();
         }
-        if metadata.len() == parsed_log.read_to {
-            parsed.insert(log_path, parsed_log);
-            continue;
-        }
+        to_read.push((log_path, parsed_log));
+    }
+
+    let mut reads = JoinSet::new();
+    let readers = Arc::new(Semaphore::new(READERS));
+    for (log_path, parsed_log) in to_read {
         let readers = readers.clone();
         reads.spawn(async move {
             let _reader = readers.acquire_owned().await;
@@ -263,13 +306,30 @@ async fn read_new_lines(
             .await
         });
     }
+    let mut failure = None;
     while let Some(read) = reads.join_next().await {
-        let (log_path, parsed_log) = read
-            .map_err(|error| laravel::Error::msg(error.to_string()))?
-            .map_err(|error| laravel::Error::msg(error.to_string()))?;
-        parsed.insert(log_path, parsed_log?);
+        let (log_path, parsed_log) = match read {
+            Ok(Ok(read)) => read,
+            Ok(Err(error)) => {
+                failure = Some(laravel::Error::msg(error.to_string()));
+                continue;
+            }
+            Err(error) => {
+                failure = Some(laravel::Error::msg(error.to_string()));
+                continue;
+            }
+        };
+        if let Ok(mut busy) = in_flight.lock() {
+            busy.remove(&log_path);
+        }
+        match parsed_log {
+            Ok(parsed_log) => {
+                parsed.lock().await.insert(log_path, parsed_log);
+            }
+            Err(error) => failure = Some(error),
+        }
     }
-    Ok(())
+    failure.map_or(Ok(()), Err)
 }
 
 /// Notes the MCP servers a line announces before the first answer, and the servers whose tools it calls.

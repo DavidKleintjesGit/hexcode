@@ -17,6 +17,9 @@ use crate::session::entities::{SessionEntityCollection, SessionTokenKindsEntity}
 /// How many logs are read at once, leaving the disk to the rest of Hexcode.
 const READERS: usize = 4;
 
+/// How long a page waits for the logs; a longer read goes on in the background and a later page gets its result.
+const WAIT_FOR_READ: std::time::Duration = std::time::Duration::from_secs(5);
+
 #[derive(Clone, Copy, Default, Deserialize, Serialize)]
 #[serde(default, rename_all(serialize = "camelCase"))]
 pub struct Tokens {
@@ -166,13 +169,15 @@ impl ClaudeUsage {
             }
         }
 
-        // A request that times out drops its future; the reading runs on its own task, so what it read is kept.
+        // The reading runs on its own task, so it goes on and keeps what it read after the page stops waiting.
         let log_paths = paths.iter().map(|(path, _)| path.clone()).collect();
-        tokio::spawn(read_new_lines(self.cache.clone(), log_paths))
-            .await
-            .map_err(|error| laravel::Error::msg(error.to_string()))??;
-
-        let cache = self.cache.lock().await;
+        let reading = tokio::spawn(read_new_lines(self.cache.clone(), log_paths));
+        if let Ok(read) = tokio::time::timeout(WAIT_FOR_READ, reading).await {
+            read.map_err(|error| laravel::Error::msg(error.to_string()))??;
+        }
+        let Ok(cache) = self.cache.try_lock() else {
+            return Ok(BTreeMap::new());
+        };
         let mut results: BTreeMap<String, SessionUsage> = BTreeMap::new();
         let mut seen = HashSet::new();
         for (path, id) in paths {
