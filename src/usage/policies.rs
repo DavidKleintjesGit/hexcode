@@ -89,6 +89,8 @@ impl UsageMeasuringEnum {
 /// The facts about measuring Claude's limits.
 pub struct UsageMeasuringFactsObject {
     pub read: UsageReadEnum,
+    /// Whether a measurement was stored in the last [`UsageMeasuringPolicy::RECENT_MINUTES`] minutes.
+    pub measured_recently: bool,
     /// Whether Claude Code's sign-in has ended; `None` when there is no sign-in.
     pub sign_in_ended: Option<bool>,
 }
@@ -97,9 +99,13 @@ pub struct UsageMeasuringFactsObject {
 pub struct UsageMeasuringPolicy;
 
 impl UsageMeasuringPolicy {
+    /// How recent a measurement keeps a single unread moment from counting as not measuring.
+    pub const RECENT_MINUTES: i64 = 15;
+
     pub fn decide(&self, facts: UsageMeasuringFactsObject) -> UsageMeasuringEnum {
         match (facts.read, facts.sign_in_ended) {
             (UsageReadEnum::Read, _) => UsageMeasuringEnum::Measuring,
+            (UsageReadEnum::Unread, Some(false)) if facts.measured_recently => UsageMeasuringEnum::Measuring,
             (UsageReadEnum::Unread, Some(true)) => UsageMeasuringEnum::SignedOut,
             (UsageReadEnum::Unread, None) => UsageMeasuringEnum::NoSignIn,
             (UsageReadEnum::Unread, Some(false)) => UsageMeasuringEnum::Unreachable,

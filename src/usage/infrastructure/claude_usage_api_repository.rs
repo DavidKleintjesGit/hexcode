@@ -17,7 +17,10 @@ use crate::usage::repositories::ClaudeRateLimitRepository;
 const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
 
 /// How long one answer is reused, so pages that open together ask Claude once.
-const REUSE_FOR: Duration = Duration::from_secs(60);
+const REUSE_FOR: Duration = Duration::from_secs(180);
+
+/// How long an earlier answer stands in when Claude refuses to answer for a moment, as with too many requests.
+const STAND_IN_FOR: Duration = Duration::from_secs(15 * 60);
 
 /// The address Claude Code renews its sign-in at.
 const TOKEN_URL: &str = "https://platform.claude.com/v1/oauth/token";
@@ -208,6 +211,11 @@ impl ClaudeRateLimitRepository for ClaudeUsageApiRepository {
             response = ask(renewed.access_token).await?;
         }
         if !response.successful() {
+            if let Some((fetched, entity)) = last.as_ref()
+                && fetched.elapsed() < STAND_IN_FOR
+            {
+                return Ok(Some(entity.clone()));
+            }
             return Err(laravel::Error::msg(format!(
                 "usage endpoint answered {}",
                 response.status()

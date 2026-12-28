@@ -68,15 +68,19 @@ impl ShowUsageAction {
                 token_log_repository,
             )
             .await?;
+        let measurements = usage_measurement_repository.all().await?.0;
+        let latest = measurements.last();
         let measuring = UsageMeasuringPolicy.decide(UsageMeasuringFactsObject {
             read,
+            measured_recently: latest.is_some_and(|measurement| {
+                now.duration_since(measurement.taken_at)
+                    < SignedDuration::from_mins(UsageMeasuringPolicy::RECENT_MINUTES)
+            }),
             sign_in_ended: claude_rate_limit_repository
                 .sign_in()
                 .await?
                 .map(|sign_in| sign_in.ended),
         });
-        let measurements = usage_measurement_repository.all().await?.0;
-        let latest = measurements.last();
 
         let week_end = latest.map(|measurement| {
             let mut end = measurement.week_resets_at;
