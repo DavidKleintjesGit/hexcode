@@ -18,13 +18,21 @@ if (-not (Test-Path $build)) {
 Get-Process -Name hexcode -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -eq $exe } |
     Stop-Process -Force
-Start-Sleep -Milliseconds 500
 
 # public\hot holds the address of a Vite dev server; without one running, pages would load nothing.
 Remove-Item (Join-Path $root 'public\hot') -ErrorAction SilentlyContinue
 
 New-Item -ItemType Directory -Force -Path $live, $logs | Out-Null
-Copy-Item $build $exe -Force
+# Windows keeps a stopped program locked for a moment; the copy is tried again for up to ten seconds.
+for ($attempt = 1; ; $attempt++) {
+    try {
+        Copy-Item $build $exe -Force
+        break
+    } catch {
+        if ($attempt -ge 20) { throw }
+        Start-Sleep -Milliseconds 500
+    }
+}
 
 Start-Process -FilePath $exe -WorkingDirectory $root -WindowStyle Hidden `
     -RedirectStandardOutput (Join-Path $logs 'server.log') -RedirectStandardError (Join-Path $logs 'server-error.log')
