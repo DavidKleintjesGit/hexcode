@@ -78,12 +78,18 @@ impl UsageWeekRepository for StorageUsageWeekRepository {
     async fn all(&self) -> laravel::Result<UsageWeekEntityCollection> {
         let mut weeks: Vec<UsageWeekEntity> = records().await?.into_iter().map(to_entity).collect();
         weeks.sort_by_key(|week| std::cmp::Reverse(week.end));
+        // A week is one summary; a copy stored twice is read once.
+        weeks.dedup_by_key(|week| week.start);
         Ok(UsageWeekEntityCollection(weeks))
     }
 
     async fn create(&self, usage_week_object: UsageWeekObject) -> laravel::Result<UsageWeekEntity> {
         let _writing = self.writing.lock().await;
         let mut records = records().await?;
+        // Pages that open together can each find the week missing; the first one stored is kept.
+        if let Some(stored) = records.iter().find(|record| record.start == usage_week_object.start) {
+            return Ok(to_entity(stored.clone()));
+        }
         let record = UsageWeekRecord {
             start: usage_week_object.start,
             end: usage_week_object.end,
