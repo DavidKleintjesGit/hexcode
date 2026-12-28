@@ -29,5 +29,6 @@ async fn take_claude_rate_limit(
         &*usage_measurement_repository,
         &*token_log_repository,
     )
-    .await
+    .await?;
+    Ok(())
 }

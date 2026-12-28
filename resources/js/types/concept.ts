@@ -388,6 +388,7 @@ export interface Usage {
     strip: UsageWeekBar[];
     past: boolean;
     measuredLabel: string;
+    measuringWarning: string;
     confidenceLabel: string;
     reliable: boolean;
     fiveHour: UsageMeter;

@@ -4,8 +4,9 @@ use laravel::time::Timestamp;
 use crate::session::entities::SessionTokenKindsEntity;
 
 use crate::usage::entities::{
-    ClaudeRateLimitEntity, SessionOpeningEntityCollection, TokenRecordEntityCollection, UsageMeasurementEntity,
-    UsageMeasurementEntityCollection, UsageShareEntity, UsageWeekEntity, UsageWeekEntityCollection,
+    ClaudeRateLimitEntity, ClaudeSignInEntity, SessionOpeningEntityCollection, TokenRecordEntityCollection,
+    UsageMeasurementEntity, UsageMeasurementEntityCollection, UsageShareEntity, UsageWeekEntity,
+    UsageWeekEntityCollection,
 };
 
 /// One measurement: what Claude reported and what was counted in the logs at that moment.
@@ -57,6 +58,13 @@ pub trait ClaudeRateLimitRepository: Send + Sync {
     ///
     /// Returns an error when the saved limits exist but cannot be read.
     async fn latest(&self) -> laravel::Result<Option<ClaudeRateLimitEntity>>;
+
+    /// Claude Code's sign-in on this computer, or `None` when it has none.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the credentials file exists but cannot be read.
+    async fn sign_in(&self) -> laravel::Result<Option<ClaudeSignInEntity>>;
 }
 
 #[async_trait]

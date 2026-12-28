@@ -60,6 +60,11 @@ export default function Index({ usage }: { usage: Usage }) {
                         </nav>
                     </div>
                 </header>
+                {usage.measuringWarning && (
+                    <p role="alert" className="rounded-xl border border-red/40 bg-red/10 px-4 py-3 text-sm text-red">
+                        {usage.measuringWarning}
+                    </p>
+                )}
 
                 <SectionTitle title="Hoeveel heb je nog" sub="in procenten, zoals Claude het telt" />
                 <div className="grid gap-3.5 lg:grid-cols-2">

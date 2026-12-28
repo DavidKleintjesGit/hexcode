@@ -8,7 +8,7 @@ use serde::Serialize;
 use crate::session::entities::{SessionEntity, SessionTokenKindsEntity};
 use crate::usage::policies::{
     TokenPriceFactsObject, TokenPricePolicy, UsageConfidenceEnum, UsageEstimateDecisionObject,
-    UsageLimitChangeDecisionObject, UsageLimitChangeEnum, UsagePaceDecisionObject, UsagePaceEnum,
+    UsageLimitChangeDecisionObject, UsageLimitChangeEnum, UsageMeasuringEnum, UsagePaceDecisionObject, UsagePaceEnum,
 };
 
 /// What usage is measured in: tokens as counted, or their weight by what they cost.
@@ -74,6 +74,12 @@ pub struct UsageMeasurementEntity {
 }
 
 pub struct UsageMeasurementEntityCollection(pub Vec<UsageMeasurementEntity>);
+
+/// Claude Code's sign-in on this computer.
+pub struct ClaudeSignInEntity {
+    /// Set when Claude Code marked the sign-in as ended and a new `/login` is needed.
+    pub ended: bool,
+}
 
 /// The limits Claude reported for this account: how much of each window is used and when it resets.
 #[derive(Clone)]
@@ -334,6 +340,7 @@ pub struct UsageOverviewEntity {
     /// The index in `weeks` of the week to show; `None` shows the running week.
     pub chosen_week: Option<usize>,
     pub limit_history: UsageLimitHistoryEntity,
+    pub measuring: UsageMeasuringEnum,
 }
 
 /// What Claude released for one window of a limit: the tokens counted up to the last measurement of that window,
@@ -630,6 +637,8 @@ pub struct UsageView {
     pub strip: Vec<UsageWeekBarView>,
     pub past: bool,
     pub measured_label: String,
+    /// Why Hexcode does not measure Claude's limits; empty while it does.
+    pub measuring_warning: &'static str,
     pub confidence_label: &'static str,
     pub reliable: bool,
     pub five_hour: UsageMeterView,
@@ -761,6 +770,7 @@ impl UsageOverviewEntity {
                 ),
                 None => "Nog geen meting".to_owned(),
             },
+            measuring_warning: self.measuring.label(),
             confidence_label: self.week().estimate.confidence.label(),
             reliable: self.week().estimate.confidence == UsageConfidenceEnum::Reliable,
             five_hour: self.meter(&self.five_hour_count, &self.five_hour_weight, &self.five_hour_projects),
@@ -874,6 +884,7 @@ impl UsageOverviewEntity {
             } else {
                 "Teruggerekend uit de logboeken".to_owned()
             },
+            measuring_warning: "",
             confidence_label: "",
             reliable: false,
             five_hour: UsageMeterView {

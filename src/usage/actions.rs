@@ -15,8 +15,9 @@ use crate::usage::entities::{
 };
 use crate::usage::policies::{
     UsageEstimateFactsObject, UsageEstimatePolicy, UsageLimitChangeFactsObject, UsageLimitChangePolicy,
-    UsagePaceFactsObject, UsagePacePolicy, UsageReadingEnum, UsageReadingFactsObject, UsageReadingObject,
-    UsageReadingPolicy, UsageReleaseObject, UsageResetEnum, UsageResetFactsObject, UsageResetPolicy, UsageSampleObject,
+    UsageMeasuringFactsObject, UsageMeasuringPolicy, UsagePaceFactsObject, UsagePacePolicy, UsageReadEnum,
+    UsageReadingEnum, UsageReadingFactsObject, UsageReadingObject, UsageReadingPolicy, UsageReleaseObject,
+    UsageResetEnum, UsageResetFactsObject, UsageResetPolicy, UsageSampleObject,
 };
 use crate::usage::repositories::{
     ClaudeRateLimitRepository, TokenLogRepository, UsageCountObject, UsageMeasurementRepository,
@@ -60,13 +61,20 @@ impl ShowUsageAction {
         let now = self.now;
         let measure = self.measure;
         let project_folders = ProjectFolders::new(project_entities, personal_work);
-        TakeClaudeRateLimitAction { now }
+        let read = TakeClaudeRateLimitAction { now }
             .handle(
                 claude_rate_limit_repository,
                 usage_measurement_repository,
                 token_log_repository,
             )
             .await?;
+        let measuring = UsageMeasuringPolicy.decide(UsageMeasuringFactsObject {
+            read,
+            sign_in_ended: claude_rate_limit_repository
+                .sign_in()
+                .await?
+                .map(|sign_in| sign_in.ended),
+        });
         let measurements = usage_measurement_repository.all().await?.0;
         let latest = measurements.last();
 
@@ -345,6 +353,7 @@ impl ShowUsageAction {
             week_weight,
             chosen_week: self.weeks_back.checked_sub(1).filter(|index| *index < weeks.len()),
             weeks,
+            measuring,
         }))
     }
 }
@@ -512,15 +521,17 @@ pub struct TakeClaudeRateLimitAction {
 }
 
 impl TakeClaudeRateLimitAction {
+    /// Whether Claude's limits could be read, stored or not.
+    ///
     /// # Errors
     ///
-    /// Returns an error when the report, the logs or the measurements cannot be read or written.
+    /// Returns an error when the logs or the measurements cannot be read or written.
     pub async fn handle(
         self,
         claude_rate_limit_repository: &dyn ClaudeRateLimitRepository,
         usage_measurement_repository: &dyn UsageMeasurementRepository,
         token_log_repository: &dyn TokenLogRepository,
-    ) -> laravel::Result<()> {
+    ) -> laravel::Result<UsageReadEnum> {
         // A page still shows what was measured before when Claude cannot be reached.
         let reported = claude_rate_limit_repository
             .latest()
@@ -535,7 +546,7 @@ impl TakeClaudeRateLimitAction {
             step,
         })) = reported
         else {
-            return Ok(());
+            return Ok(UsageReadEnum::Unread);
         };
         let reported = UsageReadingObject {
             week_percent,
@@ -555,7 +566,7 @@ impl TakeClaudeRateLimitAction {
                 five_hour_resets_at: measurement.five_hour_resets_at,
             });
         if UsageReadingPolicy.decide(UsageReadingFactsObject { reported, latest }) == UsageReadingEnum::Known {
-            return Ok(());
+            return Ok(UsageReadEnum::Read);
         }
 
         let taken_at = reported_at.min(self.now);
@@ -578,7 +589,7 @@ impl TakeClaudeRateLimitAction {
                 five_hour_models: model_tokens(&records, five_hour_start, taken_at),
             })
             .await?;
-        Ok(())
+        Ok(UsageReadEnum::Read)
     }
 }
 

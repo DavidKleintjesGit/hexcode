@@ -49,6 +49,64 @@ pub struct UsageEstimateDecisionObject {
     pub limits: usize,
 }
 
+/// Whether Claude's limits could be read just now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UsageReadEnum {
+    Read,
+    Unread,
+}
+
+/// Whether Hexcode is measuring Claude's limits, and if not, why.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UsageMeasuringEnum {
+    Measuring,
+    /// Claude Code's sign-in on this computer has ended.
+    SignedOut,
+    /// Claude Code has no sign-in on this computer.
+    NoSignIn,
+    /// Claude could not be read with a sign-in that has not ended.
+    Unreachable,
+}
+
+impl UsageMeasuringEnum {
+    /// The warning shown while Hexcode does not measure; empty while it does.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Measuring => "",
+            Self::SignedOut => {
+                "Claude Code is uitgelogd, dus Hexcode meet je limieten niet. Start claude in een terminal en log in met /login."
+            }
+            Self::NoSignIn => {
+                "Er is geen inlog van Claude Code op deze computer, dus Hexcode meet je limieten niet. Start claude in een terminal en log in."
+            }
+            Self::Unreachable => {
+                "Claude is nu niet te bereiken, dus Hexcode meet je limieten niet. De cijfers zijn geschat uit tokens."
+            }
+        }
+    }
+}
+
+/// The facts about measuring Claude's limits.
+pub struct UsageMeasuringFactsObject {
+    pub read: UsageReadEnum,
+    /// Whether Claude Code's sign-in has ended; `None` when there is no sign-in.
+    pub sign_in_ended: Option<bool>,
+}
+
+/// Decides whether Hexcode is measuring Claude's limits, and if not, why.
+pub struct UsageMeasuringPolicy;
+
+impl UsageMeasuringPolicy {
+    pub fn decide(&self, facts: UsageMeasuringFactsObject) -> UsageMeasuringEnum {
+        match (facts.read, facts.sign_in_ended) {
+            (UsageReadEnum::Read, _) => UsageMeasuringEnum::Measuring,
+            (UsageReadEnum::Unread, Some(true)) => UsageMeasuringEnum::SignedOut,
+            (UsageReadEnum::Unread, None) => UsageMeasuringEnum::NoSignIn,
+            (UsageReadEnum::Unread, Some(false)) => UsageMeasuringEnum::Unreachable,
+        }
+    }
+}
+
 /// Estimates the total of a limit from tokens counted against the percentage Claude showed.
 pub struct UsageEstimatePolicy;
 

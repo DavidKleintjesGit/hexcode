@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 use crate::config::services::Sources;
-use crate::usage::entities::ClaudeRateLimitEntity;
+use crate::usage::entities::{ClaudeRateLimitEntity, ClaudeSignInEntity};
 use crate::usage::repositories::ClaudeRateLimitRepository;
 
 /// The address Claude Code's own `/usage` reads the share of each limit from.
@@ -65,6 +65,9 @@ struct SignIn {
     refresh_token: Option<String>,
     /// Milliseconds since the epoch.
     expires_at: i64,
+    /// Set by Claude Code when the sign-in has ended and a new `/login` is needed.
+    #[serde(default)]
+    login_ended: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -106,7 +109,7 @@ impl Window {
 
 impl ClaudeUsageApiRepository {
     /// The sign-in Claude Code keeps on this computer, or `None` when it has none.
-    async fn sign_in(&self) -> laravel::Result<Option<SignIn>> {
+    async fn stored_sign_in(&self) -> laravel::Result<Option<SignIn>> {
         let Ok(bytes) = tokio::fs::read(&self.credentials).await else {
             return Ok(None);
         };
@@ -136,6 +139,7 @@ impl ClaudeUsageApiRepository {
             access_token: answer.access_token,
             refresh_token: answer.refresh_token.or_else(|| Some(refresh_token.clone())),
             expires_at: laravel::now().timestamp().as_millisecond() + answer.expires_in * 1000,
+            login_ended: None,
         };
 
         let bytes = tokio::fs::read(&self.credentials).await?;
@@ -147,7 +151,7 @@ impl ClaudeUsageApiRepository {
             return Ok(Some(renewed));
         };
         if stored.get("refreshToken").and_then(serde_json::Value::as_str) != Some(refresh_token.as_str()) {
-            return self.sign_in().await;
+            return self.stored_sign_in().await;
         }
         stored.insert("accessToken".into(), renewed.access_token.clone().into());
         stored.insert("refreshToken".into(), renewed.refresh_token.clone().into());
@@ -161,6 +165,12 @@ impl ClaudeUsageApiRepository {
 
 #[async_trait]
 impl ClaudeRateLimitRepository for ClaudeUsageApiRepository {
+    async fn sign_in(&self) -> laravel::Result<Option<ClaudeSignInEntity>> {
+        Ok(self.stored_sign_in().await?.map(|sign_in| ClaudeSignInEntity {
+            ended: sign_in.login_ended.is_some_and(|ended| !ended.is_empty()),
+        }))
+    }
+
     async fn latest(&self) -> laravel::Result<Option<ClaudeRateLimitEntity>> {
         let mut last = self.last.lock().await;
         if let Some((fetched, entity)) = last.as_ref()
@@ -169,7 +179,7 @@ impl ClaudeRateLimitRepository for ClaudeUsageApiRepository {
             return Ok(Some(entity.clone()));
         }
         let reported_at = laravel::now().timestamp();
-        let Some(sign_in) = self.sign_in().await? else {
+        let Some(sign_in) = self.stored_sign_in().await? else {
             return Ok(None);
         };
         let sign_in = if sign_in.expires_at - RENEW_BEFORE_MS <= reported_at.as_millisecond() {
