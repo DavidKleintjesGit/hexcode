@@ -36,6 +36,8 @@ pub struct ShowSessionUsageAction {
 }
 
 impl ShowSessionUsageAction {
+    /// `None` while the Claude Code logs are still being read for the first time.
+    ///
     /// # Errors
     ///
     /// Returns a 404 when no open session has this id, and an error when the sessions or logs cannot be read.
@@ -46,7 +48,10 @@ impl ShowSessionUsageAction {
         claude_usage: &ClaudeUsage,
         personal_work: &PersonalWork,
         token_log_repository: &dyn TokenLogRepository,
-    ) -> laravel::Result<SessionUsageEntity> {
+    ) -> laravel::Result<Option<SessionUsageEntity>> {
+        if !token_log_repository.ready().await {
+            return Ok(None);
+        }
         let mut sessions = session_repository.all_open().await?;
         apply_projects(personal_work, &mut sessions);
         let position = sessions
@@ -144,7 +149,7 @@ impl ShowSessionUsageAction {
         } else {
             log.within(range.0, range.1)
         };
-        Ok(SessionUsageEntity {
+        Ok(Some(SessionUsageEntity {
             task,
             log: shown,
             period,
@@ -167,6 +172,6 @@ impl ShowSessionUsageAction {
             session,
             servers,
             recent_sessions: recent.len(),
-        })
+        }))
     }
 }

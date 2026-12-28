@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 use async_trait::async_trait;
@@ -24,7 +25,14 @@ use crate::usage::repositories::TokenLogRepository;
 pub struct ClaudeTokenLogRepository {
     projects: PathBuf,
     parsed: Arc<Mutex<HashMap<PathBuf, ParsedLog>>>,
+    /// Set once every log of the last [`FIRST_READ_DAYS`] days has been read.
+    read_once: Arc<AtomicBool>,
+    /// Set when that first read has started.
+    reading: Arc<AtomicBool>,
 }
+
+/// How far back the first read in the background reaches.
+const FIRST_READ_DAYS: i64 = 60;
 
 /// What is known of one log: logs only grow, so a later read continues at `read_to`.
 #[derive(Default)]
@@ -101,6 +109,8 @@ async fn claude_token_log_repository(sources: Section<Sources>) -> laravel::Resu
     Ok(ClaudeTokenLogRepository {
         projects: home.join("projects"),
         parsed: Arc::new(Mutex::new(HashMap::new())),
+        read_once: Arc::new(AtomicBool::new(false)),
+        reading: Arc::new(AtomicBool::new(false)),
     })
 }
 
@@ -143,8 +153,34 @@ struct LogCacheCreation {
 
 #[async_trait]
 impl TokenLogRepository for ClaudeTokenLogRepository {
+    async fn ready(&self) -> bool {
+        if self.read_once.load(Ordering::Acquire) {
+            return true;
+        }
+        if !self.reading.swap(true, Ordering::AcqRel) {
+            let projects = self.projects.clone();
+            let parsed = self.parsed.clone();
+            let read_once = self.read_once.clone();
+            let reading = self.reading.clone();
+            let since = laravel::now()
+                .timestamp()
+                .checked_sub(laravel::time::SignedDuration::from_hours(24 * FIRST_READ_DAYS))
+                .unwrap_or_else(|_| laravel::now().timestamp());
+            tokio::spawn(async move {
+                match read_changed_logs(&projects, parsed, since).await {
+                    Ok(()) => read_once.store(true, Ordering::Release),
+                    Err(error) => {
+                        tracing::warn!(error = %error, "reading the Claude Code logs failed");
+                        reading.store(false, Ordering::Release);
+                    }
+                }
+            });
+        }
+        false
+    }
+
     async fn since(&self, since: Timestamp) -> laravel::Result<TokenRecordEntityCollection> {
-        self.read_changed_logs(since).await?;
+        read_changed_logs(&self.projects, self.parsed.clone(), since).await?;
         let parsed = self.parsed.lock().await;
         let records: Vec<TokenRecordEntity> = parsed
             .values()
@@ -156,7 +192,7 @@ impl TokenLogRepository for ClaudeTokenLogRepository {
     }
 
     async fn openings_since(&self, since: Timestamp) -> laravel::Result<SessionOpeningEntityCollection> {
-        self.read_changed_logs(since).await?;
+        read_changed_logs(&self.projects, self.parsed.clone(), since).await?;
         let parsed = self.parsed.lock().await;
         Ok(SessionOpeningEntityCollection(
             parsed
@@ -168,29 +204,31 @@ impl TokenLogRepository for ClaudeTokenLogRepository {
     }
 }
 
-impl ClaudeTokenLogRepository {
-    /// Reads what was added to every log changed since `since`.
-    async fn read_changed_logs(&self, since: Timestamp) -> laravel::Result<()> {
-        let since_time =
-            SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(since.as_second()).unwrap_or(0));
-        let mut log_paths = Vec::new();
-        let mut folders = folders_in(&self.projects).await?;
-        while let Some(folder) = folders.pop() {
-            folders.extend(folders_in(&folder).await?);
-            log_paths.extend(
-                files_in(&folder)
-                    .await?
-                    .into_iter()
-                    .filter(|path| path.extension().is_some_and(|extension| extension == "jsonl")),
-            );
-        }
-
-        // A request that times out drops its future; the reading runs on its own task, so what it read is kept.
-        tokio::spawn(read_new_lines(self.parsed.clone(), log_paths, since_time))
-            .await
-            .map_err(|error| laravel::Error::msg(error.to_string()))??;
-        Ok(())
+/// Reads what was added to every log under `projects` changed since `since`.
+async fn read_changed_logs(
+    projects: &Path,
+    parsed: Arc<Mutex<HashMap<PathBuf, ParsedLog>>>,
+    since: Timestamp,
+) -> laravel::Result<()> {
+    let since_time =
+        SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(since.as_second()).unwrap_or(0));
+    let mut log_paths = Vec::new();
+    let mut folders = folders_in(projects).await?;
+    while let Some(folder) = folders.pop() {
+        folders.extend(folders_in(&folder).await?);
+        log_paths.extend(
+            files_in(&folder)
+                .await?
+                .into_iter()
+                .filter(|path| path.extension().is_some_and(|extension| extension == "jsonl")),
+        );
     }
+
+    // A request that times out drops its future; the reading runs on its own task, so what it read is kept.
+    tokio::spawn(read_new_lines(parsed, log_paths, since_time))
+        .await
+        .map_err(|error| laravel::Error::msg(error.to_string()))??;
+    Ok(())
 }
 
 /// Reads what was added to every log changed since `since_time`, at most [`READERS`] logs at once.

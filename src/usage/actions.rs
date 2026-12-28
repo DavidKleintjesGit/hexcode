@@ -40,6 +40,8 @@ pub struct ShowUsageAction {
 }
 
 impl ShowUsageAction {
+    /// `None` while the Claude Code logs are still being read for the first time.
+    ///
     /// # Errors
     ///
     /// Returns an error when the measurements or the Claude Code logs cannot be read.
@@ -51,7 +53,10 @@ impl ShowUsageAction {
         token_log_repository: &dyn TokenLogRepository,
         project_entities: &ProjectEntityCollection,
         personal_work: &PersonalWork,
-    ) -> laravel::Result<UsageOverviewEntity> {
+    ) -> laravel::Result<Option<UsageOverviewEntity>> {
+        if !token_log_repository.ready().await {
+            return Ok(None);
+        }
         let now = self.now;
         let measure = self.measure;
         let project_folders = ProjectFolders::new(project_entities, personal_work);
@@ -314,7 +319,7 @@ impl ShowUsageAction {
 
         let limit_history = limit_history(&measurements, &records, week_end, now);
 
-        Ok(UsageOverviewEntity {
+        Ok(Some(UsageOverviewEntity {
             now,
             limit_history,
             projects: current.projects,
@@ -340,7 +345,7 @@ impl ShowUsageAction {
             week_weight,
             chosen_week: self.weeks_back.checked_sub(1).filter(|index| *index < weeks.len()),
             weeks,
-        })
+        }))
     }
 }
 
@@ -517,6 +522,10 @@ impl TakeClaudeRateLimitAction {
         token_log_repository: &dyn TokenLogRepository,
     ) -> laravel::Result<()> {
         // A page still shows what was measured before when Claude cannot be reached.
+        let reported = claude_rate_limit_repository
+            .latest()
+            .await
+            .inspect_err(|error| tracing::warn!(%error, "Claude's limits not read"));
         let Ok(Some(ClaudeRateLimitEntity {
             reported_at,
             week_percent,
@@ -524,7 +533,7 @@ impl TakeClaudeRateLimitAction {
             five_hour_percent,
             five_hour_resets_at,
             step,
-        })) = claude_rate_limit_repository.latest().await
+        })) = reported
         else {
             return Ok(());
         };

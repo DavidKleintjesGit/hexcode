@@ -61,6 +61,10 @@ pub trait ClaudeRateLimitRepository: Send + Sync {
 
 #[async_trait]
 pub trait TokenLogRepository: Send + Sync {
+    /// Whether the logs have been read once since Hexcode started; starts that first read in the background when
+    /// it has not begun.
+    async fn ready(&self) -> bool;
+
     /// Every answer Claude Code logged on this computer from `since` on, with the tokens it took.
     ///
     /// # Errors

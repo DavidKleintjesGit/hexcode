@@ -92,7 +92,8 @@ struct UsageAnswer {
 struct Window {
     utilization: f64,
     utilization_precise: Option<f64>,
-    resets_at: Timestamp,
+    /// Empty while the window has not started: no answer since the previous one closed.
+    resets_at: Option<Timestamp>,
 }
 
 impl Window {
@@ -179,11 +180,23 @@ impl ClaudeRateLimitRepository for ClaudeUsageApiRepository {
         } else {
             sign_in
         };
-        let response = client::get(USAGE_URL)
-            .token(&sign_in.access_token)
-            .header("anthropic-beta", "oauth-2025-04-20")
-            .accept_json()
-            .await?;
+        let ask = |access_token: String| async move {
+            client::get(USAGE_URL)
+                .token(&access_token)
+                .header("anthropic-beta", "oauth-2025-04-20")
+                .accept_json()
+                .await
+        };
+        let mut response = ask(sign_in.access_token.clone()).await?;
+        // Claude can refuse a sign-in before the moment it was due to expire; a renewed one is tried once.
+        if response.status() == 401 {
+            let Some(renewed) = self.renew(&sign_in).await? else {
+                return Err(laravel::Error::msg(
+                    "usage endpoint refused the sign-in and renewing it failed",
+                ));
+            };
+            response = ask(renewed.access_token).await?;
+        }
         if !response.successful() {
             return Err(laravel::Error::msg(format!(
                 "usage endpoint answered {}",
@@ -196,12 +209,18 @@ impl ClaudeRateLimitRepository for ClaudeUsageApiRepository {
         };
         let (week_percent, week_step) = week.share();
         let (five_hour_percent, five_hour_step) = five_hour.share();
+        // A window that has not started resets a whole window after the first answer, which can be now at the earliest.
+        let unstarted = |length_hours: i64| {
+            reported_at
+                .checked_add(laravel::time::SignedDuration::from_hours(length_hours))
+                .unwrap_or(reported_at)
+        };
         let entity = ClaudeRateLimitEntity {
             reported_at,
             week_percent,
-            week_resets_at: week.resets_at,
+            week_resets_at: week.resets_at.unwrap_or_else(|| unstarted(24 * 7)),
             five_hour_percent,
-            five_hour_resets_at: five_hour.resets_at,
+            five_hour_resets_at: five_hour.resets_at.unwrap_or_else(|| unstarted(5)),
             step: week_step.max(five_hour_step),
         };
         *last = Some((Instant::now(), entity.clone()));

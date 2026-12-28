@@ -66,7 +66,7 @@ pub async fn show(
 ) -> laravel::Result<Page> {
     let work = personal_work.read().await?;
     let now = laravel::now().timestamp();
-    let session_usage_entity = ShowSessionUsageAction {
+    let Some(session_usage_entity) = ShowSessionUsageAction {
         session_id: SessionId(id),
         period: SessionPeriodEnum::from_key(input.periode.as_deref().unwrap_or_default()),
         chosen: input.van.zip(input.tot).and_then(|(van, tot)| {
@@ -83,7 +83,10 @@ pub async fn show(
         &work,
         &*token_log_repository,
     )
-    .await?;
+    .await?
+    else {
+        return Ok(inertia::render("Usage/Reading", props! {}));
+    };
     Ok(inertia::render(
         "Sessions/Show",
         props! { usage => session_usage_entity.to_view(now) },

@@ -17,7 +17,7 @@ pub async fn index(
     personal_work: Inject<PersonalWorkStore>,
 ) -> laravel::Result<Json<UsageSummaryView>> {
     let (project_entities, personal_work) = tokio::try_join!(worktree_repository.projects(), personal_work.read())?;
-    let usage_overview_entity = ShowUsageAction {
+    let Some(usage_overview_entity) = ShowUsageAction {
         now: laravel::now().timestamp(),
         weeks_back: 0,
         measure: UsageMeasureEnum::Count,
@@ -30,6 +30,9 @@ pub async fn index(
         &project_entities,
         &personal_work,
     )
-    .await?;
+    .await?
+    else {
+        return Err(laravel::abort(503));
+    };
     Ok(Json(usage_overview_entity.to_summary_view()))
 }
