@@ -25,7 +25,7 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_ticks(|ticks, _| {
             ticks
-                .every(10.seconds(), ticks::refresh_board)
+                .every(30.seconds(), ticks::refresh_board)
                 .name("refresh-board")
                 .immediately()
                 .when(|host| host.is_server());

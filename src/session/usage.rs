@@ -121,9 +121,11 @@ async fn claude_usage(sources: Section<Sources>) -> laravel::Result<ClaudeUsage>
 
 impl ClaudeUsage {
     pub async fn for_sessions(&self, sessions: &SessionEntityCollection) -> BTreeMap<String, SessionUsage> {
-        match self.read(sessions).await {
-            Ok(usage) => usage,
-            Err(error) => {
+        // Finding the logs takes the disk as well; a page answers without the usage when the disk is that busy.
+        match tokio::time::timeout(WAIT_FOR_READ * 2, self.read(sessions)).await {
+            Err(_) => BTreeMap::new(),
+            Ok(Ok(usage)) => usage,
+            Ok(Err(error)) => {
                 tracing::warn!(%error, "Claude usage logs not read");
                 BTreeMap::new()
             }

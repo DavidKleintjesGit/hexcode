@@ -17,7 +17,7 @@ use crate::worktree::entities::{
 use crate::worktree::repositories::WorktreeRepository;
 
 /// How many git commands run at the same time.
-const GIT_AT_ONCE: usize = 8;
+const GIT_AT_ONCE: usize = 4;
 
 /// Reads projects and working copies from the sites folder, and their state from git.
 pub struct GitWorktreeRepository {
@@ -329,7 +329,8 @@ async fn target_branch(project_path: &Path) -> laravel::Result<String> {
 
 /// The output of a git command in a folder; empty when git exits with an error.
 async fn git(folder: &Path, arguments: &[&str]) -> laravel::Result<String> {
-    let mut command = vec!["git"];
+    // Leaves the index alone, so git in an editor or GitKraken does not wait for Hexcode's lock, nor Hexcode for theirs.
+    let mut command = vec!["git", "--no-optional-locks"];
     command.extend_from_slice(arguments);
     let result = Process::new(command).path(folder).run().await?;
     Ok(if result.successful() {

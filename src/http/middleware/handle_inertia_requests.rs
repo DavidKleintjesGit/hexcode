@@ -14,7 +14,7 @@ use crate::ticket::repositories::TicketRepository;
 use crate::worktree::repositories::WorktreeRepository;
 
 /// How often the pages fetch every source again.
-const FETCH_EVERY_SECONDS: u32 = 15;
+const FETCH_EVERY_SECONDS: u32 = 30;
 
 pub struct HandleInertiaRequests;
 

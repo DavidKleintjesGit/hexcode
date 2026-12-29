@@ -235,20 +235,23 @@ async fn read_changed_logs(
 ) -> laravel::Result<()> {
     let since_time =
         SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(since.as_second()).unwrap_or(0));
-    let mut log_paths = Vec::new();
-    let mut folders = folders_in(projects).await?;
-    while let Some(folder) = folders.pop() {
-        folders.extend(folders_in(&folder).await?);
-        log_paths.extend(
-            files_in(&folder)
-                .await?
-                .into_iter()
-                .filter(|path| path.extension().is_some_and(|extension| extension == "jsonl")),
-        );
-    }
-
-    // The reading runs on its own task, so it goes on and keeps what it read after the page stops waiting.
-    let reading = tokio::spawn(read_new_lines(parsed, in_flight, log_paths, since_time));
+    let projects = projects.to_path_buf();
+    // Finding and reading the logs run on their own task, so they go on and keep what they read after the page
+    // stops waiting.
+    let reading = tokio::spawn(async move {
+        let mut log_paths = Vec::new();
+        let mut folders = folders_in(&projects).await?;
+        while let Some(folder) = folders.pop() {
+            folders.extend(folders_in(&folder).await?);
+            log_paths.extend(
+                files_in(&folder)
+                    .await?
+                    .into_iter()
+                    .filter(|path| path.extension().is_some_and(|extension| extension == "jsonl")),
+            );
+        }
+        read_new_lines(parsed, in_flight, log_paths, since_time).await
+    });
     let read = match wait {
         Some(wait) => match tokio::time::timeout(wait, reading).await {
             Ok(read) => read,
